@@ -7,6 +7,7 @@ import { getBoardData } from '@/db/data';
 import BrandMark from './BrandMark';
 import LegalLinks from './LegalLinks';
 import { isAdminEmail } from './admin-auth';
+import { ownerDashboardHref } from './owner-dashboard';
 import {memberLoginPath} from './auth-return';
 import { recordProductEvent } from '@/db/product-events';
 
@@ -41,10 +42,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   // 出稿枠の決済から戻ってきたかどうか。開く画面をサーバー側で決めておく。
   const { ad, tab, contact, member, action, welcome } = await searchParams;
   const adReturn = ad === 'done' || ad === 'cancel' ? ad : '';
-  const initialTab = welcome === 'registered' && !stats.company.trim() ? 'profile' : tab === 'survey' ? 'survey' : contact||member||action==='post' ? 'home' : undefined;
+  const initialTab = welcome === 'registered' && !stats.company.trim() ? 'profile' : tab === 'survey' || tab === 'mypage' ? tab : contact||member||action==='post' ? 'home' : undefined;
   const target=contact||member||'';
   const validTarget=target.length<=160&&/^[a-zA-Z0-9_-]+$/.test(target);
   const initialMemberId=!contact&&validTarget?member||'':'';
   const initialPost=!validTarget&&action==='post';
-  return <BoardClient initialMemberId={initialMemberId} initialPost={initialPost} canManageMeetings={isAdminEmail(access.user.email)} initialRequests={requests} initialStats={stats} initialAds={ads} userName={access.user.displayName} adReturn={adReturn} initialTab={initialTab} />;
+  return <BoardClient dashboardHref={ownerDashboardHref(access.user.email, isAdminEmail)} initialMemberId={initialMemberId} initialPost={initialPost} canManageMeetings={isAdminEmail(access.user.email)} initialRequests={requests} initialStats={stats} initialAds={ads} userName={access.user.displayName} adReturn={adReturn} initialTab={initialTab} />;
 }

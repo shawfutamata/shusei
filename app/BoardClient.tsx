@@ -281,7 +281,7 @@ type MyRequest = {
   thumbUrl: string; imageCount: number; hasVideo: boolean;
 };
 
-export default function BoardClient({ initialRequests, initialStats, initialAds, userName, adReturn = '', initialTab, initialMemberId = '', initialPost = false }: { initialRequests: BoardRequest[]; initialStats: MemberStats; initialAds: AdSlot[]; userName: string; canManageMeetings?:boolean; adReturn?: string; initialTab?: MyTab; initialMemberId?: string; initialPost?: boolean }) {
+export default function BoardClient({ initialRequests, initialStats, initialAds, userName, adReturn = '', initialTab, initialMemberId = '', initialPost = false, dashboardHref }: { dashboardHref?: string; initialRequests: BoardRequest[]; initialStats: MemberStats; initialAds: AdSlot[]; userName: string; canManageMeetings?:boolean; adReturn?: string; initialTab?: MyTab; initialMemberId?: string; initialPost?: boolean }) {
   const [requests, setRequests] = useState(initialRequests);
   const [stats, setStats] = useState(initialStats);
   const [ads, setAds] = useState(initialAds);
@@ -2268,6 +2268,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <div><p>MY PAGE</p><h1 id="profile-page-title">マイページ</h1></div>
           <button className="mypage-signout" onClick={signOut} disabled={busy}>{busy ? '…' : 'ログアウト'}</button>
         </header>
+        {dashboardHref && <a className="mypage-owner-dashboard" href={dashboardHref}>
+          <span>管理ダッシュボード</span><span aria-hidden="true">›</span>
+        </a>}
         <button className={`rank-card rank-${stats.rank.toLowerCase()} rank-card-slim`} onClick={() => { setPreviewRankLevel(stats.level); setOpenPerk(''); setModal('perks'); }} aria-label={`${stats.rank}会員ランクカード。特典を見る`}>
           <p className="rank-slim-top"><CrownMark /><b>{serviceName}</b></p>
           <RankCrest rank={stats.rank} />

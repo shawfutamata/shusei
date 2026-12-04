@@ -294,6 +294,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
         <p>{adminName}さん、こんにちは — {dateLabel}</p>
       </div>
       <div className="admin-header-actions">
+        <a className="admin-back-to-mypage" href="https://tasuki.club/?tab=mypage">マイページへ</a>
         {/* 止めたものはここにしまう。件数を肩に出して、中身があることが
             開かなくても分かるようにする。 */}
         {trashCount > 0 && <button className={`admin-trash${trashOpen ? ' is-open' : ''}`}
@@ -439,7 +440,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
             <a className="viz-export" href={`/api/admin/export?type=dormant&days=${range}`}>この一覧をCSVで書き出す</a>
           </div>
           {!analytics.dormant.length ? <p className="viz-empty">全員が動いています。</p>
-            : <div className="viz-table-wrap">
+            : <div className="viz-table-wrap" role="region" aria-label="利用状況の一覧" tabIndex={0}>
               <table className="viz-table">
                 <thead><tr><th>名前</th><th>会社</th><th className="is-num">何日前</th></tr></thead>
                 <tbody>{analytics.dormant.slice(0, 40).map((row) => <tr key={row.id}>
@@ -619,7 +620,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
 
         {backups === null ? <p className="viz-empty">読み込んでいます…</p>
           : !backups.length ? <p className="viz-empty">まだ控えがありません。上の「いますぐ控えを取る」を押してください。</p>
-          : <div className="viz-table-wrap">
+          : <div className="viz-table-wrap" role="region" aria-label="バックアップの一覧" tabIndex={0}>
             <table className="viz-table">
               <thead><tr><th>日付</th><th className="is-num">大きさ</th><th>取った時刻</th><th /></tr></thead>
               <tbody>{backups.map((row) => <tr key={row.key}>

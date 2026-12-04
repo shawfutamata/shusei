@@ -2916,3 +2916,40 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
   background-size:cover;
   background-repeat:no-repeat;
 }
+
+/* The My Page link is rendered only when the server supplies a target. */
+.mypage-owner-dashboard {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  min-height:48px; margin:0 0 14px; padding:11px 15px; border:1px solid #d4e2f2;
+  border-radius:12px; background:#edf5ff; color:#174f8b; font-weight:800;
+  font-size:14px; text-decoration:none;
+}
+.mypage-owner-dashboard:focus-visible,.admin-back-to-mypage:focus-visible,.viz-table-wrap:focus-visible {
+  outline:3px solid #1469ba; outline-offset:2px;
+}
+.admin-back-to-mypage {
+  display:inline-flex; align-items:center; justify-content:center; min-height:42px;
+  padding:0 12px; border:1px solid #d7deea; border-radius:11px;
+  background:#fff; color:#284666; text-decoration:none; font-size:12px; font-weight:800;
+  white-space:nowrap;
+}
+@media(max-width:759px){
+  .admin-shell > .admin { padding:12px max(12px,env(safe-area-inset-right)) calc(36px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
+  .admin-shell .admin-header { gap:8px; }
+  .admin-shell .admin-header h1 { font-size:clamp(20px,5.8vw,25px); overflow-wrap:anywhere; }
+  .admin-shell .admin-header > .admin-header-actions { display:flex; flex:1 1 auto; min-width:0; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+  .admin-shell .admin-header-actions :is(button,a) { min-height:44px; padding-inline:9px; }
+  .admin-shell .admin-header-actions :is(.admin-open-site,.admin-trash) { min-width:44px; }
+  .admin-shell .admin-kpis div { min-width:0; padding:12px; }
+  .admin-shell .admin-kpis dd { font-size:clamp(18px,5.3vw,26px); overflow-wrap:anywhere; }
+  .admin-shell :is(.viz-card,.admin-list li,.viz-table-wrap) { min-width:0; max-width:100%; }
+  .admin-shell .viz-table-wrap { overflow-x:auto; overscroll-behavior-inline:contain; }
+  .admin-shell .viz-table { min-width:max-content; }
+  .admin-shell :is(.viz-range,.admin-actions,.conversion-toolbar-actions) { flex-wrap:wrap; gap:6px; }
+  .admin-shell :is(.viz-range button,.viz-export,.conversion-test-toggle,.admin-actions button) { min-height:44px; }
+  .admin-shell .admin-search { flex-wrap:wrap; }
+  .admin-shell .admin-search input { flex:1 0 100%; font-size:16px; }
+}
+@media(max-width:350px){
+  .admin-shell .admin-kpis { grid-template-columns:minmax(0,1fr); }
+}
