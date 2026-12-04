@@ -2292,18 +2292,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <span><b>こんな人を探しています</b><small>探している仕事や業種を答えると、同じ会場から運営がご紹介します</small></span>
           <i aria-hidden="true">›</i>
         </button>
-        <nav className="mypage-grid" aria-label="マイページのメニュー">
-          {mypageTiles.map((tile) => <button key={tile.key} className="mypage-tile" onClick={tile.go}>
-            <span className="mypage-tile-icon" aria-hidden="true">{tile.icon}
-              {tile.badge > 0 && <i>{tile.badge > 99 ? '99+' : tile.badge}</i>}</span>
-            <b>{tile.label}</b>
-            <small>{tile.note}</small>
-          </button>)}
-        </nav>
 
-        {/* 招待だけタイルから外して帯にしてある。7枚だと3列に収まらず最後の
-            1枚が3段目に残るのと、**ランクが上がる唯一の道**なので、ほかの
-            入口と同じ大きさで並べるより、ここで1本立てたほうが目に入る。 */}
         <button className="mypage-invite" onClick={() => goTab('invite')}>
           <span className="mypage-invite-icon" aria-hidden="true"><InviteIcon className="mypage-glyph" /></span>
           <span className="mypage-invite-copy">
@@ -2314,6 +2303,15 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           </span>
           <span className="mypage-invite-go" aria-hidden="true">›</span>
         </button>
+        <nav className="mypage-grid" aria-label="マイページのメニュー">
+          {mypageTiles.map((tile) => <button key={tile.key} className="mypage-tile" onClick={tile.go}>
+            <span className="mypage-tile-icon" aria-hidden="true">{tile.icon}
+              {tile.badge > 0 && <i>{tile.badge > 99 ? '99+' : tile.badge}</i>}</span>
+            <b>{tile.label}</b>
+            <small>{tile.note}</small>
+          </button>)}
+        </nav>
+
 
         {/* お気に入りはマイページの下に置く。ホームの上のほうに出していたが、
             開いた直後に見たいのは新しい案件で、保存したものは**あとから
