@@ -3029,6 +3029,10 @@ export type MemberCard = {
   mine: boolean;
 };
 
+// 会員同士がプロフィールを見つけられる現行の会員検索と、おすすめで共用する。
+const memberDirectoryVisibility = ["m.membership_status != 'canceled'", "m.display_name != ''"];
+const memberDirectorySampleFilter = ["m.email NOT LIKE '%@example.jp'", "m.email NOT LIKE '%@example.com'"];
+
 /**
  * 会員を探す。
  *
@@ -3043,11 +3047,9 @@ export async function searchMembers(viewerId: string, filter: { keyword?: string
   const today = new Date().toISOString().slice(0, 10);
   const keyword = (filter.keyword ?? '').trim();
   const like = `%${keyword}%`;
-  const where: string[] = ["m.membership_status != 'canceled'", "m.display_name != ''"];
+  const where: string[] = [...memberDirectoryVisibility];
   const binds: string[] = [];
-  if (!import.meta.env.DEV) {
-    where.push("m.email NOT LIKE '%@example.jp'", "m.email NOT LIKE '%@example.com'");
-  }
+  if (!import.meta.env.DEV) where.push(...memberDirectorySampleFilter);
   if (keyword) {
     // メールでは探させない。**会員どうしの画面なので、連絡先は伏せたまま。**
     where.push('(m.display_name LIKE ? OR m.company LIKE ? OR m.primary_industry LIKE ? OR m.industries_json LIKE ?)');
@@ -3081,6 +3083,57 @@ export async function searchMembers(viewerId: string, filter: { keyword?: string
       openRequests: Number(row.openRequests ?? 0),
       mine: row.id === viewerId,
     }));
+}
+
+export type RecommendedMember = {
+  id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string;
+};
+
+export async function listRecommendedMembers(viewerId: string): Promise<{ configured: boolean; members: RecommendedMember[] }> {
+  await ensureDatabase();
+  // A candidate's interests are not their professional industries. Only read the viewer's preferences.
+  const viewer = await env.DB.prepare('SELECT notify_industries AS preferences FROM members WHERE id = ?')
+    .bind(viewerId).first<{ preferences: string }>();
+  const preferences = [...new Set(parseStringArray(viewer?.preferences ?? '[]').filter(isIndustry))];
+  if (!preferences.length) return { configured: false, members: [] };
+
+  const members: RecommendedMember[] = [];
+  type Candidate = { id: string; displayName: string; company: string; industriesJson: string; primaryIndustry: string };
+  // The shared directory predicate is required, plus active/contactable membership and activation.
+  // Authorization for profile details remains in the existing member API.
+  const candidateWhere = [
+    ...memberDirectoryVisibility,
+    ...memberDirectorySampleFilter,
+    "m.membership_status = 'active'",
+    "trim(m.activated_at) != ''",
+    "trim(m.display_name) != ''",
+    "trim(m.company) != ''",
+    "m.id NOT LIKE 'sample-%'",
+    "m.id != 'local_seedy'",
+    "m.id != ?",
+    "m.id > ?",
+    "(m.industries_json != '[]' OR m.primary_industry != '')",
+  ].join(' AND ');
+  const pageSize = 128;
+  const limit = 12;
+  let cursor = '';
+  while (members.length < limit) {
+    // Apply matching before the result limit, not just to the first directory page.
+    const { results } = await env.DB.prepare(`SELECT m.id, m.display_name AS displayName, m.company,
+      m.industries_json AS industriesJson, m.primary_industry AS primaryIndustry
+      FROM members m WHERE ${candidateWhere} ORDER BY m.id LIMIT ?`)
+      .bind(viewerId, cursor, pageSize).all<Candidate>();
+    for (const row of results) {
+      const industries = memberIndustryLabels(row.industriesJson, row.primaryIndustry).filter(isIndustry);
+      const matchedIndustry = preferences.find((preference) => matchesIndustry(industries, preference));
+      if (!matchedIndustry) continue;
+      members.push({ id: row.id, displayName: row.displayName, company: row.company, industries, matchedIndustry });
+      if (members.length === limit) break;
+    }
+    if (results.length < pageSize) break;
+    cursor = results[results.length - 1]!.id;
+  }
+  return { configured: true, members };
 }
 
 export async function getMemberProfile(memberId: string): Promise<MemberProfile | null> {

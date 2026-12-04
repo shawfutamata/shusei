@@ -2,9 +2,10 @@
 
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import IndustryPicker from './IndustryPicker';
+import { HomeBoardTabs, isHomeBoardTab, panelProps, type HomeBoardTab } from './HomeBoardTabs';
 import ReferralBenefits from './ReferralBenefits';
 import Cropper, { type Area } from 'react-easy-crop';
-import type { AdSlot, BoardRequest, MatchingSurvey, MemberCard, MemberProfile, MemberStats, MessageThread, ReferralSummary } from '@/db/data';
+import type { AdSlot, BoardRequest, MatchingSurvey, MemberCard, MemberProfile, MemberStats, MessageThread, RecommendedMember, ReferralSummary } from '@/db/data';
 import ReceivedIntroductions from './ReceivedIntroductions';
 import IntroductionChat from './IntroductionChat';
 import FacebookLink from './FacebookLink';
@@ -192,7 +193,15 @@ function stillWanted() {
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
 }
 
-const historyStorageKey = 'give-hub-request-history-v1';
+// v1 was shared by all accounts on a device and could contain seeded, unviewed requests.
+function requestHistoryKey(memberId: string) { return `give-hub-request-history-v2:${memberId}`; }
+
+function readViewedRequestIds(value: string | null) {
+  try {
+    const parsed: unknown = value ? JSON.parse(value) : [];
+    return Array.isArray(parsed) ? [...new Set(parsed.filter((id): id is string => typeof id === 'string' && id !== ''))].slice(0, 12) : [];
+  } catch { return []; }
+}
 const favoriteStorageKey = 'give-hub-request-favorites-v1';
 
 /** /api/ads が返すもの。金額は含まない（画面が plan-catalog から出す）。 */
@@ -271,7 +280,7 @@ function weekdayOf(date: string) {
 }
 
 /** 下のメニューの「マイページ」の中で行き来する画面。 */
-type MyTab = 'home' | 'search' | 'recommend' | 'messages' | 'mypage' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback' | 'survey';
+type MyTab = HomeBoardTab | 'search' | 'messages' | 'mypage' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback' | 'survey';
 
 /** マイページの「自分の投稿」に出す1件。掲示板の一覧とは別に読む。 */
 type MyRequest = {
@@ -292,6 +301,11 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   /** 探すページのタブ。仕事を探すか、人を探すか。 */
   const [searchMode, setSearchMode] = useState<'requests' | 'members'>('requests');
   const [members, setMembers] = useState<MemberCard[] | null>(null);
+  const [memberRecommendations, setMemberRecommendations] = useState<
+    { key: string; status: 'ready'; configured: boolean; members: RecommendedMember[] }
+    | { key: string; status: 'error' } | null>(null);
+  const [memberRecommendationRetry, setMemberRecommendationRetry] = useState(0);
+  const memberRecommendationKey = JSON.stringify([stats.memberId, stats.notifyIndustries, memberRecommendationRetry]);
   const [memberKeyword, setMemberKeyword] = useState('');
   const [memberIndustry, setMemberIndustry] = useState('all');
   const [memberPrefecture, setMemberPrefecture] = useState('all');
@@ -356,7 +370,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }), { intro: 0, comment: 0 }), [myRequests]);
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselPaused, setCarouselPaused] = useState(false);
-  const [viewedIds, setViewedIds] = useState<string[]>([]);
+  const [viewedHistory, setViewedHistory] = useState<{ key: string; ids: string[] } | null>(null);
+  const historyStorageKey = requestHistoryKey(stats.memberId);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [localListsReady, setLocalListsReady] = useState(false);
   // 画面に出す名前は stats を見る。プロフィールで変えた直後に、再読込しなくても変わるように。
@@ -525,7 +540,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       // その場合は募集中のものを並べ、理由を見出しの下に書く。
       recommended: (matched.length ? matched : offerable).slice(0, 12),
       // おすすめの画面は絞らずに全部並べる。棚（ホーム）は12件まで。
-      recommendedAll: matched.length ? matched : offerable,
+      recommendedAll: matched,
       recommendFallback: matched.length === 0 && offerable.length > 0,
       // 業種は合っているのに自分の投稿しか無い、という状態を見分けるため。
       // 「選んだのに何も出ない」と見えるのは、たいていこれ。
@@ -562,7 +577,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     () => threads.filter((thread) => thread.kind !== 'dm' && !thread.offer.mine && thread.unread > 0),
     [threads]);
 
-  const viewedRequests = useMemo(() => viewedIds.map((id) => requests.find((item) => item.id === id)).filter((item): item is BoardRequest => Boolean(item)), [requests, viewedIds]);
+  const viewedRequests = useMemo(() => viewedHistory?.key === historyStorageKey
+    ? viewedHistory.ids.map((id) => requests.find((item) => item.id === id && !item.sample)).filter((item): item is BoardRequest => Boolean(item))
+    : [], [requests, viewedHistory, historyStorageKey]);
   const favoriteRequests = useMemo(() => favoriteIds.map((id) => requests.find((item) => item.id === id)).filter((item): item is BoardRequest => Boolean(item)), [favoriteIds, requests]);
   const canPostRequest = stats.requestLimit === UNLIMITED || stats.requestsThisMonth < stats.requestLimit;
   const count = (category: string) => category === 'all' ? statusMatched.length : statusMatched.filter((item) => item.category === category).length;
@@ -614,14 +631,11 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       try {
-        const savedHistory = window.localStorage.getItem(historyStorageKey);
         const savedFavorites = window.localStorage.getItem(favoriteStorageKey);
-        const parsedHistory = savedHistory ? JSON.parse(savedHistory) : [];
         const parsedFavorites = savedFavorites ? JSON.parse(savedFavorites) : [];
-        setViewedIds(Array.isArray(parsedHistory) && parsedHistory.length ? parsedHistory : initialRequests.slice(0, 4).map((item) => item.id));
         setFavoriteIds(Array.isArray(parsedFavorites) ? parsedFavorites : []);
       } catch {
-        setViewedIds(initialRequests.slice(0, 4).map((item) => item.id));
+        setFavoriteIds([]);
       } finally {
         setLocalListsReady(true);
       }
@@ -629,9 +643,16 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     return () => window.cancelAnimationFrame(frame);
   }, [initialRequests]);
   useEffect(() => {
-    if (!localListsReady) return;
-    window.localStorage.setItem(historyStorageKey, JSON.stringify(viewedIds));
-  }, [localListsReady, viewedIds]);
+    // Account-bound: never render or copy the old shared/seeded v1 history.
+    try {
+      setViewedHistory({ key: historyStorageKey, ids: readViewedRequestIds(window.localStorage.getItem(historyStorageKey)) });
+    } catch { setViewedHistory({ key: historyStorageKey, ids: [] }); }
+  }, [historyStorageKey]);
+  useEffect(() => {
+    if (viewedHistory?.key !== historyStorageKey) return;
+    try { window.localStorage.setItem(historyStorageKey, JSON.stringify(viewedHistory.ids)); }
+    catch { /* Browsing history remains available within this page. */ }
+  }, [historyStorageKey, viewedHistory]);
   useEffect(() => {
     if (!localListsReady) return;
     window.localStorage.setItem(favoriteStorageKey, JSON.stringify(favoriteIds));
@@ -694,6 +715,24 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       setThreads(data.threads ?? []); setUnreadMessages(data.unread ?? 0);
     } catch { /* 記録できなくても、開くこと自体は止めない。 */ }
   }, [threads]);
+
+  useEffect(() => {
+    if (activeTab !== 'recommend-members') return;
+    const controller = new AbortController();
+    setMemberRecommendations(null);
+    void (async () => {
+      try {
+        const response = await fetch('/api/members/recommendations', { signal: controller.signal, cache: 'no-store' });
+        if (!response.ok) throw new Error('member recommendations unavailable');
+        const data = await response.json() as { configured: boolean; members: RecommendedMember[] };
+        if (typeof data.configured !== 'boolean' || !Array.isArray(data.members)) throw new Error('invalid recommendations');
+        if (!controller.signal.aborted) setMemberRecommendations({ ...data, key: memberRecommendationKey, status: 'ready' });
+      } catch {
+        if (!controller.signal.aborted) setMemberRecommendations({ key: memberRecommendationKey, status: 'error' });
+      }
+    })();
+    return () => controller.abort();
+  }, [activeTab, memberRecommendationKey]);
 
   // 会員を探す。**開いているときだけ引く。** 条件が変わるたびに引き直すが、
   // 打っている途中で毎文字たたかないよう、少し待ってからにする。
@@ -1578,7 +1617,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }
 
   function openNeed(need: BoardRequest) {
-    setViewedIds((current) => [need.id, ...current.filter((id) => id !== need.id)].slice(0, 12));
+    if (!need.sample) setViewedHistory((current) => {
+      const ids = current?.key === historyStorageKey ? current.ids : [];
+      return { key: historyStorageKey, ids: [need.id, ...ids.filter((id) => id !== need.id)].slice(0, 12) };
+    });
     setSelected(need);
     setModal('detail');
   }
@@ -1633,12 +1675,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  /** おすすめの案件だけを並べる画面。下のメニューの「おすすめ」。 */
-  function showRecommend() {
-    setModal(null);
-    setActiveTab('recommend');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
+  function showRecommend() { goTab('recommend'); }
 
   /** 個別メッセージの一覧。下のメニューの「メッセージ」。 */
   function showMessages() {
@@ -1741,6 +1778,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   /** マイページの中の画面へ移る。どのタイルからも同じ道を通す。 */
   function goTab(tab: MyTab) {
     setModal(null);
+    if (tab === 'recommend-members' && activeTab !== tab) setMemberRecommendations(null);
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -1991,8 +2029,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
    * あいだも下にいたタブ（メッセージなど）が光ったままになり、2つ青く
    * 見えていた。ここで1つに決めてから配る。
    */
-  const navHere = modal === 'ads' ? 'ads'
-    : (['home', 'search', 'recommend', 'messages'] as const).find((key) => key === activeTab) ?? 'mypage';
+  const topTab = isHomeBoardTab(activeTab) ? activeTab : null;
+  const navHere = modal === 'ads' ? 'ads' : topTab ? 'home'
+    : activeTab === 'search' || activeTab === 'messages' ? activeTab : 'mypage';
 
   // 画面に貼りつくもの（下のメニュー・モーダル・トースト）は app-shell の**外**に置く。
   // app-shell は角を丸めるために overflow を持っていて、**iOS Safari では
@@ -2018,7 +2057,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </div>
       </header>
 
-      {activeTab === 'home' ? <div className="home-dashboard">
+      {topTab && <HomeBoardTabs active={topTab} onSelect={goTab} />}
+
+      {activeTab === 'home' ? <div className="home-dashboard" {...panelProps('home')}>
         {/* 届いたオファーは、この場でいちばん大事な知らせ。**広告より上に置く。**
             1件なら、そのやり取りへ直に入る。何件もあるときは一覧へ送る。
             どちらも開けば既読になるので、この知らせはひとりでに引っ込む。 */}
@@ -2055,12 +2096,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           emptyTitle={ownMatching > 0 ? 'いまは、ご自身の投稿だけです' : 'まだ募集中の案件がありません'}
           emptyText={ownMatching > 0 ? `選んだ業種に合う案件は${ownMatching}件ありますが、すべてご自身の投稿です。ここにはオファーできる相手だけを並べるため、ご自身の分は出しません。ほかの会員が投稿すると並びます。`
             : 'ほかの会員が案件を投稿すると、ここに並びます。'}
-          onMore={() => {
-            // 下のメニューから「おすすめ」を外したので、**ここが入口になる。**
-            // 業種を選んでいない人には、先に選んでもらうところへ送る。
-            if (stats.notifyIndustries.length) showRecommend();
-            else showProfileSettings('notify-industries');
-          }}>
+          onMore={recommendFallback ? () => showSearch() : showRecommend}>
           {recommended.map((need) => <HomeRequestCard key={need.id} need={need} favorite={favoriteIds.includes(need.id)} onOpen={() => openNeed(need)} onFavorite={() => toggleFavorite(need)} />)}
         </HomeShelf>
 
@@ -2090,7 +2126,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           {gachaArtOk && <p className="gacha-section-note">{gachaStatusLine}</p>}
         </section>}
 
-        <HomeShelf title="閲覧履歴" count={viewedRequests.length} emptyTitle="まだ閲覧履歴がありません" emptyText="案件を開くと、ここからすぐ見返せます。" onMore={() => showSearch()}>
+        <HomeShelf title="閲覧履歴" count={viewedRequests.length} emptyTitle="まだ閲覧履歴がありません" emptyText="案件を開くと、ここからすぐ見返せます。" onMore={() => goTab('history')}>
           {viewedRequests.map((need) => <HomeRequestCard key={need.id} need={need} favorite={favoriteIds.includes(need.id)} onOpen={() => openNeed(need)} onFavorite={() => toggleFavorite(need)} />)}
         </HomeShelf>
 
@@ -2205,24 +2241,33 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           {shown.length === 0 ? <div className="empty"><b>条件に合う投稿がありません</b><span>絞り込みを変えて探してみましょう。</span></div> : shown.map(needCard)}
         </div>
         </>}
-      </section> : activeTab === 'recommend' ? <section className="mobile-board recommend-page" aria-labelledby="recommend-title">
-        <div className="section-title"><div><p>FOR YOU</p><h2 id="recommend-title">あなたにおすすめ</h2></div><span>{recommendedAll.length}件</span></div>
-        {/* なぜこの並びなのかを最初に言う。理由が分からないと、外れていたときに
-            設定で直せることに気づけない。 */}
-        <p className="recommend-lead">{recommendFallback
-          ? stats.notifyIndustries.length
-            ? `選んだ業種（${stats.notifyIndustries.join('・')}）の案件は、いまほかの会員から出ていません。かわりに募集中のものを並べています。`
-            : 'おすすめに出したい業種を選ぶと、関係のありそうな案件が先に並びます。'
-          : `選んだ業種（${stats.notifyIndustries.join('・')}）に合う、ほかの会員の案件です。`}</p>
-        {/* まだ選んでいない人には「選ぶ」と言い、その欄まで直に送る。
-            長い設定ページの先頭に放り出すと、どこを直すのか分からない。 */}
-        <button className="recommend-settings" onClick={() => showProfileSettings('notify-industries')}>
+      </section> : activeTab === 'recommend' ? <section className="mobile-board recommend-page" {...panelProps('recommend')}>
+        <div className="section-title"><div><h2>おすすめ案件</h2></div><span>{recommendedAll.length}件</span></div>
+        <p className="recommend-lead">{stats.notifyIndustries.length
+          ? `選んだ業種（${stats.notifyIndustries.join('・')}）に合う、ほかの会員の募集中の案件です。`
+          : 'おすすめに出したい業種を選ぶと、関連する案件がここに表示されます。'}</p>
+        <button className="recommend-settings" type="button" onClick={() => showProfileSettings('notify-industries')}>
           {stats.notifyIndustries.length ? 'おすすめに出す業種を選び直す' : 'おすすめに出したい業種を選ぶ'}
         </button>
         <div className="card-list">
           {recommendedAll.length === 0
-            ? <div className="empty"><b>いまは募集中の案件がありません</b><span>ほかの会員が投稿すると、ここに並びます。</span></div>
+            ? <div className="empty"><b>{stats.notifyIndustries.length ? '条件に合う募集中の案件はまだありません' : 'おすすめに出したい業種を選んでください'}</b>
+              <button type="button" className="recommend-settings" onClick={() => showSearch()}>すべての案件を探す</button></div>
             : recommendedAll.map(needCard)}
+        </div>
+      </section> : activeTab === 'recommend-members' ? <div className="home-dashboard" {...panelProps('recommend-members')}>
+        <MemberRecommendations
+          result={memberRecommendations?.key === memberRecommendationKey ? memberRecommendations : null}
+          onSettings={() => showProfileSettings('notify-industries')}
+          onRetry={() => setMemberRecommendationRetry((version) => version + 1)}
+          onOpen={openMember} />
+      </div> : activeTab === 'history' ? <section className="mobile-board" {...panelProps('history')}>
+        <div className="section-title"><div><h2>閲覧履歴</h2></div><span>{viewedRequests.length}件</span></div>
+        <div className="card-list">
+          {viewedRequests.length ? viewedRequests.map(needCard) : <div className="empty">
+            <b>まだ閲覧履歴がありません</b><span>このブラウザで開いた案件が表示されます。</span>
+            <button type="button" className="recommend-settings" onClick={() => showSearch()}>案件を探す</button>
+          </div>}
         </div>
       </section> : activeTab === 'messages' ? <section className="profile-page messages-page" aria-labelledby="messages-title">
         <header className="profile-page-heading"><p>MESSAGES</p><h1 id="messages-title">個別メッセージ</h1></header>
@@ -2603,7 +2648,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <label>会社名のふりがな <small>任意</small><input value={profileCompanyKana} onChange={(event) => setProfileCompanyKana(event.target.value)} maxLength={100} placeholder="かぶしきがいしゃ〇〇" /></label>
           <label>活動エリア <small>任意・検索に使われます</small><select value={profileArea} onChange={(event) => setProfileArea(event.target.value)}><option value="">選択しない</option>{prefectures.map((prefecture) => <option value={prefecture} key={prefecture}>{prefecture}</option>)}</select></label>
           <IndustryPicker allowCustom maxSelected={6} id="own-industries" legend="自分の業種" note="6個まで選択できます" description="複数の仕事をしている方は、該当する業種をすべて選んでください。会員検索やマッチングに使われます。" selected={profileIndustries} activeGroup={profileIndustryGroup} onGroupChange={setProfileIndustryGroup} onToggle={(industry) => toggleIndustry(industry, profileIndustries, setProfileIndustries, 6)} className="profile-tag-field" />
-          <IndustryPicker id="notify-industries" legend="おすすめに出したい業種" note={`${notifyIndustryLimit(stats.level)}個まで`} description="選んだ詳細業種の案件が、ホームの「あなたにおすすめ」に出ます。" selected={profileNotifyIndustries} activeGroup={profileNotifyGroup} onGroupChange={setProfileNotifyGroup} onToggle={(industry) => toggleIndustry(industry, profileNotifyIndustries, setProfileNotifyIndustries, notifyIndustryLimit(stats.level))} className="profile-tag-field" />
+          <IndustryPicker id="notify-industries" legend="おすすめに出したい業種" note={`${notifyIndustryLimit(stats.level)}個まで`} description="選んだ業種に合う案件と、その業種で活動している会員をホームに別々に表示します。" selected={profileNotifyIndustries} activeGroup={profileNotifyGroup} onGroupChange={setProfileNotifyGroup} onToggle={(industry) => toggleIndustry(industry, profileNotifyIndustries, setProfileNotifyIndustries, notifyIndustryLimit(stats.level))} className="profile-tag-field" />
           <label>会社の年商 <small>任意</small><select value={profileRevenue} onChange={(event) => setProfileRevenue(event.target.value)}><option value="">選択しない</option>{Object.entries(revenueBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
           {/* 自社のPR。**案件とは別。** 案件は「いま探しているもの」、ここは
               「ふだん何をしている会社か」。プロフィールを開いた人が読む。 */}
@@ -3634,6 +3679,37 @@ function HomeShelf({ title, count, note = '', emptyTitle, emptyText, onMore, chi
   return <section className="home-shelf"><div className="home-section-heading"><div><h2>{title}</h2><p>{count ? `${count}件` : 'まだありません'}</p></div><button onClick={onMore}>もっと見る</button></div>{note && <p className="home-shelf-note">{note}</p>}{count ? <div className="home-card-row">{children}</div> : <div className="home-empty"><span>♡</span><div><b>{emptyTitle}</b><p>{emptyText}</p></div><button onClick={onMore}>探してみる</button></div>}</section>;
 }
 
+
+function MemberRecommendations({ result, onSettings, onRetry, onOpen }: {
+  result: { status: 'ready'; configured: boolean; members: RecommendedMember[] } | { status: 'error' } | null;
+  onSettings: () => void; onRetry: () => void; onOpen: (id: string) => void;
+}) {
+  return <section className="home-shelf" aria-labelledby="member-recommendation-title">
+    <div className="home-section-heading">
+      <div><h2 id="member-recommendation-title">おすすめの会員</h2><p>選んだ業種で活動している会員</p></div>
+      <button type="button" onClick={onSettings}>業種を設定</button>
+    </div>
+    {!result ? <p className="home-shelf-note" role="status">読み込んでいます…</p>
+      : result.status === 'error' ? <div className="home-empty">
+        <div><b>おすすめの会員を読み込めませんでした</b></div>
+        <button type="button" onClick={onRetry}>再試行</button>
+      </div>
+      : !result.configured ? <p className="home-shelf-note">「おすすめに出したい業種」を選ぶと、その業種の会員がここに表示されます。</p>
+      : !result.members.length ? <p className="home-shelf-note">選んだ業種に該当する会員はまだいません。</p>
+      : <div className="member-card-list">{result.members.map((member) => <div className="member-card" key={member.id}>
+        <button type="button" className="member-card-open" aria-label={`${member.displayName}さんのプロフィールを見る`}
+          onClick={() => onOpen(member.id)}>
+          <Avatar src="" name={member.displayName} className="member-avatar" />
+          <span className="member-card-main">
+            <b>{member.displayName}</b>
+            <small>{member.company || '会社名未設定'}</small>
+            <span className="member-card-tags">{member.industries.map((industry) => <i key={industry}>{industry}</i>)}</span>
+            <small>おすすめ理由：選んだ「{member.matchedIndustry}」に一致</small>
+          </span>
+        </button>
+      </div>)}</div>}
+  </section>;
+}
 
 function HomeRequestCard({ need, favorite, onOpen, onFavorite }: { need: BoardRequest; favorite: boolean; onOpen: () => void; onFavorite: () => void }) {
   const primaryIndustry = need.industryTags[0] || 'その他';

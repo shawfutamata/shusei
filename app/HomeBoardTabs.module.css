@@ -1,0 +1,41 @@
+.tabs {
+  box-sizing: border-box;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  margin: 10px 14px 0;
+  padding: 3px;
+  border: 1px solid #dce7f3;
+  border-radius: 12px;
+  background: #f1f6fc;
+}
+
+.tabs button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 1px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #3d5067;
+  font: inherit;
+  font-size: clamp(10px, 2.9vw, 13px);
+  line-height: 1.2;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  background: #0f5fc4;
+  color: #fff;
+}
+
+.tabs button:focus-visible {
+  outline: 2px solid #0a3c77;
+  outline-offset: 1px;
+}
+
+@media (max-width: 360px) {
+  .tabs { margin-inline: 8px; gap: 2px; }
+}
