@@ -2908,3 +2908,11 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .modal h2, .modal-lead, .entry-prompt-actions p { overflow-wrap:anywhere; }
 .entry-prompt-actions { display:grid; gap:12px; padding-bottom:12px; }
 .entry-prompt-actions p { margin:0 0 6px; color:var(--muted); line-height:1.8; }
+
+/* TASUKIの画像未設定の案件カードだけに、3:2のデフォルトアートを敷く。 */
+.home-request-card .home-request-cover:not(.has-photo) {
+  background-image:url('/request-fallback-03b.webp'),linear-gradient(135deg,#dbeafe,#e0f2fe);
+  background-position:center;
+  background-size:cover;
+  background-repeat:no-repeat;
+}
