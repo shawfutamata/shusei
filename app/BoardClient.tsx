@@ -2,6 +2,8 @@
 
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import IndustryPicker from './IndustryPicker';
+import RecommendationKeywordSettings from './RecommendationKeywordSettings';
+import { emptyRecommendationKeywords, matchingRecommendationKeyword, type RecommendationKeywords } from './recommendation-keywords';
 import { HomeBoardTabs, isHomeBoardTab, panelProps, type HomeBoardTab } from './HomeBoardTabs';
 import ReferralBenefits from './ReferralBenefits';
 import Cropper, { type Area } from 'react-easy-crop';
@@ -293,6 +295,29 @@ type MyRequest = {
 export default function BoardClient({ initialRequests, initialStats, initialAds, userName, adReturn = '', initialTab, initialMemberId = '', initialPost = false, dashboardHref }: { dashboardHref?: string; initialRequests: BoardRequest[]; initialStats: MemberStats; initialAds: AdSlot[]; userName: string; canManageMeetings?:boolean; adReturn?: string; initialTab?: MyTab; initialMemberId?: string; initialPost?: boolean }) {
   const [requests, setRequests] = useState(initialRequests);
   const [stats, setStats] = useState(initialStats);
+  const [recommendationKeywordState, setRecommendationKeywordState] = useState<
+    { memberId: string; keywords: RecommendationKeywords } | { memberId: string; failed: true } | null
+  >(null);
+  const [recommendationKeywordAttempt, setRecommendationKeywordAttempt] = useState(0);
+  const keywordState = recommendationKeywordState?.memberId === stats.memberId ? recommendationKeywordState : null;
+  const savedRecommendationKeywords = keywordState && 'keywords' in keywordState ? keywordState.keywords : null;
+  const recommendationKeywords = savedRecommendationKeywords ?? emptyRecommendationKeywords;
+  const hasRecommendationKeywords = Boolean(recommendationKeywords.collaboration.length || recommendationKeywords.customer.length);
+  const hasRecommendationFilters = Boolean(stats.notifyIndustries.length || hasRecommendationKeywords);
+  useEffect(() => {
+    const controller = new AbortController();
+    const memberId = stats.memberId;
+    fetch('/api/recommendation-keywords', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw Error('keyword_settings_unavailable');
+        const { keywords } = await response.json() as { keywords: RecommendationKeywords };
+        if (!controller.signal.aborted) setRecommendationKeywordState({ memberId, keywords });
+      }).catch(() => {
+        if (!controller.signal.aborted) setRecommendationKeywordState({ memberId, failed: true });
+      });
+    return () => controller.abort();
+  }, [stats.memberId, recommendationKeywordAttempt]);
+
   const [ads, setAds] = useState(initialAds);
   const [filter, setFilter] = useState('all');
   /** 予算の帯での絞り込み。会社の年商ではなく、その案件にいくら出せるかで見る。 */
@@ -533,7 +558,11 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       matchesIndustry(item.industryTags, getIndustryGroup(industry)?.name ?? industry));
     // オファーを出せる相手＝自分以外の、まだ募集中の投稿。
     const offerable = requests.filter((item) => !item.mine && isOpenRequest(item));
-    const matched = offerable.filter(inGroup);
+    const keywordMatches = new Set(offerable.filter((item) => !item.sample && matchingRecommendationKeyword(item, recommendationKeywords)).map((item) => item.id));
+    const matched = [
+      ...offerable.filter((item) => keywordMatches.has(item.id)),
+      ...offerable.filter((item) => !keywordMatches.has(item.id) && inGroup(item)),
+    ];
     return {
       // 業種が合う投稿がまだ無くても、棚は空にしない。
       // 掲示板に投稿があるのに棚だけ空だと「投稿されているのに出てこない」と見える。
@@ -546,7 +575,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       // 「選んだのに何も出ない」と見えるのは、たいていこれ。
       ownMatching: requests.filter((item) => item.mine && isOpenRequest(item) && inGroup(item)).length,
     };
-  }, [requests, stats.notifyIndustries]);
+  }, [requests, stats.notifyIndustries, recommendationKeywords]);
   /**
    * 見ている人に**関係のある業種（大分類）**。広告を当てる相手はここで決める。
    *
@@ -733,6 +762,28 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     })();
     return () => controller.abort();
   }, [activeTab, memberRecommendationKey]);
+
+  // A new matching request appears while Recommendations is open, without sending notifications.
+  useEffect(() => {
+    if (activeTab !== 'recommend' || !hasRecommendationKeywords) return;
+    let current: AbortController | null = null;
+    const viewerId = stats.memberId;
+    const load = () => {
+      if (document.visibilityState !== 'visible' || current) return;
+      const controller = new AbortController();
+      current = controller;
+      fetch('/api/board', { signal: controller.signal, cache: 'no-store' })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const data = await response.json() as { requests?: BoardRequest[]; stats?: MemberStats };
+          if (!controller.signal.aborted && data.stats?.memberId === viewerId && Array.isArray(data.requests)) setRequests(data.requests);
+        }).catch(() => {}).finally(() => { if (current === controller) current = null; });
+    };
+    load();
+    const timer = window.setInterval(load, 60_000);
+    window.addEventListener('focus', load);
+    return () => { current?.abort(); window.clearInterval(timer); window.removeEventListener('focus', load); };
+  }, [activeTab, hasRecommendationKeywords, stats.memberId]);
 
   // 会員を探す。**開いているときだけ引く。** 条件が変わるたびに引き直すが、
   // 打っている途中で毎文字たたかないよう、少し待ってからにする。
@@ -2090,9 +2141,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
         <HomeShelf title={recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'} count={recommended.length}
           note={!recommendFallback ? ''
-            : !stats.notifyIndustries.length ? 'マイページで「おすすめに出したい業種」を選ぶと、関係のありそうな案件が先に並びます。'
-            : ownMatching > 0 ? `選んだ業種（${stats.notifyIndustries.join('・')}）に合う案件は、いまはご自身の投稿だけです。ここにはオファーできる相手を並べるため、かわりに募集中のものを出しています。`
-            : `選んだ業種（${stats.notifyIndustries.join('・')}）の案件は、いまほかの会員から出ていません。かわりに募集中のものを並べています。`}
+            : !hasRecommendationFilters ? '業種やキーワードを登録すると、関係のある案件がここに並びます。'
+            : '条件に合う、ほかの会員の募集中の案件はまだありません。かわりに募集中のものを並べています。'}
           emptyTitle={ownMatching > 0 ? 'いまは、ご自身の投稿だけです' : 'まだ募集中の案件がありません'}
           emptyText={ownMatching > 0 ? `選んだ業種に合う案件は${ownMatching}件ありますが、すべてご自身の投稿です。ここにはオファーできる相手だけを並べるため、ご自身の分は出しません。ほかの会員が投稿すると並びます。`
             : 'ほかの会員が案件を投稿すると、ここに並びます。'}
@@ -2243,15 +2293,16 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </>}
       </section> : activeTab === 'recommend' ? <section className="mobile-board recommend-page" {...panelProps('recommend')}>
         <div className="section-title"><div><h2>おすすめ案件</h2></div><span>{recommendedAll.length}件</span></div>
-        <p className="recommend-lead">{stats.notifyIndustries.length
-          ? `選んだ業種（${stats.notifyIndustries.join('・')}）に合う、ほかの会員の募集中の案件です。`
-          : 'おすすめに出したい業種を選ぶと、関連する案件がここに表示されます。'}</p>
+        <p className="recommend-lead">{hasRecommendationFilters
+          ? '登録した業種やキーワードに合う、ほかの会員の募集中の案件です。'
+          : '業種やキーワードを登録すると、関連する案件がここに表示されます。'}</p>
+        <button className="recommend-settings" type="button" onClick={() => goTab('survey')}>キーワードを登録・変更</button>
         <button className="recommend-settings" type="button" onClick={() => showProfileSettings('notify-industries')}>
-          {stats.notifyIndustries.length ? 'おすすめに出す業種を選び直す' : 'おすすめに出したい業種を選ぶ'}
+          おすすめ業種を設定
         </button>
         <div className="card-list">
           {recommendedAll.length === 0
-            ? <div className="empty"><b>{stats.notifyIndustries.length ? '条件に合う募集中の案件はまだありません' : 'おすすめに出したい業種を選んでください'}</b>
+            ? <div className="empty"><b>{hasRecommendationFilters ? '条件に合う募集中の案件はまだありません' : '業種やキーワードを登録してください'}</b>
               <button type="button" className="recommend-settings" onClick={() => showSearch()}>すべての案件を探す</button></div>
             : recommendedAll.map(needCard)}
         </div>
@@ -2337,7 +2388,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <span className="mypage-survey-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h7" /></svg>
           </span>
-          <span><b>こんな人を探しています</b><small>探している仕事や業種を答えると、同じ会場から運営がご紹介します</small></span>
+          <span><b>こんな人を探しています</b><small>探す目的を選んで、関連する案件のキーワードを登録できます</small></span>
           <i aria-hidden="true">›</i>
         </button>
 
@@ -2491,9 +2542,14 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       </section> : activeTab === 'survey' ? <section className="profile-page survey-page" aria-labelledby="survey-title">
         <header className="profile-page-heading">
           <p>MATCHING QUESTIONNAIRE</p><h1 id="survey-title">こんな人を探しています</h1>
-          <span>探している仕事や業種を教えてください。運営が同じ会場の会員から、力になれそうな方を探します。</span>
+          <span>探す目的を選んで、おすすめに表示したいキーワードを登録してください。</span>
         </header>
+        <RecommendationKeywordSettings key={stats.memberId} keywords={savedRecommendationKeywords}
+          failed={Boolean(keywordState && 'failed' in keywordState)}
+          onRetry={() => { setRecommendationKeywordState(null); setRecommendationKeywordAttempt((value) => value + 1); }}
+          onSaved={(keywords) => setRecommendationKeywordState({ memberId: stats.memberId, keywords })} />
         <section className="survey-form-card">
+          <h2>運営に紹介を相談する</h2>
           <p className="survey-privacy"><b>回答は掲示板には公開されません</b>運営だけが確認し、ご紹介に必要な内容だけを候補の方へお伝えします。</p>
           <form className="survey-form" onSubmit={submitSurvey}>
             <label>どんな人・仕事を探していますか？

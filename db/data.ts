@@ -18,6 +18,7 @@ import { freeCampaign } from '@/app/campaign';
 import { isIndustry, matchesIndustry, splitIndustryLabels } from '@/app/industry-options';
 import { MESSAGE_IMAGE_DAYS } from '@/app/message-options';
 import { toBudgetBand } from '@/app/budget-options';
+import { readRecommendationKeywords, type RecommendationKeywords } from '@/app/recommendation-keywords';
 
 export type BoardRequest = {
   id: string;
@@ -304,6 +305,7 @@ const statements = [
     primary_industry TEXT NOT NULL DEFAULT '',
     industries_json TEXT NOT NULL DEFAULT '[]',
     notify_industries TEXT NOT NULL DEFAULT '[]',
+    recommendation_keywords TEXT NOT NULL DEFAULT '{}',
     annual_revenue_band TEXT NOT NULL DEFAULT '',
     membership_status TEXT NOT NULL DEFAULT 'active',
     membership_source TEXT NOT NULL DEFAULT 'direct_contract',
@@ -671,6 +673,7 @@ export async function ensureDatabase() {
     ['primary_industry', "ALTER TABLE members ADD COLUMN primary_industry TEXT NOT NULL DEFAULT ''"],
     ['industries_json', "ALTER TABLE members ADD COLUMN industries_json TEXT NOT NULL DEFAULT '[]'"],
     ['notify_industries', "ALTER TABLE members ADD COLUMN notify_industries TEXT NOT NULL DEFAULT '[]'"],
+    ['recommendation_keywords', "ALTER TABLE members ADD COLUMN recommendation_keywords TEXT NOT NULL DEFAULT '{}'"],
     ['annual_revenue_band', "ALTER TABLE members ADD COLUMN annual_revenue_band TEXT NOT NULL DEFAULT ''"],
     ['membership_status', "ALTER TABLE members ADD COLUMN membership_status TEXT NOT NULL DEFAULT 'invited'"],
     ['membership_source', "ALTER TABLE members ADD COLUMN membership_source TEXT NOT NULL DEFAULT 'direct_contract'"],
@@ -1401,6 +1404,22 @@ export async function getBoardData(user: SessionUser) {
   }));
   // 固定の見本を混ぜず、保存済みの投稿だけを返す。履歴やジャンル件数も実投稿に揃う。
   return { requests, stats, ads: await listActiveAds(user.userId) };
+}
+
+/** Private preference: neither the public profile nor industry notifications read these values. */
+export async function getMemberRecommendationKeywords(memberId: string): Promise<RecommendationKeywords> {
+  await ensureDatabase();
+  const row = await env.DB.prepare('SELECT recommendation_keywords AS value FROM members WHERE id = ?')
+    .bind(memberId).first<{ value: string }>();
+  return readRecommendationKeywords(row?.value);
+}
+
+export async function setMemberRecommendationKeywords(memberId: string, keywords: RecommendationKeywords): Promise<boolean> {
+  await ensureDatabase();
+  const row = await env.DB.prepare(
+    "UPDATE members SET recommendation_keywords = ? WHERE id = ? AND membership_status = 'active' RETURNING id",
+  ).bind(JSON.stringify(keywords), memberId).first<{ id: string }>();
+  return Boolean(row);
 }
 
 export async function updateMemberProfile(user: SessionUser, input: { displayName: string; nameKana: string; company: string; companyKana: string; venue: string; positionTitle: string; businessArea: string; industries: string[]; notifyIndustries: string[]; annualRevenueBand: string; facebookUrl: string; companyPr: string; avatar?: { bytes: ArrayBuffer; contentType: string } }) {
