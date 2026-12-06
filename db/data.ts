@@ -18,6 +18,7 @@ import { freeCampaign } from '@/app/campaign';
 import { isIndustry, matchesIndustry, splitIndustryLabels } from '@/app/industry-options';
 import { MESSAGE_IMAGE_DAYS } from '@/app/message-options';
 import { toBudgetBand } from '@/app/budget-options';
+import type { WorkIntent } from '@/app/work-intent';
 import { readRecommendationKeywords, type RecommendationKeywords } from '@/app/recommendation-keywords';
 
 export type BoardRequest = {
@@ -31,6 +32,7 @@ export type BoardRequest = {
   /** 付いている動画。無ければ空。1本まで。 */
   videoUrl: string;
   category: 'project' | 'collaboration' | 'consultation';
+  workIntent?: WorkIntent;
   title: string;
   description: string;
   budgetLabel: string;
@@ -353,6 +355,7 @@ const statements = [
     id TEXT PRIMARY KEY,
     author_id TEXT NOT NULL REFERENCES members(id),
     category TEXT NOT NULL,
+    work_intent TEXT NOT NULL DEFAULT 'seek-work',
     title TEXT NOT NULL,
     description TEXT NOT NULL,
     budget_label TEXT NOT NULL,
@@ -730,6 +733,14 @@ export async function ensureDatabase() {
   }
   const requestColumns = await env.DB.prepare('PRAGMA table_info(requests)').all<{ name: string }>();
   const requestColumnNames = new Set(requestColumns.results.map((column) => column.name));
+  if (!requestColumnNames.has('work_intent')) {
+    try {
+      await env.DB.prepare("ALTER TABLE requests ADD COLUMN work_intent TEXT NOT NULL DEFAULT 'seek-work'").run();
+    } catch (error) {
+      const current = await env.DB.prepare('PRAGMA table_info(requests)').all<{ name: string }>();
+      if (!current.results.some((column) => column.name === 'work_intent')) throw error;
+    }
+  }
   if (!requestColumnNames.has('industry_tags')) {
     await env.DB.prepare("ALTER TABLE requests ADD COLUMN industry_tags TEXT NOT NULL DEFAULT '[]'").run();
   }
@@ -1338,7 +1349,7 @@ export async function touchMemberDay(memberId: string) {
 export async function getBoardData(user: SessionUser) {
   await upsertMember(user);
   await touchMemberDay(user.userId);
-  const requestsResult = await env.DB.prepare(`SELECT r.id, r.category, r.title, r.description,
+  const requestsResult = await env.DB.prepare(`SELECT r.id, r.category, r.work_intent AS workIntent, r.title, r.description,
     r.budget_label AS budgetLabel, r.budget_band AS budgetBand, r.area, r.industry_tags AS industryTagsJson,
     r.deadline, r.status, r.image_version AS imageVersion, r.created_at AS createdAt,
     r.pinned_until AS pinnedUntil, r.extended_at AS extendedAt,
@@ -1455,7 +1466,7 @@ export type RequestImageUpload = { thumb: { bytes: ArrayBuffer; contentType: str
 /** 動画は端末側で圧縮ずみのものを1本だけ受け取る。サーバーでは変換しない。 */
 export type RequestVideoUpload = { bytes: ArrayBuffer; contentType: string };
 
-export async function createRequest(user: SessionUser, input: { category: string; title: string; description: string; budgetLabel: string; budgetBand: string; area: string; industryTags: string[]; deadline: string; images?: RequestImageUpload[]; video?: RequestVideoUpload | null }) {
+export async function createRequest(user: SessionUser, input: { category: string; intent?: WorkIntent; title: string; description: string; budgetLabel: string; budgetBand: string; area: string; industryTags: string[]; deadline: string; images?: RequestImageUpload[]; video?: RequestVideoUpload | null }) {
   await upsertMember(user);
   const requestPlan = await getPlanState(user.userId);
   const requestCap = limits(requestPlan).requestsPerMonth;
@@ -1493,8 +1504,8 @@ export async function createRequest(user: SessionUser, input: { category: string
       customMetadata: { ownerId: user.userId, requestId: id },
     });
   }
-  await env.DB.prepare('INSERT INTO requests (id, author_id, category, title, description, budget_label, budget_band, area, industry_tags, deadline, status, image_version, image_count, video_version, video_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, user.userId, input.category, input.title, input.description.slice(0, descriptionLimit(level)), input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), input.deadline, 'open', imageVersion, images.length, videoVersion, videoType, createdAt).run();
+  await env.DB.prepare('INSERT INTO requests (id, author_id, category, work_intent, title, description, budget_label, budget_band, area, industry_tags, deadline, status, image_version, image_count, video_version, video_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, user.userId, input.category, input.intent ?? 'seek-work', input.title, input.description.slice(0, descriptionLimit(level)), input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), input.deadline, 'open', imageVersion, images.length, videoVersion, videoType, createdAt).run();
   await sendMatchingPushNotifications(user.userId, { id, title: input.title, industryTags: input.industryTags }).catch(() => undefined);
   await sendMatchingMobileNotifications(user.userId, { id, title: input.title, industryTags: input.industryTags }).catch(() => undefined);
   // メールは**通知を許可していない人にも届く道**。プッシュとは別に送る。
@@ -1530,7 +1541,7 @@ async function countMatchingMembers(authorId: string, industryTags: string[]) {
  */
 export async function listMyRequests(user: SessionUser) {
   await upsertMember(user);
-  const rows = await env.DB.prepare(`SELECT r.id, r.category, r.title, r.description,
+  const rows = await env.DB.prepare(`SELECT r.id, r.category, r.work_intent AS workIntent, r.title, r.description,
     r.budget_label AS budgetLabel, r.budget_band AS budgetBand, r.area, r.industry_tags AS industryTagsJson,
     r.deadline, r.status, r.image_version AS imageVersion, r.image_count AS imageCount,
     r.video_version AS videoVersion, r.created_at AS createdAt, r.extended_at AS extendedAt,
@@ -1538,7 +1549,7 @@ export async function listMyRequests(user: SessionUser) {
     (SELECT COUNT(*) FROM introductions i WHERE i.request_id = r.id AND i.kind = 'self') AS offerCount,
     (SELECT COUNT(*) FROM introductions i WHERE i.request_id = r.id AND i.kind != 'self') AS referralCount
     FROM requests r WHERE r.author_id = ? ORDER BY r.created_at DESC`)
-    .bind(user.userId).all<{ id: string; category: string; title: string; description: string;
+    .bind(user.userId).all<{ id: string; category: string; workIntent: WorkIntent; title: string; description: string;
       budgetLabel: string; budgetBand: string; area: string; industryTagsJson: string; deadline: string; status: string;
       imageVersion: number; imageCount: number; videoVersion: number; createdAt: string;
       extendedAt: string; introCount: number; offerCount: number; referralCount: number }>();
@@ -1559,7 +1570,7 @@ export async function listMyRequests(user: SessionUser) {
  * 写真は「選び直したときだけ」入れ替える。触らなければそのまま残る。
  */
 export async function updateRequest(user: SessionUser, id: string, input: {
-  category: string; title: string; description: string; budgetLabel: string; budgetBand: string; area: string;
+  category: string; intent?: WorkIntent; title: string; description: string; budgetLabel: string; budgetBand: string; area: string;
   industryTags: string[]; deadline: string; status: string; images?: RequestImageUpload[];
 }) {
   await upsertMember(user);
@@ -1596,10 +1607,10 @@ export async function updateRequest(user: SessionUser, id: string, input: {
     imageBinds.push(version, kept.length);
   }
 
-  await env.DB.prepare(`UPDATE requests SET category = ?, title = ?, description = ?,
+  await env.DB.prepare(`UPDATE requests SET category = CASE WHEN ? IS NULL THEN ? ELSE category END, work_intent = COALESCE(?, work_intent), title = ?, description = ?,
     budget_label = ?, budget_band = ?, area = ?, industry_tags = ?, deadline = ?, status = ?${imageSet}
     WHERE id = ? AND author_id = ?`)
-    .bind(input.category, input.title, input.description.slice(0, descriptionLimit(level)),
+    .bind(input.intent ?? null, input.category, input.intent ?? null, input.title, input.description.slice(0, descriptionLimit(level)),
       input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), input.deadline,
       input.status === 'closed' ? 'closed' : 'open', ...imageBinds, id, user.userId).run();
 }
@@ -3035,7 +3046,7 @@ export type MemberProfile = {
   companyPr: string;
   rank: string; level: number; introCount: number; joinedAt: string;
   /** その人がいま出している、募集中の案件。 */
-  requests: { id: string; title: string; category: string; deadline: string; budgetBand: string; budgetLabel: string; area: string; industryTags: string[]; thumbUrl: string }[];
+  requests: { id: string; title: string; category: string; workIntent?: WorkIntent; deadline: string; budgetBand: string; budgetLabel: string; area: string; industryTags: string[]; thumbUrl: string }[];
 };
 
 /** 会員を探す一覧に出す1人ぶん。**連絡先は出さない**（プロフィールと同じ考え）。 */
@@ -3171,12 +3182,12 @@ export async function getMemberProfile(memberId: string): Promise<MemberProfile 
   if (!row || normalizeMembershipStatus(row.status) === 'canceled') return null;
 
   const today = new Date().toISOString().slice(0, 10);
-  const requests = await env.DB.prepare(`SELECT id, title, category, deadline,
+  const requests = await env.DB.prepare(`SELECT id, title, category, work_intent AS workIntent, deadline,
     budget_band AS budgetBand, budget_label AS budgetLabel, area,
     industry_tags AS industryTagsJson, image_version AS imageVersion
     FROM requests WHERE author_id = ? AND status = 'open' AND deadline >= ?
     ORDER BY created_at DESC LIMIT 20`).bind(memberId, today)
-    .all<{ id: string; title: string; category: string; deadline: string; budgetBand: string; budgetLabel: string; area: string; industryTagsJson: string; imageVersion: number }>();
+    .all<{ id: string; title: string; category: string; workIntent: WorkIntent; deadline: string; budgetBand: string; budgetLabel: string; area: string; industryTagsJson: string; imageVersion: number }>();
 
   const { rank, level } = await getMemberRank(memberId);
   return {

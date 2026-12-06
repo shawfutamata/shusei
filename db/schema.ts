@@ -31,6 +31,7 @@ export const requests = sqliteTable('requests', {
   id: text('id').primaryKey(),
   authorId: text('author_id').notNull().references(() => members.id),
   category: text('category').notNull(),
+  workIntent: text('work_intent').notNull().default('seek-work'),
   title: text('title').notNull(),
   description: text('description').notNull(),
   budgetLabel: text('budget_label').notNull(),

@@ -2,6 +2,7 @@
 
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import IndustryPicker from './IndustryPicker';
+import { workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from './work-intent';
 import RecommendationKeywordSettings from './RecommendationKeywordSettings';
 import { emptyRecommendationKeywords, matchingRecommendationKeyword, type RecommendationKeywords } from './recommendation-keywords';
 import { HomeBoardTabs, isHomeBoardTab, panelProps, type HomeBoardTab } from './HomeBoardTabs';
@@ -41,40 +42,8 @@ import type { AdDay } from '@/db/data';
 import AdBanner from './AdBanner';
 import useBannerSwipe from './useBannerSwipe';
 
-const categories = {
-  project: { label: '発注先', className: 'project' },
-  collaboration: { label: '協業先', className: 'collab' },
-  consultation: { label: '相談・情報', className: 'consultation' },
-};
-
-/**
- * 3つの区別。会員がいちばん迷うところなので、選ぶ言葉・違い・例をそろえて置く。
- *
- * 見分け方は「お金がどう動くか」。
- *   発注先 … こちらが払う（発注する相手を探している）
- *   協業先 … 一緒に稼ぐ（組んで案件を取りにいく相手を探している）
- *   相談   … お金は動かない（やり方や事情を知っている人を探している）
- */
-const categoryGuide = [
-  {
-    key: 'project', label: '発注先', pick: '案件の発注先',
-    summary: 'こちらが発注する相手を探しています',
-    detail: 'お金を払って仕事をお願いする相手を探すときに選びます。予算と納期が決まっている（またはおおよそ見えている）お話です。',
-    example: '「採用動画を作りたい。20〜40万円で、来月中に撮影できる制作会社」',
-  },
-  {
-    key: 'collaboration', label: '協業先', pick: '協業パートナー',
-    summary: '組んで一緒に仕事をする相手を探しています',
-    detail: '発注でも受注でもなく、対等に組む相手を探すときに選びます。案件を一緒に取りにいく、お互いの商品を扱い合う、といったお話です。',
-    example: '「工務店さま向けの営業に強い方と組んで、リフォーム案件を一緒に取りにいきたい」',
-  },
-  {
-    key: 'consultation', label: '相談・情報', pick: '相談相手・情報',
-    summary: '知っている人に話を聞きたい',
-    detail: 'その場でお金は動きません。やり方や事情を知っている方から、経験を聞かせていただくときに選びます。',
-    example: '「補助金の申請を通した経験のある方に、進め方を伺いたい」',
-  },
-] as const;
+const categoryGuide = workIntentKeys.map((key) => ({ key, ...workIntentOptions[key] }));
+const workBadge = (value: unknown) => workIntentOptions[workIntentFor(value)];
 
 /**
  * 画面に出す予算。**帯が主で、自由記入は補足。**
@@ -286,7 +255,7 @@ type MyTab = HomeBoardTab | 'search' | 'messages' | 'mypage' | 'profile' | 'post
 
 /** マイページの「自分の投稿」に出す1件。掲示板の一覧とは別に読む。 */
 type MyRequest = {
-  id: string; category: string; title: string; description: string; budgetLabel: string; budgetBand: string;
+  id: string; category: string; workIntent?: WorkIntent; title: string; description: string; budgetLabel: string; budgetBand: string;
   area: string; industryTags: string[]; deadline: string; status: string; createdAt: string;
   extendedAt: string; introCount: number; offerCount: number; referralCount: number;
   thumbUrl: string; imageCount: number; hasVideo: boolean;
@@ -319,7 +288,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }, [stats.memberId, recommendationKeywordAttempt]);
 
   const [ads, setAds] = useState(initialAds);
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState<'all' | WorkIntent>('all');
   /** 予算の帯での絞り込み。会社の年商ではなく、その案件にいくら出せるかで見る。 */
   const [budgetFilter, setBudgetFilter] = useState('all');
   const [regionFilter, setRegionFilter] = useState('all');
@@ -539,7 +508,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const statusMatched = useMemo(() => requests.filter((item) => statusFilter === 'all' || (statusFilter === 'open') === isOpenRequest(item)), [requests, statusFilter]);
   const shown = useMemo(() => {
     const matched = statusMatched.filter((item) =>
-      (filter === 'all' || item.category === filter) &&
+      (filter === 'all' || workIntentFor(item.workIntent) === filter) &&
       (budgetFilter === 'all' || item.budgetBand === budgetFilter) &&
       // 希望エリアが入っていればそれで、無ければ投稿者の所在地で拾う。
       matchesArea(item, regionFilter) &&
@@ -611,7 +580,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     : [], [requests, viewedHistory, historyStorageKey]);
   const favoriteRequests = useMemo(() => favoriteIds.map((id) => requests.find((item) => item.id === id)).filter((item): item is BoardRequest => Boolean(item)), [favoriteIds, requests]);
   const canPostRequest = stats.requestLimit === UNLIMITED || stats.requestsThisMonth < stats.requestLimit;
-  const count = (category: string) => category === 'all' ? statusMatched.length : statusMatched.filter((item) => item.category === category).length;
+  const count = (category: string) => category === 'all' ? statusMatched.length : statusMatched.filter((item) => workIntentFor(item.workIntent) === category).length;
   const rankStart = rankThresholds[Math.max(0, stats.level - 1)] ?? 0;
   const rankProgress = stats.level >= rankThresholds.length ? 100 : Math.max(0, Math.min(100, ((stats.inviteCount - rankStart) / Math.max(1, stats.nextRankAt - rankStart)) * 100));
   /** 次のランクまで、あと何人を招待すればよいか。 */
@@ -1701,7 +1670,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     <article className={isOpenRequest(need) ? 'need-card' : 'need-card closed'} key={need.id} onClick={() => openNeed(need)}>
       <div className="need-row">
         <div className="need-main">
-          <div className="card-topline"><span className={`kind ${categories[need.category].className}`}>{categories[need.category].label}</span>{need.sample && <span className="kind is-sample">サンプル</span>}{/* 募集が終わったものには付けない。「NEW」と「募集終了」が並ぶと、どちらを信じるか分からない。 */}{isNewPost(need.createdAt) && isOpenRequest(need) && <span className="kind is-new">NEW</span>}<span className="card-top-actions">{isOpenRequest(need) ? <span className="deadline">あと{daysLeft(need.deadline)}日</span> : <span className="deadline ended">募集終了</span>}<button className={favoriteIds.includes(need.id) ? 'card-heart active' : 'card-heart'} aria-label={favoriteIds.includes(need.id) ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={(event) => { event.stopPropagation(); toggleFavorite(need); }}>♥</button></span></div>
+          <div className="card-topline"><span className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</span>{need.sample && <span className="kind is-sample">サンプル</span>}{/* 募集が終わったものには付けない。「NEW」と「募集終了」が並ぶと、どちらを信じるか分からない。 */}{isNewPost(need.createdAt) && isOpenRequest(need) && <span className="kind is-new">NEW</span>}<span className="card-top-actions">{isOpenRequest(need) ? <span className="deadline">あと{daysLeft(need.deadline)}日</span> : <span className="deadline ended">募集終了</span>}<button className={favoriteIds.includes(need.id) ? 'card-heart active' : 'card-heart'} aria-label={favoriteIds.includes(need.id) ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={(event) => { event.stopPropagation(); toggleFavorite(need); }}>♥</button></span></div>
           <h3>{need.title}</h3>
           {/* **本文は一覧に出さない。** 1行に切り詰めた説明はどれも似た書き出しに
               なって読み分けられず、そのぶん高さだけが増える。見出しと予算で
@@ -2251,10 +2220,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
               </div>)}
           </div>
         </> : <>
-        <div className="section-title"><div><p>REQUESTS</p><h2>{industryFilter === 'all' ? '仕事の掲示板' : industryFilter}<button type="button" className="info-button" onClick={() => setModal('categories')} aria-label="案件・協業先・相談の違いを見る">i</button></h2></div><span>{shown.length}件</span></div>
+        <div className="section-title"><div><p>REQUESTS</p><h2>{industryFilter === 'all' ? '仕事の掲示板' : industryFilter}<button type="button" className="info-button" onClick={() => setModal('categories')} aria-label="仕事を出す・仕事を探すの違いを見る">i</button></h2></div><span>{shown.length}件</span></div>
         {industryFilter !== 'all' && <button className="clear-industry" onClick={() => setIndustryFilter('all')}><IndustryIcon group={getIndustryGroup(industryFilter)?.name ?? 'その他'} />{industryFilter}で絞り込み中 <i>×</i></button>}
         {industryFilter !== 'all' && getIndustryGroup(industryFilter) && <div className="subindustry-filter" aria-label="詳細業種で絞り込む"><button className={industryFilter === getIndustryGroup(industryFilter)?.name ? 'selected' : ''} onClick={() => setIndustryFilter(getIndustryGroup(industryFilter)?.name ?? 'all')}>すべて</button>{getIndustryGroup(industryFilter)?.children.map((industry) => <button key={industry} className={industryFilter === industry ? 'selected' : ''} onClick={() => setIndustryFilter(industry)}>{industry}</button>)}</div>}
-        <div className="filters" role="group" aria-label="投稿を絞り込む">{[['all','すべて'],['project','発注先'],['collaboration','協業先'],['consultation','相談']].map(([key,label]) => <button key={key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}<span>{count(key)}</span></button>)}</div>
+        <div className="filters" role="group" aria-label="投稿を絞り込む">{([['all', 'すべて'], ...workIntentKeys.map(key => [key, workIntentOptions[key].label])] as ['all' | WorkIntent, string][]).map(([key,label]) => <button key={key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}<span>{count(key)}</span></button>)}</div>
         {/* 絞り込みは畳んでおく。開いたままだと、それだけで画面の半分を占めて
             肝心の投稿が1件も見えない。使う人は「まず並びを見て、合わなければ
             絞る」ので、閉じているほうが順番に合う。使っている条件の数は
@@ -2638,7 +2607,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                 <span className="my-request-state">{item.status === 'closed' ? '募集終了' : expired ? '期限切れ' : '募集中'}</span>
                 <small>{item.createdAt.slice(0, 10).replace(/-/g, '/')} 投稿</small>
               </div>
-              <b className="my-request-title">{item.title}</b>
+              <b className={`kind ${workBadge(item.workIntent).className}`}>{workBadge(item.workIntent).label}</b><b className="my-request-title">{item.title}</b>
               <p className="my-request-meta">
                 <span>期限 {item.deadline.replace(/-/g, '/')}</span>
                 <span>オファー {item.offerCount}件</span>
@@ -2758,7 +2727,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
       {modal === 'request' && !canPostRequest && !editingRequest && <Modal title="今月分の投稿は完了しています" lead={`${planCatalog[stats.plan].name}プランで投稿できる案件は月${stats.requestLimit}件までです。`} onClose={() => setModal(null)}><div className="quota-block"><p>来月になるとまた投稿できます。今すぐ続けて投稿したい場合は、マイページのプラン欄からスタンダードへお切り替えください。何件でも投稿できるようになります。</p>{referral?.freeMonths && <p>仲間を1人招待して{referral.qualifyDays}日続けてご利用いただくと、スタンダードを1ヶ月お試しいただけます。マイページの「仲間を招待する」から招待リンクをお送りください。</p>}<button className="submit-button" onClick={() => { setModal(null); showMyPage(); }}>マイページを開く</button></div></Modal>}
 
-      {modal === 'request' && (canPostRequest || editingRequest) && <Modal title={editingRequest ? '案件を編集' : 'こんな人を探しています'} lead={editingRequest ? '直したいところを書き替えて、保存してください。' : 'ひとことで大丈夫です。「〇〇できる方いませんか」だけでも出せます。'} onClose={closeRequestModal}><form className="form" key={editingRequest?.id ?? 'new-'+meetingDraft} onSubmit={submitRequest}><label>探しているもの <button type="button" className="info-button" onClick={() => setModal('categories')} aria-label="3つの違いを見る">i</button><select name="category" required defaultValue={editingRequest?.category ?? ''}><option value="" disabled>選択してください</option>{categoryGuide.map((item) => <option value={item.key} key={item.key}>{item.pick}</option>)}</select></label><label>タイトル<input name="title" required maxLength={90} placeholder="例：採用に強い動画制作会社" defaultValue={editingRequest?.title ?? meetingDraft.slice(0,90)} /></label><p className="request-policy-note"><b>投稿ルール</b>{requestPostingRule}</p>{/* **ここから下は任意。** 良い投稿の条件ではあるが、投稿がある条件では
+      {modal === 'request' && (canPostRequest || editingRequest) && <Modal title={editingRequest ? '案件を編集' : 'こんな人を探しています'} lead={editingRequest ? '直したいところを書き替えて、保存してください。' : 'ひとことで大丈夫です。「〇〇できる方いませんか」だけでも出せます。'} onClose={closeRequestModal}><form className="form" key={editingRequest?.id ?? 'new-'+meetingDraft} onSubmit={submitRequest}><fieldset className="request-purpose" style={{ padding: 12, borderRadius: 12, minWidth: 0 }}><legend>投稿の種類</legend>{categoryGuide.map((item) => <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', minHeight: 44 }}><input type="radio" name="intent" required value={item.key} defaultChecked={!!editingRequest && workIntentFor(editingRequest.workIntent) === item.key} style={{ width: 18, height: 18, minHeight: 18, flex: '0 0 auto', margin: 0 }} /><span><b>{item.label}</b><small style={{display: 'block'}}>{item.summary}</small></span></label>)}</fieldset><label>タイトル<input name="title" required maxLength={90} placeholder="例：採用に強い動画制作会社" defaultValue={editingRequest?.title ?? meetingDraft.slice(0,90)} /></label><p className="request-policy-note"><b>投稿ルール</b>{requestPostingRule}</p>{/* **ここから下は任意。** 良い投稿の条件ではあるが、投稿がある条件では
           ない。予算も期限もまだ決まっていないから探しているので、決めさせない。
           書きたい人だけが開く（直すときは開いた状態で出す）。 */}
         {!requestDetail && <button type="button" className="request-more" onClick={() => setRequestDetail(true)}>
@@ -3164,7 +3133,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                   const full = requests.find((entry) => entry.id === item.id);
                   return <li key={item.id}>
                     <button onClick={() => { if (full) { setModal(null); setMemberProfile(null); openNeed(full); } }} disabled={!full}>
-                      <b className={`kind ${categoryOf(item.category).className}`}>{categoryOf(item.category).label}</b>
+                      <b className={`kind ${workBadge(item.workIntent).className}`}>{workBadge(item.workIntent).label}</b>
                       <span>{item.title}</span>
                       <small>{budgetBandLabel(item.budgetBand) || item.budgetLabel || '予算は応相談'}・{item.area || 'エリア指定なし'}</small>
                     </button>
@@ -3380,9 +3349,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </div>
       </Modal>}
 
-      {modal === 'categories' && <Modal title="3つの違い" lead="迷ったら「お金がどう動くか」で選んでください。" onClose={() => setModal(null)}>
+      {modal === 'categories' && <Modal title="投稿の種類" lead="頼む側か、サービスを提供する側かで選んでください。" onClose={() => setModal(null)}>
         <ul className="category-guide">{categoryGuide.map((item) => <li key={item.key}>
-          <p className="category-guide-head"><span className={`kind ${categories[item.key].className}`}>{item.label}</span><b>{item.summary}</b></p>
+          <p className="category-guide-head"><span className={`kind ${workIntentOptions[item.key].className}`}>{item.label}</span><b>{item.summary}</b></p>
           <p className="category-guide-detail">{item.detail}</p>
           <p className="category-guide-example"><small>例</small>{item.example}</p>
         </li>)}</ul>
@@ -3392,7 +3361,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       {modal === 'responses' && <Modal title="オファーのやり取り" lead="届いたオファーと、あなたが出したオファーです。相手とそのままやり取りできます。" onClose={() => setModal(null)}><ReceivedIntroductions onUpgrade={() => { setModal(null); goTab('plan'); }} /></Modal>}
 
       {modal === 'detail' && selected && <Modal title="案件の詳細" lead={`${selected.authorName}さんの案件です。`} onClose={() => setModal(null)}><article className="need-detail">
-        <div className="card-topline"><span className={`kind ${categories[selected.category].className}`}>{categories[selected.category].label}</span>{selected.sample && <span className="kind is-sample">サンプル</span>}<button className={favoriteIds.includes(selected.id) ? 'detail-heart active' : 'detail-heart'} onClick={() => toggleFavorite(selected)}>♥ {favoriteIds.includes(selected.id) ? '保存済み' : 'お気に入り'}</button></div>
+        <div className="card-topline"><span className={`kind ${workBadge(selected.workIntent).className}`}>{workBadge(selected.workIntent).label}</span>{selected.sample && <span className="kind is-sample">サンプル</span>}<button className={favoriteIds.includes(selected.id) ? 'detail-heart active' : 'detail-heart'} onClick={() => toggleFavorite(selected)}>♥ {favoriteIds.includes(selected.id) ? '保存済み' : 'お気に入り'}</button></div>
         <h3>{selected.title}</h3>
         {selected.imageUrls.length > 1
           ? <div className="need-gallery">{selected.imageUrls.map((url, index) => <img key={url} src={url} alt={`${selected.title}に添えられた写真 ${index + 1}枚目`} loading="lazy" decoding="async" />)}</div>
@@ -3774,7 +3743,7 @@ function HomeRequestCard({ need, favorite, onOpen, onFavorite }: { need: BoardRe
     <span className={need.thumbUrl ? 'home-request-cover has-photo' : 'home-request-cover'}>{need.thumbUrl
       ? <img src={need.thumbUrl} alt="" loading="lazy" decoding="async" />
       : <><IndustryIcon group={primaryGroup} /><small>{primaryIndustry}</small></>}</span>
-    <span className="home-request-copy"><small><b className={`kind ${categories[need.category].className}`}>{categories[need.category].label}</b>{isNewPost(need.createdAt) && <b className="kind is-new">NEW</b>} あと{daysLeft(need.deadline)}日</small><strong>{need.title}</strong><span>{budgetText(need)}</span><em>{need.authorName}</em></span>
+    <span className="home-request-copy"><small><b className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</b>{isNewPost(need.createdAt) && <b className="kind is-new">NEW</b>} あと{daysLeft(need.deadline)}日</small><strong>{need.title}</strong><span>{budgetText(need)}</span><em>{need.authorName}</em></span>
   </button></article>;
 }
 
@@ -3827,9 +3796,7 @@ function planName(stats: { plan: Plan; adminPlan: boolean; campaignPlan: boolean
  * 投稿の種類。**知らない値でも落とさない。** DBに古い値が残っていても、
  * 一覧が真っ白になるより、そのまま出したほうがよい。
  */
-function categoryOf(key: string) {
-  return categories[key as keyof typeof categories] ?? { label: key, className: '' };
-}
+
 
 function isOpenRequest(need: BoardRequest) {
   return need.status === 'open' && new Date(`${need.deadline}T23:59:59+09:00`).getTime() >= Date.now();

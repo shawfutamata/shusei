@@ -3,6 +3,7 @@ import { requireActiveMember } from '@/app/app-auth';
 import { recordProductEvent } from '@/db/product-events';
 import { createRequest, getBoardData, type RequestImageUpload, type RequestVideoUpload } from '@/db/data';
 import { toBudgetBand } from '@/app/budget-options';
+import { resolveWorkPost } from '@/app/work-intent';
 // 動画の上限は、圧縮する側（app/compress-video.ts）と同じ値を使う。ずれると片側だけ通る。
 import { VIDEO_MAX_BYTES } from '@/app/compress-video';
 import { isIndustry } from '@/app/industry-options';
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
   const body = multipart ? {} as Record<string, unknown> : await request.json() as Record<string, unknown>;
   const field = (name: string) => multipart ? read(name) : body[name];
 
-  const category = clean(field('category'), 32);
+  const direction = resolveWorkPost(field('intent'), clean(field('category'), 32));
   const title = clean(field('title'), 90);
   // 本文の上限はランクで変わる（app/rank-perks.ts）。ここでは天井だけ当てて、
   // 実際の切り詰めは db/data.ts がランクを見て行う。
@@ -55,8 +56,8 @@ export async function POST(request: Request) {
   //
   // 足りないところは下で埋める。**列は空にしない**（一覧の並べ替えや
   // 絞り込みが期限と予算を見ているため）。
-  if (!['project', 'collaboration', 'consultation'].includes(category) || !title) {
-    return NextResponse.json({ error: '探しているものと、タイトルを入力してください。' }, { status: 400 });
+  if (!direction || !title) {
+    return NextResponse.json({ error: '「仕事を出す」か「仕事を探す」を選び、タイトルを入力してください。' }, { status: 400 });
   }
   if (hasExternalCommunitySolicitation(`${title}\n${description}`)) {
     return NextResponse.json({ error: requestPostingRule }, { status: 400 });
@@ -95,7 +96,7 @@ export async function POST(request: Request) {
 
   try {
     // reached … その業種を待っている会員の数。画面が「〇人に届きました」と返す。
-    const { id, reached } = await createRequest(user, { category, title, description, budgetLabel, budgetBand: filledBand, area, industryTags, deadline: filledDeadline, images, video });
+    const { id, reached } = await createRequest(user, { ...direction, title, description, budgetLabel, budgetBand: filledBand, area, industryTags, deadline: filledDeadline, images, video });
     return NextResponse.json({ id, reached }, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : '投稿できませんでした。' }, { status: 400 });

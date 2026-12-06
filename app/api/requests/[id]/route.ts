@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireActiveMember } from '@/app/app-auth';
 import { deleteRequest, updateRequest, type RequestImageUpload } from '@/db/data';
 import { toBudgetBand } from '@/app/budget-options';
+import { resolveWorkPost } from '@/app/work-intent';
 import { isIndustry } from '@/app/industry-options';
 import { descriptionLimit } from '@/app/rank-perks';
 import { hasExternalCommunitySolicitation, requestPostingRule } from '@/app/request-policy';
@@ -26,7 +27,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const body = multipart ? {} as Record<string, unknown> : await request.json() as Record<string, unknown>;
   const field = (name: string) => multipart ? form?.get(name) : body[name];
 
-  const category = clean(field('category'), 32);
+  const direction = resolveWorkPost(field('intent'), clean(field('category'), 32));
   const title = clean(field('title'), 90);
   // 本文の上限はランクで変わる。ここは天井だけ当てて、切り詰めは db/data.ts。
   const description = clean(field('description'), descriptionLimit(5));
@@ -39,8 +40,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
   // 直すときも**必須はカテゴリとタイトルだけ**（投稿と同じ）。ひとことで出した
   // 投稿をあとから開いたときに、書いていない欄のせいで保存できないと困る。
-  if (!['project', 'collaboration', 'consultation'].includes(category) || !title) {
-    return NextResponse.json({ error: '探しているものと、タイトルを入力してください。' }, { status: 400 });
+  if (!direction || !title) {
+    return NextResponse.json({ error: '「仕事を出す」か「仕事を探す」を選び、タイトルを入力してください。' }, { status: 400 });
   }
   if (hasExternalCommunitySolicitation(`${title}\n${description}`)) {
     return NextResponse.json({ error: requestPostingRule }, { status: 400 });
@@ -64,7 +65,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   }
 
   try {
-    await updateRequest(gate.user, id, { category, title, description, budgetLabel, budgetBand: filledBand, area, industryTags, deadline: filledDeadline, status, images });
+    await updateRequest(gate.user, id, { ...direction, title, description, budgetLabel, budgetBand: filledBand, area, industryTags, deadline: filledDeadline, status, images });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : '保存できませんでした。' }, { status: 400 });
