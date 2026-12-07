@@ -4,6 +4,7 @@ import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo,
 import IndustryPicker from './IndustryPicker';
 import { workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from './work-intent';
 import RecommendationKeywordSettings from './RecommendationKeywordSettings';
+import ReferralConsultationDisclosure from './ReferralConsultationDisclosure';
 import { emptyRecommendationKeywords, matchingRecommendationKeyword, type RecommendationKeywords } from './recommendation-keywords';
 import { HomeBoardTabs, isHomeBoardTab, panelProps, type HomeBoardTab } from './HomeBoardTabs';
 import ReferralBenefits from './ReferralBenefits';
@@ -2518,7 +2519,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           failed={Boolean(keywordState && 'failed' in keywordState)}
           onRetry={() => { setRecommendationKeywordState(null); setRecommendationKeywordAttempt((value) => value + 1); }}
           onSaved={(keywords) => setRecommendationKeywordState({ memberId: stats.memberId, keywords })} />
-        <section className="survey-form-card">
+        <ReferralConsultationDisclosure key={stats.memberId}>
           <h2>運営に紹介を相談する</h2>
           <p className="survey-privacy"><b>回答は掲示板には公開されません</b>運営だけが確認し、ご紹介に必要な内容だけを候補の方へお伝えします。</p>
           <form className="survey-form" onSubmit={submitSurvey}>
@@ -2536,12 +2537,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
               {busy ? '送っています…' : '運営に相談する'}
             </button>
           </form>
-        </section>
-        <section className="survey-history" aria-labelledby="survey-history-title">
+        </ReferralConsultationDisclosure>
+        {!!surveys?.length && <section className="survey-history" aria-labelledby="survey-history-title">
           <h2 id="survey-history-title">これまでの回答</h2>
-          {surveys === null ? <p className="survey-empty">読み込んでいます…</p>
-            : !surveys.length ? <p className="survey-empty">まだ回答はありません。探している相手ができたら、ここから運営へ相談できます。</p>
-            : surveys.map((survey) => <article className={`survey-card is-${survey.status}`} key={survey.id}>
+          {surveys.map((survey) => <article className={`survey-card is-${survey.status}`} key={survey.id}>
               <div className="survey-card-head"><div><time>{shortDate(survey.createdAt)}</time><h3>{survey.title}</h3></div>
                 <span>{survey.status === 'closed' ? '終了' : survey.introductions.length ? `${survey.introductions.length}人ご紹介` : '運営が探しています'}</span></div>
               <div className="survey-tags">{survey.industryTags.map((tag) => <span key={tag}>{tag}</span>)}</div>
@@ -2557,7 +2556,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
               </div>}
               {survey.status !== 'closed' && <button className="survey-close" onClick={() => closeSurvey(survey.id)} disabled={busy}>この相談を終了する</button>}
             </article>)}
-        </section>
+        </section>}
         <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
       </section> : activeTab === 'feedback' ? <section className="profile-page" aria-labelledby="feedback-title">
         <header className="profile-page-heading"><p>YOUR VOICE</p><h1 id="feedback-title">こうしてほしい、を聞かせてください</h1><span>{serviceName}は作っている途中です。足りないところ、使いにくいところを教えてください。</span></header>

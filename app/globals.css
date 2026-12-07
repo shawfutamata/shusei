@@ -1559,6 +1559,15 @@ body { font-weight:600; }
    項目を減らし、まず短い一文と業種だけで相談できるようにする。 */
 .survey-page { padding-bottom:28px; }
 .survey-form-card { margin:14px; padding:16px; border:1px solid #cfe0f7; border-radius:18px; background:#f7fbff; }
+.referral-consultation { width:calc(100% - 28px); max-width:760px; margin:0 auto 14px; }
+.referral-consultation > summary { display:flex; align-items:center; gap:8px; width:fit-content; min-height:44px; padding:4px 2px; color:#14579e; cursor:pointer; font-size:13px; font-weight:700; line-height:1.5; list-style:none; }
+.referral-consultation > summary::-webkit-details-marker { display:none; }
+.referral-consultation > summary > span:first-child { text-decoration:underline; text-underline-offset:3px; }
+.referral-consultation > summary > span:last-child { flex:none; }
+.referral-consultation[open] > summary > span:last-child { transform:rotate(180deg); }
+.referral-consultation > summary:focus-visible { outline:2px solid #0f6fce; outline-offset:2px; border-radius:4px; }
+.referral-consultation > .survey-form-card { margin:4px 0 0; }
+.referral-consultation .survey-form-card > h2 { margin:0 0 12px; color:var(--navy); font-size:17px; line-height:1.45; }
 .survey-privacy { margin:0 0 15px; padding-left:12px; border-left:4px solid #0f6fce; color:#61728a; font-size:11px; line-height:1.7; }
 .survey-privacy b { display:block; color:#173c69; font-size:12px; }
 .survey-form { display:grid; gap:14px; }
