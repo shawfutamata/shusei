@@ -2805,6 +2805,28 @@ body { font-weight:600; }
 .need-row:has(.need-thumb-mini) { grid-template-columns:minmax(0,1fr) 96px; }
 .need-thumb-mini { width:96px; height:64px; object-fit:contain; background:#eef2f8; }
 
+/* 掲示板の案件だけ。右上にサムネイル、下段は投稿者だけを全幅で。 */
+.board-listing-card .need-row:has(.need-thumb-mini) {
+  grid-template-columns:minmax(0,1fr) clamp(72px,23%,104px);
+  align-items:start;
+}
+.board-listing-card .need-thumb-mini {
+  width:100%; height:auto; aspect-ratio:3 / 2; object-fit:contain; border-radius:10px;
+}
+.board-listing-card .card-topline { gap:5px; }
+.board-listing-card .need-badges { min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.board-listing-card .need-badges .kind { white-space:nowrap; }
+.board-listing-card .need-badges .kind.is-new { margin-left:0; }
+.board-listing-card .card-top-actions { flex:none; gap:5px; white-space:nowrap; }
+.board-listing-card .need-title-button {
+  display:inline; padding:0; border:0; border-radius:3px; background:transparent;
+  color:inherit; font:inherit; letter-spacing:inherit; text-align:left; cursor:pointer;
+}
+.board-listing-card .need-title-button:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.board-listing-card .need-facts b { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.board-listing-card .need-facts span { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.board-listing-card .need-foot { grid-template-columns:26px minmax(0,1fr); }
+
 /* メッセージ一覧の顔写真。押すとその人のプロフィールが開く。
    行（やり取りを開く）と重ならないよう、行の外に出して上に重ねてある。
    位置は .message-row の枠線 1px ＋ 余白 12px で 13px。大きさは .member-avatar

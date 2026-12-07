@@ -1669,11 +1669,11 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     .filter(Boolean).length;
 
   const needCard = (need: BoardRequest) => (
-    <article className={isOpenRequest(need) ? 'need-card' : 'need-card closed'} key={need.id} onClick={() => openNeed(need)}>
+    <article className={isOpenRequest(need) ? 'need-card board-listing-card' : 'need-card board-listing-card closed'} key={need.id} onClick={() => openNeed(need)}>
       <div className="need-row">
         <div className="need-main">
-          <div className="card-topline"><span className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</span>{need.sample && <span className="kind is-sample">サンプル</span>}{/* 募集が終わったものには付けない。「NEW」と「募集終了」が並ぶと、どちらを信じるか分からない。 */}{isNewPost(need.createdAt) && isOpenRequest(need) && <span className="kind is-new">NEW</span>}<span className="card-top-actions">{isOpenRequest(need) ? <span className="deadline">あと{daysLeft(need.deadline)}日</span> : <span className="deadline ended">募集終了</span>}<button className={favoriteIds.includes(need.id) ? 'card-heart active' : 'card-heart'} aria-label={favoriteIds.includes(need.id) ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={(event) => { event.stopPropagation(); toggleFavorite(need); }}>♥</button></span></div>
-          <h3>{need.title}</h3>
+          <div className="card-topline"><span className="need-badges"><span className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</span>{need.sample && <span className="kind is-sample">サンプル</span>}{/* 募集が終わったものには付けない。「NEW」と「募集終了」が並ぶと、どちらを信じるか分からない。 */}{isNewPost(need.createdAt) && isOpenRequest(need) && <span className="kind is-new">NEW</span>}</span><span className="card-top-actions">{isOpenRequest(need) ? <span className="deadline">あと{daysLeft(need.deadline)}日</span> : <span className="deadline ended">募集終了</span>}<button className={favoriteIds.includes(need.id) ? 'card-heart active' : 'card-heart'} aria-label={favoriteIds.includes(need.id) ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={(event) => { event.stopPropagation(); toggleFavorite(need); }}>♥</button></span></div>
+          <h3><button type="button" className="need-title-button" onClick={(event) => { event.stopPropagation(); openNeed(need); }}>{need.title}</button></h3>
           {/* **本文は一覧に出さない。** 1行に切り詰めた説明はどれも似た書き出しに
               なって読み分けられず、そのぶん高さだけが増える。見出しと予算で
               選んでもらい、中身は開いた先で読む。
@@ -1686,7 +1686,6 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       <div className="need-foot">
         <Avatar src={need.authorAvatarUrl} name={need.authorName} className="member-avatar" />
         <p><b>{need.authorName}</b><small>{need.authorCompany || '会社名未設定'}</small></p>
-        <ActivityCounts need={need} size="row" />
       </div>
     </article>
   );
