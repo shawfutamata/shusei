@@ -47,12 +47,12 @@ export default function RecommendationKeywordSettings({ keywords, onSaved, onRet
     }
   }
 
-  return <section className="survey-form-card" id="recommendation-keywords" aria-labelledby="recommendation-keywords-heading">
+  return <section className="survey-form-card recommendation-keyword-card" id="recommendation-keywords" aria-labelledby="recommendation-keywords-heading">
     <h2 id="recommendation-keywords-heading">何を探していますか？</h2>
-    <p>登録したキーワードに合う募集中の投稿を「おすすめ案件」に表示します。キーワードは他の会員には公開されません。</p>
+    <p className="recommendation-keyword-lead">登録したキーワードに合う募集中の投稿を「おすすめ案件」に表示します。キーワードは他の会員には公開されません。</p>
     {failed ? <button type="button" className="recommend-settings" onClick={onRetry}>登録内容を読み込み直す</button>
       : !keywords ? <p role="status">登録内容を読み込んでいます…</p>
-      : !purpose ? <div className="survey-form" role="group" aria-label="探す目的を選択">
+      : !purpose ? <div className="survey-form recommendation-purpose-options" role="group" aria-label="探す目的を選択">
         {(Object.keys(recommendationPurposes) as RecommendationPurpose[]).map((key) => <button
           key={key} type="button" className="recommend-settings"
           onClick={() => { setPurpose(key); setText(keywords[key].join('、')); setMessage(''); }}>
