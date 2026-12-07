@@ -111,6 +111,8 @@ function trackAd(payload: { views?: string[]; clicks?: string[] }) {
  * その日にガチャを自動で開いたか。**中身は日本時間の日付だけ。**
  * 名前を変えると、全員がもう一度その日に自動で開かれる。
  */
+// ガチャはWebの会員画面では休止中。券・履歴とサーバーの処理は維持する。
+const SHOW_MEMBER_GACHA = false;
 const GACHA_SEEN_KEY = 'tasuki-gacha-auto-open-v1';
 
 /**
@@ -834,7 +836,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   // 出稿枠はWebだけの機能。下のメニューからいつでも開けるので、タブに関係なく読む。
   // ガチャは開いた時点で一度だけ読む。期間外なら open:false が返るだけで、
   // 画面には何も出ない。
-  useEffect(() => { loadGacha(); }, []);
+  useEffect(() => { if (SHOW_MEMBER_GACHA) loadGacha(); }, []);
 
   /**
    * **その日はじめてホームを開いたときだけ、ガチャを自動で開く。**
@@ -845,7 +847,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
    * かぶせない。使い方の案内（チュートリアル）が出ているあいだは待つ。
    */
   useEffect(() => {
-    if (!gacha?.season || gacha.drawnToday || tutorial || homeScreenGuide || modal || activeTab !== 'home') return;
+    if (!SHOW_MEMBER_GACHA || !gacha?.season || gacha.drawnToday || tutorial || homeScreenGuide || modal || activeTab !== 'home') return;
     let seen = '';
     try { seen = localStorage.getItem(GACHA_SEEN_KEY) ?? ''; } catch { return; }
     if (seen === gacha.today) return;
@@ -1553,7 +1555,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       if (data.free) {
         showToast(data.message || '掲載を始めました。');
         closeAdSettings();
-        await Promise.all([loadAdInfo(), loadGacha()]);
+        await Promise.all([loadAdInfo(), ...(SHOW_MEMBER_GACHA ? [loadGacha()] : [])]);
         setBusy(false);
         return;
       }
@@ -2104,9 +2106,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <div className="carousel-dots" aria-label="バナーを切り替える">{slides.map((entry, index) => <button key={index} aria-label={`${index + 1}枚目${entry.ad ? '（広告）' : ''}`} className={`${carouselIndex === index ? 'active' : ''}${entry.ad ? ' is-ad' : ''}`} onClick={() => { setCarouselPaused(true); setCarouselIndex(index); }} />)}</div>
         </section>
 
-        <ReferralBenefits compact level={stats.level} invitedCount={stats.inviteCount}
-          onInvite={() => goTab('invite')}
-          onDetails={() => { setPreviewRankLevel(Math.min(stats.level + 1, rankNames.length)); setOpenPerk(''); setModal('perks'); }} />
+        {adsFree && <button className="ad-entry-open" type="button" onClick={openAdSettings}>
+          <span><b>広告掲載は完全無料（0円）</b><small>{campaignUntilLabel()}まで。カード登録・お支払い不要</small></span><i aria-hidden="true">›</i>
+        </button>}
 
         <HomeShelf title={recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'} count={recommended.length}
           note={!recommendFallback ? ''
@@ -2127,7 +2129,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             見せ続けることにならない。
             横長の画像（1200×400）を置ける。画像が無い・読めないときは、
             色と文字だけの帯になる（そのままでも成り立つ形にしてある）。 */}
-        {gacha?.season && <section className="gacha-section">
+        {SHOW_MEMBER_GACHA && gacha?.season && <section className="gacha-section">
           {/* 引き終わると帯を落ち着かせる。**運営は何度でも回せる**ので、
               落とさない（回せるのに「終わった」見た目にしない）。 */}
           <button className={`gacha-wide is-${gacha.season.theme}${gacha.drawnToday && !gacha.master ? ' is-done' : ''}${gachaArtOk ? ' has-art' : ''}`}
@@ -2704,7 +2706,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             判断がつかず、触られないまま終わる。
             いちばん押してほしいところなので、色（橙）だけは残してある。 */}
         <button className={`nav-home${navHere === 'home' ? ' active' : ''}`} onClick={showHome}><span><HomeIcon /></span><small>ホーム</small></button>
-        <button className={`nav-ads${navHere === 'ads' ? ' active' : ''}`} onClick={openAdSettings}><span><BannerIcon /></span><small>広告を掲載</small></button>
+        <button className={`nav-ads${navHere === 'ads' ? ' active' : ''}`} onClick={openAdSettings}><span><BannerIcon /></span><small>{adsFree ? "広告掲載（無料）" : "広告を掲載"}</small></button>
         <button className="nav-post" onClick={openRequest}><span><PostIcon /></span><small>案件を投稿</small></button>
         <button className={`nav-messages${navHere === 'messages' ? ' active' : ''}`} onClick={showMessages}
           aria-label={unreadMessages ? `メッセージ 未読${unreadMessages}件` : 'メッセージ'}>
@@ -2846,7 +2848,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
       {/* ルーレットは**画面いっぱい**にする。盤・結果・ボタンが縦に並ぶので、
           いつもの高さだと結果を見るのにスクロールが要る。 */}
-      {modal === 'gacha' && gacha && gacha.season && <Modal title={gacha.season.name} lead={gacha.season.lead} full onClose={() => setModal(null)}>
+      {SHOW_MEMBER_GACHA && modal === 'gacha' && gacha && gacha.season && <Modal title={gacha.season.name} lead={gacha.season.lead} full onClose={() => setModal(null)}>
         <div className={`gacha is-${gacha.season.theme}`}>
           {/* 舞台。**モーダルの端まで色を伸ばす**（margin:0 -20px）。
               白い紙の上に絵を置いただけだと、催しをやっている感じが出ない。
@@ -3148,10 +3150,11 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           （オファーの案内で同じ食い違いがあったのと同じ理由）。 */}
       {modal === 'ads' && adInfo && <Modal title="広告を出す"
         lead={adsFree
-          ? `${freeCampaign.name}のため、${campaignUntilLabel()}まで広告の掲載は無料です。掲載する期間だけお選びください。`
+          ? `${campaignUntilLabel()}まで広告掲載料は完全無料。クレジットカードの登録も、お支払いも不要です。`
           : `ご指定の期間だけ広告を掲載できます。お支払いは日数分の1回のみ（税込）。`}
         onClose={closeAdSettings}>
         <div className="ad-panel">
+          {adsFree && <p className="ad-quote"><b>掲載料 0円</b><small>{campaignUntilLabel()}まで、カード登録・支払い不要</small></p>}
           {/* 申し込みの入口は、開いてすぐ目に入るいちばん上に置く。
               下に置くと、掲載中のカードと掲載レポートを越えないと届かない。
               スクロールに貼りつかせる形も試したが、掲載中の広告に重なって
@@ -3159,13 +3162,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           {/* 無料券を持っている人は、お支払いの用意ができていなくても進める。
               券は当たった時点で約束したもので、こちらの設定を理由に使えないのは
               筋が違う（サーバー側も同じ線引き）。 */}
-          {!adInfo.ready && !adGiftDays
+          {!adsFree && !adInfo.ready && !adGiftDays
             ? <p className="ad-note">広告の受け付けは準備中です。ご希望の方は運営窓口までお問い合わせください。</p>
             : !nextOpenDay
             ? <p className="ad-note">ただいま{adInfo.daysAhead}日先まで、{placementName(adPlacement)}の{currentPlacement.slots}枠すべてが埋まっています。空きが出ましたらお申し込みいただけます。</p>
             : !adFlow
               ? <button className="ad-entry-open" onClick={() => startAdFlow()}>
-                  <span><b>新規のお申し込み</b><small>{adGiftDays > 0 ? `4ステップで完了します。無料券が${adGiftDays}日分あります` : '4ステップで完了します。掲載日数分のお支払いが1回のみ'}</small></span>
+                  <span><b>{adsFree ? '無料で広告を申し込む' : '新規のお申し込み'}</b><small>{adsFree ? '4ステップで完了・掲載料0円' : adGiftDays > 0 ? `4ステップで完了します。無料券が${adGiftDays}日分あります` : '4ステップで完了します。掲載日数分のお支払いが1回のみ'}</small></span>
                   <i aria-hidden="true">›</i>
                 </button>
               : null}
@@ -3173,7 +3176,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           {/* 手持ちの無料券。**枚ごとに、期限つきで出す。**
               合計だけだと「いつまでに使えばよいか」が分からず、気づいたら
               切れている、が起きる。使い切った券も残して、履歴として読めるようにする。 */}
-          {adInfo.gifts.length > 0 && !adFlow && <section className="gift-wallet">
+          {SHOW_MEMBER_GACHA && adInfo.gifts.length > 0 && !adFlow && <section className="gift-wallet">
             <p className="gift-wallet-head">
               <span>無料券<small>ガチャで当たった広告の無料日数</small></span>
               <b>{adGiftDays}<em>日分</em></b>
@@ -3222,7 +3225,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             </li>;
           })}</ul>}
 
-          {(adInfo.ready || adGiftDays > 0) && nextOpenDay && adFlow && <form className="ad-flow" onSubmit={buyAdSlot}>
+          {(adsFree || adInfo.ready || adGiftDays > 0) && nextOpenDay && adFlow && <form className="ad-flow" onSubmit={buyAdSlot}>
                   <ol className="ad-steps" aria-label="出すまでの手順">
                     {['掲載枠', '掲載内容', '掲載期間', 'ご確認'].map((name, index) => <li key={name} className={`${index === adStep ? 'now' : ''}${index < adStep ? ' done' : ''}`.trim()}>
                       <b>{index < adStep ? '✓' : index + 1}</b><span>{name}</span>
@@ -3330,7 +3333,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                   </div>}
 
                   {adStep === 3 && <div className="ad-step">
-                    <p className="ad-step-head"><b>お申し込み内容</b><span>お支払いの完了後、ただちに掲載を開始します。</span></p>
+                    <p className="ad-step-head"><b>お申し込み内容</b><span>{adsFree || adFreeByGift ? 'お支払いは不要です。指定した期間に掲載されます。' : 'お支払い完了後、指定した期間に掲載されます。'}</span></p>
                     <AdBanner ad={{ title: adDraft.title, description: adDraft.description, imageUrl: adDraft.imagePreview, by: stats.company || shownName }} />
                     <dl className="ad-check">
                       <div><dt>掲載枠</dt><dd>{placementName(adPlacement)}<small>{currentPlacement.slots}枠のうち1枠{adPlacement === 'list'
@@ -3340,9 +3343,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                       {adGiftUse > 0 && <div><dt>無料券</dt><dd>{adGiftUse}日分を使用<small>{adFreeByGift ? '掲載期間ぶんをすべて無料券でまかないます' : `残り${adChargeDays}日分をお支払いいただきます`}</small></dd></div>}
                       <div className="ad-check-pay"><dt>お支払い額</dt><dd>{adsFree || adFreeByGift ? '0円' : adTotalPrice(adPlacement, adChargeDays, adInfo.discountRate)}<small>{adsFree ? `${freeCampaign.name}のため無料（${campaignUntilLabel()}まで）` : adFreeByGift ? `無料券 ${adGiftUse}日分を使います` : <>{adDailyPrice(adPlacement)}×{adChargeDays}日{adInfo.discountRate > 0 && `・${adInfo.rank}の${Math.round(adInfo.discountRate * 100)}%OFF`}・税込・1回のみ</>}</small></dd></div>
                     </dl>
-                    <div className="ad-step-actions"><button type="button" onClick={() => setAdStep(2)}>戻る</button><button className="submit-button" disabled={busy || !adStart || !periodOpen}>{busy ? '処理しています…' : adFreeByGift ? '無料で掲載を始める' : 'お支払いへ進む'}</button></div>
-                    <p className="ad-note">{adFreeByGift
-                      ? 'お支払いはありません。この場で掲載が始まります。掲載内容は掲載開始後も変更いただけます。'
+                    <div className="ad-step-actions"><button type="button" onClick={() => setAdStep(2)}>戻る</button><button className="submit-button" disabled={busy || !adStart || !periodOpen}>{busy ? '処理しています…' : (adsFree || adFreeByGift) ? '無料で申し込む' : 'お支払いへ進む'}</button></div>
+                    <p className="ad-note">{adsFree || adFreeByGift
+                      ? 'お支払いはありません。指定した期間に掲載されます。掲載内容は掲載開始後も変更いただけます。'
                       : 'お支払いは決済代行会社（Stripe）の画面で行います。掲載内容は掲載開始後も変更いただけます。'}</p>
                   </div>}
                 </form>}
