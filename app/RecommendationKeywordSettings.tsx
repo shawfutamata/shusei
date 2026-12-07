@@ -62,7 +62,7 @@ export default function RecommendationKeywordSettings({ keywords, onSaved, onRet
         <h3>{recommendationPurposes[purpose]}</h3>
         <label>おすすめに出したいキーワード
           <textarea rows={3} maxLength={MAX_KEYWORDS_LENGTH} value={text} disabled={saving}
-            placeholder={purpose === 'collaboration' ? '例：パワハラ、ハラスメント、労務研修' : '例：採用動画、SNS運用'}
+            placeholder={purpose === 'collaboration' ? '例：動画制作、店舗内装、採用支援、ハラスメント研修' : '例：ECサイト、イベント運営、引っ越し、法人保険'}
             onChange={(event) => setText(event.target.value)} />
         </label>
         <small>読点（、）や改行で区切って最大{MAX_KEYWORDS_COUNT}個。空欄で保存すると、この目的の登録を解除します。</small>
