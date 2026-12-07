@@ -2105,7 +2105,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <div className="carousel-dots" aria-label="バナーを切り替える">{slides.map((entry, index) => <button key={index} aria-label={`${index + 1}枚目${entry.ad ? '（広告）' : ''}`} className={`${carouselIndex === index ? 'active' : ''}${entry.ad ? ' is-ad' : ''}`} onClick={() => { setCarouselPaused(true); setCarouselIndex(index); }} />)}</div>
         </section>
 
-        {adsFree && <button className="ad-entry-open" type="button" onClick={openAdSettings}>
+        {adsFree && <button className="ad-entry-open home-ad-campaign" type="button" onClick={openAdSettings}>
           <span><b>広告掲載は完全無料（0円）</b><small>{campaignUntilLabel()}まで。カード登録・お支払い不要</small></span><i aria-hidden="true">›</i>
         </button>}
 

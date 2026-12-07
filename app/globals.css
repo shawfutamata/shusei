@@ -274,6 +274,7 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 .ad-entry-open i { width:30px; height:30px; display:grid; place-items:center; border-radius:50%; background:rgba(255,255,255,.22); color:#fff; font-size:17px; font-style:normal; font-weight:900; }
 .ad-entry-open:active { filter:brightness(.94); }
 .ad-entry-open { margin-bottom:14px; }
+.home-ad-campaign { width:calc(100% - 28px); margin-inline:14px; }
 .ad-panel { display:grid; gap:14px; }
 .ad-heading p { margin:0 0 4px; color:var(--accent-ink); font-size:9px; font-weight:900; letter-spacing:.16em; }
 .ad-heading h2 { margin:0; font-size:19px; }
