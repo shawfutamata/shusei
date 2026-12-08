@@ -4,6 +4,7 @@ import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo,
 import IndustryPicker from './IndustryPicker';
 import { workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from './work-intent';
 import RecommendationKeywordSettings from './RecommendationKeywordSettings';
+import RecommendationSettingsDialog from './RecommendationSettingsDialog';
 import ReferralConsultationDisclosure from './ReferralConsultationDisclosure';
 import { emptyRecommendationKeywords, matchingRecommendationKeyword, type RecommendationKeywords } from './recommendation-keywords';
 import { HomeBoardTabs, isHomeBoardTab, panelProps, type HomeBoardTab } from './HomeBoardTabs';
@@ -254,7 +255,7 @@ function weekdayOf(date: string) {
 }
 
 /** 下のメニューの「マイページ」の中で行き来する画面。 */
-type MyTab = HomeBoardTab | 'search' | 'messages' | 'mypage' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback' | 'survey';
+type MyTab = HomeBoardTab | 'search' | 'messages' | 'mypage' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback';
 
 /** マイページの「自分の投稿」に出す1件。掲示板の一覧とは別に読む。 */
 type MyRequest = {
@@ -399,7 +400,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [cropping, setCropping] = useState(false);
   /** 選んだ写真が端末で読めるか確かめているあいだ。大きい写真だと少し待つ。 */
   const [photoChecking, setPhotoChecking] = useState(false);
-  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'perks' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | null>(initialMemberId ? 'member' : initialPost ? 'request' : null);
+  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'perks' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | 'keywordSettings' | null>(initialMemberId ? 'member' : initialPost ? 'request' : null);
   /**
    * オファーの種類。**知り合いの紹介は無料、自社で請け負う（受注）は有料。**
    * 画面はここで出し分けるだけで、実際に止めているのは `createIntroduction()`。
@@ -645,9 +646,12 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }, [initialRequests]);
   useEffect(() => {
     // Account-bound: never render or copy the old shared/seeded v1 history.
-    try {
-      setViewedHistory({ key: historyStorageKey, ids: readViewedRequestIds(window.localStorage.getItem(historyStorageKey)) });
-    } catch { setViewedHistory({ key: historyStorageKey, ids: [] }); }
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        setViewedHistory({ key: historyStorageKey, ids: readViewedRequestIds(window.localStorage.getItem(historyStorageKey)) });
+      } catch { setViewedHistory({ key: historyStorageKey, ids: [] }); }
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [historyStorageKey]);
   useEffect(() => {
     if (viewedHistory?.key !== historyStorageKey) return;
@@ -719,8 +723,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
   useEffect(() => {
     if (activeTab !== 'recommend-members') return;
+    // The render ignores stale results by memberRecommendationKey; goTab clears on entry.
     const controller = new AbortController();
-    setMemberRecommendations(null);
     void (async () => {
       try {
         const response = await fetch('/api/members/recommendations', { signal: controller.signal, cache: 'no-store' });
@@ -1993,7 +1997,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }
 
   useEffect(() => {
-    if (activeTab !== 'survey' || surveys !== null) return;
+    if (modal !== 'keywordSettings' || surveys !== null) return;
     let alive = true;
     fetch('/api/matching-survey')
       .then(async (response) => {
@@ -2003,7 +2007,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       .then((payload) => { if (alive) setSurveys(payload.surveys ?? []); })
       .catch(() => { if (alive) setSurveys([]); });
     return () => { alive = false; };
-  }, [activeTab, surveys]);
+  }, [modal, surveys]);
 
   async function submitRequestReport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2267,7 +2271,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         <p className="recommend-lead">{hasRecommendationFilters
           ? '登録した業種やキーワードに合う、ほかの会員の募集中の案件です。'
           : '業種やキーワードを登録すると、関連する案件がここに表示されます。'}</p>
-        <button className="recommend-settings" type="button" onClick={() => goTab('survey')}>キーワードを登録・変更</button>
+        <button className="recommend-settings" type="button" aria-haspopup="dialog" onClick={() => setModal('keywordSettings')}>キーワードを登録・変更</button>
         <button className="recommend-settings" type="button" onClick={() => showProfileSettings('notify-industries')}>
           おすすめ業種を設定
         </button>
@@ -2355,7 +2359,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <div className="rank-next-copy"><b>{stats.level >= rankThresholds.length ? '最高ランクに到達' : `あと${invitesToNextRank}人の招待でランクアップ`}</b><span>参加した仲間 {stats.inviteCount}人・オファー {stats.introCount}件</span></div>
           <span className="rank-next-track"><i style={{ width: `${rankProgress}%` }} /></span>
         </button>
-        <button className="mypage-survey" onClick={() => goTab('survey')}>
+        <button className="mypage-survey" aria-haspopup="dialog" onClick={() => setModal('keywordSettings')}>
           <span className="mypage-survey-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h7" /></svg>
           </span>
@@ -2509,54 +2513,6 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             </li>)}</ul>}
         </section>
 
-        <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
-      </section> : activeTab === 'survey' ? <section className="profile-page survey-page" aria-labelledby="survey-title">
-        <header className="profile-page-heading">
-          <p>MATCHING QUESTIONNAIRE</p><h1 id="survey-title">こんな人を探しています</h1>
-          <span>探す目的を選んで、おすすめに表示したいキーワードを登録してください。</span>
-        </header>
-        <RecommendationKeywordSettings key={stats.memberId} keywords={savedRecommendationKeywords}
-          failed={Boolean(keywordState && 'failed' in keywordState)}
-          onRetry={() => { setRecommendationKeywordState(null); setRecommendationKeywordAttempt((value) => value + 1); }}
-          onSaved={(keywords) => setRecommendationKeywordState({ memberId: stats.memberId, keywords })} />
-        <ReferralConsultationDisclosure key={stats.memberId}>
-          <h2>運営に紹介を相談する</h2>
-          <p className="survey-privacy"><b>回答は掲示板には公開されません</b>運営だけが確認し、ご紹介に必要な内容だけを候補の方へお伝えします。</p>
-          <form className="survey-form" onSubmit={submitSurvey}>
-            <label>どんな人・仕事を探していますか？
-              <input name="title" required minLength={5} maxLength={120} placeholder="例：店舗のホームページを作れる方を探しています" />
-            </label>
-            <IndustryPicker legend="探している業種" note="1〜3個" selected={surveyIndustries}
-              activeGroup={surveyIndustryGroup} onGroupChange={setSurveyIndustryGroup}
-              onToggle={(value) => setSurveyIndustries((current) => current.includes(value)
-                ? current.filter((item) => item !== value) : current.length < 3 ? [...current, value] : current)} />
-            <label>もう少し詳しく <small>任意</small>
-              <textarea name="details" maxLength={800} rows={4} placeholder="時期、場所、予算、相談したいことなど" />
-            </label>
-            <button className="submit-button" disabled={busy || surveyIndustries.length === 0}>
-              {busy ? '送っています…' : '運営に相談する'}
-            </button>
-          </form>
-        </ReferralConsultationDisclosure>
-        {!!surveys?.length && <section className="survey-history" aria-labelledby="survey-history-title">
-          <h2 id="survey-history-title">これまでの回答</h2>
-          {surveys.map((survey) => <article className={`survey-card is-${survey.status}`} key={survey.id}>
-              <div className="survey-card-head"><div><time>{shortDate(survey.createdAt)}</time><h3>{survey.title}</h3></div>
-                <span>{survey.status === 'closed' ? '終了' : survey.introductions.length ? `${survey.introductions.length}人ご紹介` : '運営が探しています'}</span></div>
-              <div className="survey-tags">{survey.industryTags.map((tag) => <span key={tag}>{tag}</span>)}</div>
-              {survey.details && <p className="survey-details">{survey.details}</p>}
-              {!!survey.introductions.length && <div className="survey-introductions">
-                <h4>ご紹介した会員</h4>
-                {survey.introductions.map((member) => <button key={member.id} className="survey-intro-card" onClick={() => openMember(member.memberId)}>
-                  <Avatar src={member.avatarUrl} name={member.displayName} className="member-avatar" />
-                  <span><b>{member.displayName}</b><small>{[member.company, ...member.industries].filter(Boolean).join(' · ')}</small><em>{member.note}</em></span>
-                  <i aria-hidden="true">›</i>
-                </button>)}
-                <p>プロフィールから、そのままメッセージを送れます。</p>
-              </div>}
-              {survey.status !== 'closed' && <button className="survey-close" onClick={() => closeSurvey(survey.id)} disabled={busy}>この相談を終了する</button>}
-            </article>)}
-        </section>}
         <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
       </section> : activeTab === 'feedback' ? <section className="profile-page" aria-labelledby="feedback-title">
         <header className="profile-page-heading"><p>YOUR VOICE</p><h1 id="feedback-title">こうしてほしい、を聞かせてください</h1><span>{serviceName}は作っている途中です。足りないところ、使いにくいところを教えてください。</span></header>
@@ -2724,6 +2680,51 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <button className="quota-cancel" onClick={() => setModal(null)}>あとで</button>
         </div>
       </Modal>}
+
+      {modal === 'keywordSettings' && <RecommendationSettingsDialog onDismiss={() => setModal(null)}>
+        <RecommendationKeywordSettings key={stats.memberId} keywords={savedRecommendationKeywords}
+          failed={Boolean(keywordState && 'failed' in keywordState)}
+          onRetry={() => { setRecommendationKeywordState(null); setRecommendationKeywordAttempt((value) => value + 1); }}
+          onSaved={(keywords) => setRecommendationKeywordState({ memberId: stats.memberId, keywords })} />
+        <ReferralConsultationDisclosure key={stats.memberId}>
+          <h2>運営に紹介を相談する</h2>
+          <p className="survey-privacy"><b>回答は掲示板には公開されません</b>運営だけが確認し、ご紹介に必要な内容だけを候補の方へお伝えします。</p>
+          <form className="survey-form" onSubmit={submitSurvey}>
+            <label>どんな人・仕事を探していますか？
+              <input name="title" required minLength={5} maxLength={120} placeholder="例：店舗のホームページを作れる方を探しています" />
+            </label>
+            <IndustryPicker legend="探している業種" note="1〜3個" selected={surveyIndustries}
+              activeGroup={surveyIndustryGroup} onGroupChange={setSurveyIndustryGroup}
+              onToggle={(value) => setSurveyIndustries((current) => current.includes(value)
+                ? current.filter((item) => item !== value) : current.length < 3 ? [...current, value] : current)} />
+            <label>もう少し詳しく <small>任意</small>
+              <textarea name="details" maxLength={800} rows={4} placeholder="時期、場所、予算、相談したいことなど" />
+            </label>
+            <button className="submit-button" disabled={busy || surveyIndustries.length === 0}>
+              {busy ? '送っています…' : '運営に相談する'}
+            </button>
+          </form>
+        </ReferralConsultationDisclosure>
+        {!!surveys?.length && <section className="survey-history" aria-labelledby="survey-history-title">
+          <h2 id="survey-history-title">これまでの回答</h2>
+          {surveys.map((survey) => <article className={`survey-card is-${survey.status}`} key={survey.id}>
+              <div className="survey-card-head"><div><time>{shortDate(survey.createdAt)}</time><h3>{survey.title}</h3></div>
+                <span>{survey.status === 'closed' ? '終了' : survey.introductions.length ? `${survey.introductions.length}人ご紹介` : '運営が探しています'}</span></div>
+              <div className="survey-tags">{survey.industryTags.map((tag) => <span key={tag}>{tag}</span>)}</div>
+              {survey.details && <p className="survey-details">{survey.details}</p>}
+              {!!survey.introductions.length && <div className="survey-introductions">
+                <h4>ご紹介した会員</h4>
+                {survey.introductions.map((member) => <button key={member.id} className="survey-intro-card" onClick={() => openMember(member.memberId)}>
+                  <Avatar src={member.avatarUrl} name={member.displayName} className="member-avatar" />
+                  <span><b>{member.displayName}</b><small>{[member.company, ...member.industries].filter(Boolean).join(' · ')}</small><em>{member.note}</em></span>
+                  <i aria-hidden="true">›</i>
+                </button>)}
+                <p>プロフィールから、そのままメッセージを送れます。</p>
+              </div>}
+              {survey.status !== 'closed' && <button className="survey-close" onClick={() => closeSurvey(survey.id)} disabled={busy}>この相談を終了する</button>}
+            </article>)}
+        </section>}
+      </RecommendationSettingsDialog>}
 
       {modal === 'request' && !canPostRequest && !editingRequest && <Modal title="今月分の投稿は完了しています" lead={`${planCatalog[stats.plan].name}プランで投稿できる案件は月${stats.requestLimit}件までです。`} onClose={() => setModal(null)}><div className="quota-block"><p>来月になるとまた投稿できます。今すぐ続けて投稿したい場合は、マイページのプラン欄からスタンダードへお切り替えください。何件でも投稿できるようになります。</p>{referral?.freeMonths && <p>仲間を1人招待して{referral.qualifyDays}日続けてご利用いただくと、スタンダードを1ヶ月お試しいただけます。マイページの「仲間を招待する」から招待リンクをお送りください。</p>}<button className="submit-button" onClick={() => { setModal(null); showMyPage(); }}>マイページを開く</button></div></Modal>}
 

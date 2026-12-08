@@ -31,7 +31,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
     const target=contact?`/?contact=${encodeURIComponent(contact)}`:member?`/?member=${encodeURIComponent(member)}`:action==='post'?`/?action=post${meeting?'&meeting='+encodeURIComponent(meeting):''}`:'';
     if(target)redirect(memberLoginPath(target));
     if (login) redirect(`/login?login=${encodeURIComponent(login)}`);
-    if (tab === 'survey') redirect(`/login/member?return_to=${encodeURIComponent('/?tab=survey')}`);
+    if (tab === 'survey' || tab === 'mypage') redirect(`/login/member?return_to=${encodeURIComponent('/?tab=mypage')}`);
     redirect('/login');
   }
   if (!access.membership.canUseApp) {
@@ -42,7 +42,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   // 出稿枠の決済から戻ってきたかどうか。開く画面をサーバー側で決めておく。
   const { ad, tab, contact, member, action, welcome } = await searchParams;
   const adReturn = ad === 'done' || ad === 'cancel' ? ad : '';
-  const initialTab = welcome === 'registered' && !stats.company.trim() ? 'profile' : tab === 'survey' || tab === 'mypage' ? tab : contact||member||action==='post' ? 'home' : undefined;
+  const initialTab = welcome === 'registered' && !stats.company.trim() ? 'profile' : (tab === 'survey' || tab === 'mypage') ? 'mypage' : contact||member||action==='post' ? 'home' : undefined;
   const target=contact||member||'';
   const validTarget=target.length<=160&&/^[a-zA-Z0-9_-]+$/.test(target);
   const initialMemberId=!contact&&validTarget?member||'':'';
