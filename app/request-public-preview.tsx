@@ -4,9 +4,10 @@ import { serviceName } from './brand';
 import LegalLinks from './LegalLinks';
 import { memberLoginPath } from './auth-return';
 import { jstDate } from './gacha';
+import { approvedPreviewPhotoFor } from './request-preview-photo-policy';
 
 // Only deliberately curated mail teasers may appear before sign-in.
-// Never render the stored post, member name, contact details, or attachments here.
+// Never render the stored post, member name, contact details, or unapproved member attachments here.
 const teasers = new Map([
   ['3ae7b3cf-b3f4-4553-a743-75a5813debf1', {
     expectedTitle: '家具の組み立て、解体承ります',
@@ -21,17 +22,19 @@ export async function getPublicRequestTeaser(id: string) {
   if (!teaser || !env.DB) return null;
   try {
     const row = await env.DB.prepare(
-      "SELECT 1 AS found FROM requests WHERE id = ? AND title = ? AND status = 'open' AND deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND deadline >= ? LIMIT 1",
-    ).bind(id, teaser.expectedTitle, jstDate()).first<{ found: number }>();
-    if (!row?.found) return null;
-    return { headline: teaser.headline, summary: teaser.summary, kind: teaser.kind };
+      "SELECT image_version AS imageVersion, image_count AS imageCount FROM requests WHERE id = ? AND title = ? AND status = 'open' AND deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND deadline >= ? LIMIT 1",
+    ).bind(id, teaser.expectedTitle, jstDate()).first<{ imageVersion: number; imageCount: number }>();
+    if (!row) return null;
+    const photo = approvedPreviewPhotoFor(id, row.imageVersion, row.imageCount);
+    return { headline: teaser.headline, summary: teaser.summary, kind: teaser.kind,
+      photo: photo ? { src: `/api/request-preview-image/${encodeURIComponent(id)}`, alt: photo.alt, version: photo.imageVersion } : null };
   } catch {
     return null;
   }
 }
 
 export function RequestPublicPreview({ teaser, requestPath }: {
-  teaser: { headline: string; summary: string; kind: string };
+  teaser: { headline: string; summary: string; kind: string; photo?: { src: string; alt: string } | null };
   requestPath: string;
 }) {
   return <>
@@ -49,6 +52,11 @@ export function RequestPublicPreview({ teaser, requestPath }: {
           <span className={`kind ${teaser.kind === '仕事を探す' ? 'collab' : 'project'}`}>{teaser.kind}</span>
         </div>
         <h1 id="request-preview-title" style={{ margin: '12px 0 9px', fontSize: 'clamp(21px, 5.4vw, 25px)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>{teaser.headline}</h1>
+        {teaser.photo && (
+          // This route serves only the poster-approved version with metadata removed.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="need-photo" src={teaser.photo.src} alt={teaser.photo.alt} decoding="async" />
+        )}
         <p>{teaser.summary}</p>
         <section aria-labelledby="request-member-details" style={{ marginTop: 22, padding: 15, borderRadius: 11, background: '#f5f8fc' }}>
           <h2 id="request-member-details" style={{ margin: '0 0 5px', fontSize: 14 }}>会員限定の詳細</h2>
