@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import BrandMark from './BrandMark';
+import { serviceName } from './brand';
 import LegalLinks from './LegalLinks';
 import { memberLoginPath } from './auth-return';
 import { jstDate } from './gacha';
@@ -33,19 +34,29 @@ export function RequestPublicPreview({ teaser, requestPath }: {
   teaser: { headline: string; summary: string; kind: string };
   requestPath: string;
 }) {
-  return <main className="signin-page">
-    <section className="signin-card" aria-labelledby="request-preview-title">
-      <BrandMark />
-      <p className="eyebrow">案件の概要 · {teaser.kind}</p>
-      <h1 id="request-preview-title">{teaser.headline}</h1>
-      <p>{teaser.summary}</p>
-      <p>投稿者情報や募集条件を確認するにはログインしてください。</p>
-      <p><a href={memberLoginPath(requestPath)} style={{
-        display: 'inline-flex', padding: '12px 18px', background: '#174a9e',
-        color: '#fff', borderRadius: 10, textDecoration: 'none', fontWeight: 700,
-      }}>ログインして詳細を見る</a></p>
-      <small>ログイン後、この案件の詳細が開きます。</small>
-      <LegalLinks />
-    </section>
-  </main>;
+  return <>
+    <header style={{ background: '#fff', borderBottom: '1px solid var(--line)' }}>
+      <div className="mobile-brand" style={{ width: 'min(100%, 680px)', minHeight: 61, margin: 'auto', padding: '0 18px', display: 'flex', alignItems: 'center', gap: 9 }}>
+        <BrandMark /><b>{serviceName}</b>
+      </div>
+    </header>
+    <main style={{ width: 'min(100%, 680px)', margin: '0 auto', padding: 'clamp(16px, 4vw, 28px) 14px 28px', boxSizing: 'border-box' }}>
+      <article className="need-detail" aria-labelledby="request-preview-title" style={{ padding: 'clamp(18px, 5vw, 28px)', background: '#fff', border: '1px solid var(--line)', borderRadius: 18 }}>
+        <header style={{ marginBottom: 18, paddingBottom: 13, borderBottom: '1px solid var(--line)' }}>
+          <p style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>案件の詳細</p>
+        </header>
+        <div className="card-topline">
+          <span className={`kind ${teaser.kind === '仕事を探す' ? 'collab' : 'project'}`}>{teaser.kind}</span>
+        </div>
+        <h1 id="request-preview-title" style={{ margin: '12px 0 9px', fontSize: 'clamp(21px, 5.4vw, 25px)', lineHeight: 1.5, overflowWrap: 'anywhere' }}>{teaser.headline}</h1>
+        <p>{teaser.summary}</p>
+        <section aria-labelledby="request-member-details" style={{ marginTop: 22, padding: 15, borderRadius: 11, background: '#f5f8fc' }}>
+          <h2 id="request-member-details" style={{ margin: '0 0 5px', fontSize: 14 }}>会員限定の詳細</h2>
+          <p style={{ margin: '0 0 13px', fontSize: 13, lineHeight: 1.65, color: '#56657a' }}>投稿者情報や募集条件を確認するにはログインしてください。</p>
+          <a className="submit-button" href={memberLoginPath(requestPath)} style={{ width: '100%', minHeight: 46, display: 'flex', justifyContent: 'center', alignItems: 'center', boxSizing: 'border-box', padding: '9px 12px', textAlign: 'center', textDecoration: 'none' }}>ログインして詳細を見る</a>
+        </section>
+      </article>
+      <footer style={{ marginTop: 18 }}><LegalLinks /></footer>
+    </main>
+  </>;
 }
