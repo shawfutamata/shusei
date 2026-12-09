@@ -6,6 +6,7 @@ import { SESSION_COOKIE } from '@/app/app-auth';
 import { GOOGLE_PROFILE_COOKIE, GOOGLE_MEETING_COOKIE, GOOGLE_INVITE_COOKIE, GOOGLE_RETURN_COOKIE, GOOGLE_SIGNUP_COOKIE, GOOGLE_STATE_COOKIE, exchangeGoogleCode, googleRedirectUri, safeReturnPath } from '@/app/google-auth';
 import { startMemberSessionByEmail } from '@/db/data';
 import { memberLoginPath } from '@/app/auth-return';
+import { SIGNUP_HOME_INSTALL_COOKIE, signupHomeInstallCookieOptions } from '@/app/signup-home-install';
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -48,7 +49,9 @@ export async function GET(request: Request) {
   if(directSignup&&jar.get(GOOGLE_PROFILE_COOKIE)?.value) {
     try{const started=await startMeetingAccount(account.email,account.name,'direct',jar.get(GOOGLE_PROFILE_COOKIE)!.value);
       const response=redirectHome(request,undefined,'/register/complete');
-      response.cookies.set(SESSION_COOKIE,started.token,{httpOnly:true,secure:true,sameSite:'lax',path:'/',expires:new Date(started.expiresAt)});return response;
+      response.cookies.set(SESSION_COOKIE,started.token,{httpOnly:true,secure:true,sameSite:'lax',path:'/',expires:new Date(started.expiresAt)});
+      if (started.newMemberId) response.cookies.set(SIGNUP_HOME_INSTALL_COOKIE, started.newMemberId, signupHomeInstallCookieOptions);
+      return response;
     }catch{return redirectHome(request,undefined,'/register?login=failed');}
   }
   let session;

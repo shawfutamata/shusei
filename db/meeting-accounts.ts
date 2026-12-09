@@ -66,7 +66,7 @@ export async function startMeetingAccount(rawEmail:string,name='',eventId='',dra
    }else await saveMeetingProfile(eventId,member.id,{rosterId:draft.rosterId,walkIn:draft.walkIn===1,profile:JSON.parse(draft.profile)},true);}
   catch(error){await env.DB.prepare('DELETE FROM mobile_sessions WHERE token_hash=?').bind(await hash(token)).run();throw error;}
  }
- return {token,expiresAt};
+ return {token,expiresAt,newMemberId:registered?member.id:''};
 }
 export async function verifyMeetingCode(eventId:string,rawEmail:string,code:string) {
  await schema();const email=emailOf(rawEmail);

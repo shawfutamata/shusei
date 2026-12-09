@@ -29,6 +29,7 @@ import LegalLinks from './LegalLinks';
 import Tutorial from './Tutorial';
 import { entryPrompt } from './entry-prompt';
 import HomeScreenInstallGuide, { canOfferHomeScreenGuide } from './HomeScreenInstallGuide';
+import { takeSignupHomeInstallMarker } from './signup-home-install';
 import { InviteIcon, OfferIcon, PlanIcon, PostsIcon, ProfileIcon, ReceiptIcon, VoiceIcon } from './MyPageIcons';
 import type { BillingRecord } from './stripe';
 import PerkIcon from './PerkIcon';
@@ -416,7 +417,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   /** 初めて来た人への案内。出したかどうかは端末側に持つ（app/Tutorial.tsx）。 */
   const [tutorial, setTutorial] = useState(false);
   const [registrationProfilePending, setRegistrationProfilePending] = useState(initialTab === 'profile' && !initialStats.company.trim());
-  const [homeScreenGuide, setHomeScreenGuide] = useState(false);
+  const [homeScreenGuide, setHomeScreenGuide] = useState<'profile' | 'welcome' | null>(null);
   /** 投稿したあと、そのまま広告の申し込みへ進むか。新規の投稿のときだけ聞く。 */
   const [postAsAd, setPostAsAd] = useState(false);
   /** プラン案内に出す一言。断られた理由をそのまま見せるため、空なら既定の文。 */
@@ -598,21 +599,28 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       if (page.tasukiEntryPromptHandled) return;
       page.tasukiEntryPromptHandled = true;
       const kind = entryPrompt(window.location.href, document.referrer, entry?.type ?? 'navigate', entry?.name ?? window.location.href);
+      const url = new URL(window.location.href);
+      const freshSignupMarker = takeSignupHomeInstallMarker(initialStats.memberId);
+      const offerInstall = freshSignupMarker && kind === 'registered'
+        && url.searchParams.get('welcome') === 'registered'
+        && (entry?.type ?? 'navigate') === 'navigate' && canOfferHomeScreenGuide();
       if (kind) {
         // 入口の重複フォームをなくしたぶん、初回の会社情報はここで一度だけ入力する。
         if (kind === 'registered' && !initialStats.company.trim()) {
           setRegistrationProfilePending(true);
           setActiveTab('profile');
+          if (offerInstall) setHomeScreenGuide('profile');
           return; // 再読み込みでも入力画面に戻れるよう、完了するまで welcome を残す。
-        } else setModal(current => current ?? (kind === 'registered' ? 'welcomePost' : 'welcomeConsult'));
-        const url = new URL(window.location.href);
+        }
+        if (offerInstall) setHomeScreenGuide('welcome');
+        else setModal(current => current ?? (kind === 'registered' ? 'welcomePost' : 'welcomeConsult'));
         url.searchParams.delete('welcome');
         if (['invited', 'early'].includes(url.searchParams.get('login') ?? '')) url.searchParams.delete('login');
         window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [initialStats.company]);
+  }, [initialStats.company, initialStats.memberId]);
 
   useEffect(() => {
     const result = new URLSearchParams(window.location.search).get('billing');
@@ -2629,7 +2637,14 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <label>会社名のふりがな <small>任意</small><input value={profileCompanyKana} onChange={(event) => setProfileCompanyKana(event.target.value)} maxLength={100} placeholder="かぶしきがいしゃ〇〇" /></label>
           <label>活動エリア <small>任意・検索に使われます</small><select value={profileArea} onChange={(event) => setProfileArea(event.target.value)}><option value="">選択しない</option>{prefectures.map((prefecture) => <option value={prefecture} key={prefecture}>{prefecture}</option>)}</select></label>
           <IndustryPicker allowCustom maxSelected={6} id="own-industries" legend="自分の業種" note="6個まで選択できます" description="複数の仕事をしている方は、該当する業種をすべて選んでください。会員検索やマッチングに使われます。" selected={profileIndustries} activeGroup={profileIndustryGroup} onGroupChange={setProfileIndustryGroup} onToggle={(industry) => toggleIndustry(industry, profileIndustries, setProfileIndustries, 6)} className="profile-tag-field" />
-          <IndustryPicker id="notify-industries" legend="おすすめに出したい業種" note={`${notifyIndustryLimit(stats.level)}個まで`} description="選んだ業種に合う案件と、その業種で活動している会員をホームに別々に表示します。" selected={profileNotifyIndustries} activeGroup={profileNotifyGroup} onGroupChange={setProfileNotifyGroup} onToggle={(industry) => toggleIndustry(industry, profileNotifyIndustries, setProfileNotifyIndustries, notifyIndustryLimit(stats.level))} className="profile-tag-field" />
+          {registrationProfilePending
+            ? <fieldset className="tag-field profile-tag-field registration-keywords-field">
+              <legend>おすすめに出したいキーワード <small>任意</small></legend>
+              <p>探す目的を選び、関連する案件のキーワードを自由に登録できます。</p>
+              <button type="button" className="recommend-settings" aria-haspopup="dialog" disabled={busy}
+                onClick={() => setModal('keywordSettings')}>{hasRecommendationKeywords ? 'キーワードを確認・変更する' : 'キーワードを登録する'}</button>
+            </fieldset>
+            : <IndustryPicker id="notify-industries" legend="おすすめに出したい業種" note={`${notifyIndustryLimit(stats.level)}個まで`} description="選んだ業種に合う案件と、その業種で活動している会員をホームに別々に表示します。" selected={profileNotifyIndustries} activeGroup={profileNotifyGroup} onGroupChange={setProfileNotifyGroup} onToggle={(industry) => toggleIndustry(industry, profileNotifyIndustries, setProfileNotifyIndustries, notifyIndustryLimit(stats.level))} className="profile-tag-field" />}
           <label>会社の年商 <small>任意</small><select value={profileRevenue} onChange={(event) => setProfileRevenue(event.target.value)}><option value="">選択しない</option>{Object.entries(revenueBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
           {/* 自社のPR。**案件とは別。** 案件は「いま探しているもの」、ここは
               「ふだん何をしている会社か」。プロフィールを開いた人が読む。 */}
@@ -2682,11 +2697,11 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       </Modal>}
 
       {modal === 'keywordSettings' && <RecommendationSettingsDialog onDismiss={() => setModal(null)}>
-        <RecommendationKeywordSettings key={stats.memberId} keywords={savedRecommendationKeywords}
+        <RecommendationKeywordSettings key={`keywords-${stats.memberId}`} keywords={savedRecommendationKeywords}
           failed={Boolean(keywordState && 'failed' in keywordState)}
           onRetry={() => { setRecommendationKeywordState(null); setRecommendationKeywordAttempt((value) => value + 1); }}
           onSaved={(keywords) => setRecommendationKeywordState({ memberId: stats.memberId, keywords })} />
-        <ReferralConsultationDisclosure key={stats.memberId}>
+        <ReferralConsultationDisclosure key={`referral-${stats.memberId}`}>
           <h2>運営に紹介を相談する</h2>
           <p className="survey-privacy"><b>回答は掲示板には公開されません</b>運営だけが確認し、ご紹介に必要な内容だけを候補の方へお伝えします。</p>
           <form className="survey-form" onSubmit={submitSurvey}>
@@ -3440,8 +3455,11 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
       {cropSource && <div className="crop-backdrop"><section className="crop-dialog" role="dialog" aria-modal="true" aria-labelledby="crop-title"><header><button onClick={() => setCropSource('')}>キャンセル</button><div><h2 id="crop-title">顔写真を調整</h2><p>指で動かして、顔が中央に来るようにします</p></div><button className="crop-confirm" onClick={confirmCrop} disabled={cropping || !croppedArea}>{cropping ? '処理中' : '決定'}</button></header><div className="crop-stage"><Cropper image={cropSource} crop={crop} zoom={zoom} aspect={1} cropShape="round" showGrid={false} minZoom={1} maxZoom={4} zoomSpeed={0.35} onCropChange={setCrop} onZoomChange={setZoom} onCropComplete={(_, pixels) => setCroppedArea(pixels)} disableAutomaticStylesInjection /></div><div className="crop-controls"><label><span>顔の大きさ</span><input type="range" min="1" max="4" step="0.05" value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label="顔写真の拡大率" /><b>{Math.round(zoom * 100)}%</b></label><p>写真を指で動かせます。丸の中がプロフィール写真に表示されます。</p></div></section></div>}
       {tutorial && <Tutorial onClose={() => setTutorial(false)}
-        onFinish={() => { setTutorial(false); if (canOfferHomeScreenGuide()) setHomeScreenGuide(true); else showProfileSettings(); }} />}
-      <HomeScreenInstallGuide open={homeScreenGuide} onClose={() => { setHomeScreenGuide(false); showProfileSettings(); }} />
+        onFinish={() => { setTutorial(false); showProfileSettings(); }} />}
+      <HomeScreenInstallGuide open={homeScreenGuide !== null} onClose={() => {
+        if (homeScreenGuide === 'welcome') setModal(current => current ?? 'welcomePost');
+        setHomeScreenGuide(null);
+      }} />
       {toast && <div className="toast" role="status">{toast}</div>}
   </>);
 }

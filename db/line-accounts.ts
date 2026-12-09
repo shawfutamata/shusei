@@ -66,7 +66,7 @@ async function lineSession(memberId: string, subject: string) {
     env.DB.prepare('INSERT INTO line_sessions(token_hash,member_id) SELECT token_hash,member_id FROM mobile_sessions WHERE token_hash=?').bind(hash),
   ]);
   if (!created[0].meta.changes) throw new Error('line_unlinked');
-  return { token, expiresAt };
+  return { token, expiresAt, memberId };
 }
 export async function loginWithLine(identity: LineIdentity) {
   await ensureDatabase();

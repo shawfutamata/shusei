@@ -9,7 +9,9 @@ export function isHomeScreenApp() {
   return window.matchMedia('(display-mode: standalone)').matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
 }
 export function canOfferHomeScreenGuide() {
-  return !isHomeScreenApp() && (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  const ua = navigator.userAgent;
+  const nativeWebView = Boolean((window as Window & { ReactNativeWebView?: unknown }).ReactNativeWebView) || /; wv\)/i.test(ua);
+  return !nativeWebView && !isHomeScreenApp() && (/Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 }
 
 // ブラウザが許可した時だけ実際の追加ボタンを出す。iOSには共通の追加APIがない。

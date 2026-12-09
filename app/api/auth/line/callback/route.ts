@@ -11,6 +11,7 @@ import { storeLineAuthorization, recoverLineDeauthorization, requestLineDeauthor
 import { LINE_PRIVACY_COOKIE, readLinePrivacyGrant, removeLinePrivacyGrants } from '@/db/line-privacy';
 import { LINE_SIGNUP_BROWSER_COOKIE } from '@/db/line-signup';
 import { hashMobileSecret, getMobileSessionAccess } from '@/db/data';
+import { SIGNUP_HOME_INSTALL_COOKIE, signupHomeInstallCookieOptions } from '@/app/signup-home-install';
 export async function GET(request: Request) {
   const url = new URL(request.url), jar = await cookies();
   const flow = await consumeLineFlow(url.searchParams.get('state') || '', jar.get(LINE_BROWSER_COOKIE)?.value || '');
@@ -80,6 +81,7 @@ export async function GET(request: Request) {
     const response = redirect(request, flow.mode === 'signup' ? '/register/complete' : flow.returnTo);
     response.cookies.set(LINE_SIGNUP_BROWSER_COOKIE, '', {httpOnly:true,secure:true,sameSite:'lax',path:'/',maxAge:0});
     response.cookies.set(SESSION_COOKIE, session.token, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', expires: new Date(session.expiresAt) });
+    if (flow.mode === 'signup') response.cookies.set(SIGNUP_HOME_INSTALL_COOKIE, session.memberId, signupHomeInstallCookieOptions);
     return response;
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
