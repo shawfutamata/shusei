@@ -3021,3 +3021,8 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
   }
   .recommendation-settings-dialog-content { padding-inline:16px; }
 }
+
+.request-link-tools { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 12px; }
+.request-link-tools>span,.request-link-tools>label { color:#394b63; font-size:12px; }
+.request-link-tools>label { flex-basis:100%; }
+.request-link-tools input { box-sizing:border-box; width:100%; margin-top:4px; padding:8px; border:1px solid #d8e0eb; border-radius:8px; font-size:16px; }

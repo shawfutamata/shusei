@@ -1,5 +1,6 @@
 'use client';
 
+import { requestLinkUrl } from './request-link';
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import IndustryPicker from './IndustryPicker';
 import { workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from './work-intent';
@@ -266,7 +267,7 @@ type MyRequest = {
   thumbUrl: string; imageCount: number; hasVideo: boolean;
 };
 
-export default function BoardClient({ initialRequests, initialStats, initialAds, userName, adReturn = '', initialTab, initialMemberId = '', initialPost = false, dashboardHref }: { dashboardHref?: string; initialRequests: BoardRequest[]; initialStats: MemberStats; initialAds: AdSlot[]; userName: string; canManageMeetings?:boolean; adReturn?: string; initialTab?: MyTab; initialMemberId?: string; initialPost?: boolean }) {
+export default function BoardClient({ initialRequests, initialStats, initialAds, userName, adReturn = '', initialTab, initialMemberId = '', initialPost = false, initialRequest = null, initialRequestUnavailable = false, dashboardHref }: { dashboardHref?: string; initialRequests: BoardRequest[]; initialStats: MemberStats; initialAds: AdSlot[]; userName: string; canManageMeetings?:boolean; adReturn?: string; initialTab?: MyTab; initialMemberId?: string; initialPost?: boolean; initialRequest?: BoardRequest | null; initialRequestUnavailable?: boolean }) {
   const [requests, setRequests] = useState(initialRequests);
   const [stats, setStats] = useState(initialStats);
   const [recommendationKeywordState, setRecommendationKeywordState] = useState<
@@ -401,7 +402,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [cropping, setCropping] = useState(false);
   /** 選んだ写真が端末で読めるか確かめているあいだ。大きい写真だと少し待つ。 */
   const [photoChecking, setPhotoChecking] = useState(false);
-  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'perks' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | 'keywordSettings' | null>(initialMemberId ? 'member' : initialPost ? 'request' : null);
+  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'perks' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | 'keywordSettings' | null>(initialRequest ? 'detail' : initialMemberId ? 'member' : initialPost ? 'request' : null);
   /**
    * オファーの種類。**知り合いの紹介は無料、自社で請け負う（受注）は有料。**
    * 画面はここで出し分けるだけで、実際に止めているのは `createIntroduction()`。
@@ -422,9 +423,14 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [postAsAd, setPostAsAd] = useState(false);
   /** プラン案内に出す一言。断られた理由をそのまま見せるため、空なら既定の文。 */
   const [upgradeNote, setUpgradeNote] = useState('');
-  const [selected, setSelected] = useState<BoardRequest | null>(null);
+  const [selected, setSelected] = useState<BoardRequest | null>(initialRequest);
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(initialRequestUnavailable ? 'この案件は募集を終了したか、現在は表示できません。' : '');
+  useEffect(() => {
+    if (!initialRequestUnavailable) return;
+    const id = window.setTimeout(() => setToast(''), 5500);
+    return () => window.clearTimeout(id);
+  }, [initialRequestUnavailable]);
   const [requestPhotos, setRequestPhotos] = useState<File[]>([]);
   // 動画は1本まで。選んだ時点で端末側で縮めるので、進み具合を持っておく。
   const [requestVideo, setRequestVideo] = useState<File | null>(null);
@@ -3380,6 +3386,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       {modal === 'detail' && selected && <Modal title="案件の詳細" lead={`${selected.authorName}さんの案件です。`} onClose={() => setModal(null)}><article className="need-detail">
         <div className="card-topline"><span className={`kind ${workBadge(selected.workIntent).className}`}>{workBadge(selected.workIntent).label}</span>{selected.sample && <span className="kind is-sample">サンプル</span>}<button className={favoriteIds.includes(selected.id) ? 'detail-heart active' : 'detail-heart'} onClick={() => toggleFavorite(selected)}>♥ {favoriteIds.includes(selected.id) ? '保存済み' : 'お気に入り'}</button></div>
         <h3>{selected.title}</h3>
+        {!selected.sample && isOpenRequest(selected) && <RequestLinkCopy key={selected.id} url={requestLinkUrl(selected.id)} />}
         {selected.imageUrls.length > 1
           ? <div className="need-gallery">{selected.imageUrls.map((url, index) => <img key={url} src={url} alt={`${selected.title}に添えられた写真 ${index + 1}枚目`} loading="lazy" decoding="async" />)}</div>
           : selected.imageUrl && <img className="need-photo" src={selected.imageUrl} alt={`${selected.title}に添えられた写真`} loading="lazy" decoding="async" />}
@@ -3817,6 +3824,26 @@ function planName(stats: { plan: Plan; adminPlan: boolean; campaignPlan: boolean
  * 一覧が真っ白になるより、そのまま出したほうがよい。
  */
 
+
+function RequestLinkCopy({ url }: { url: string }) {
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
+  if (!url) return null;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyState('copied');
+    } catch {
+      setCopyState('manual');
+    }
+  }
+  return <div className="request-link-tools">
+    <button type="button" className="detail-heart" onClick={() => void copy()}>案件URLをコピー</button>
+    {copyState === 'copied' && <span role="status">コピーしました</span>}
+    {copyState === 'manual' && <label>案件URL（選択してコピー）
+      <input type="url" value={url} readOnly onFocus={(event) => event.currentTarget.select()} />
+    </label>}
+  </div>;
+}
 
 function isOpenRequest(need: BoardRequest) {
   return need.status === 'open' && new Date(`${need.deadline}T23:59:59+09:00`).getTime() >= Date.now();
