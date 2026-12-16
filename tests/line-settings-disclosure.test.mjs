@@ -14,7 +14,8 @@ const content=text(tree);
 test('details page preserves full v4 disclosure without global consent revision',()=>{
   const source=readFileSync('app/line-data-consent.ts','utf8');assert.match(source,/LINE_DATA_CONSENT_VERSION = '2026-11-11-v4'/);
   const full=source.match(/LINE_LINK_DISCLOSURE = '([^']+)'/)[1];assert.ok(content.includes(full));
-  for(const term of ['暗号化した認証トークン','24時間を超えて保存','友だち状態は照会・保存しません','LINE通知を有効にしません','メールのお知らせはLINE通知とは別','解除の確認に使う記録は残ります'])assert.ok(content.includes(term),term);
+  for(const term of ['暗号化した認証トークン','24時間を超えて保存','友だち状態は照会・保存しません','LINE通知を有効にしません','メールのお知らせはLINE通知とは別','同意内容や同意日時などの記録は残ります','いまは、連携してもLINEへお知らせは送りません'])assert.ok(content.includes(term),term);
+  assert.equal(content.includes('LINEのユーザーIDなど、解除の確認に使う記録は残ります'), false);
 });
 test('details page only provides same-site read and return links, no forms or action handlers',()=>{
   assert.equal(all(tree,n=>n.type==='form'||n.type==='input'||n.type==='button').length,0);

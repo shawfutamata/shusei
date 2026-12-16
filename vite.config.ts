@@ -33,6 +33,9 @@ export default defineConfig(async () => {
       cloudflare({
         viteEnvironment: { name: 'rsc', childEnvironments: ['ssr'] },
         configPath: './wrangler.jsonc',
+        // 手元はローカルのD1・R2だけを使う。既定の remoteBindings は Cloudflare への
+        // ログインを待ち、本番の資源に繋がる。開発サーバーでは切る。
+        remoteBindings: false,
       }),
     ],
   };

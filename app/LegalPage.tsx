@@ -1,13 +1,14 @@
 import { serviceName } from './brand';
 
 // 規約・ポリシー類の共通の器。中身だけ各ページが渡す。
-export default function LegalPage({ eyebrow, title, lead, warning, children, updatedAt }: {
+export default function LegalPage({ eyebrow, title, lead, warning, children, updatedAt, revisedAt }: {
   eyebrow: string;
   title: string;
   lead: string;
   warning?: string;
   children: React.ReactNode;
   updatedAt: string;
+  revisedAt?: string;
 }) {
   return <main style={styles.page}><article style={styles.card}>
     <LegalStyles />
@@ -21,6 +22,7 @@ export default function LegalPage({ eyebrow, title, lead, warning, children, upd
     {children}
     <footer style={styles.footer}>
       <p style={styles.updated}>制定日：{updatedAt}</p>
+      {revisedAt && <p style={styles.updated}>改定：{revisedAt}</p>}
       <LegalNav />
     </footer>
   </article></main>;

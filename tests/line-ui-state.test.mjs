@@ -321,6 +321,11 @@ test('settings design: unavailable notification service never claims stored pref
   const f = fixture('settings'); await f.respond(0, { ...linkedStatus, enabled: false, notificationsReady: false, notifyMessage: true });
   const summary = f.nodes(n => n.type === 'dl')[0]; assert.match(textOf(summary), /LINE通知の設定準備中/); assert.doesNotMatch(textOf(summary), /通知がオン/);
 });
+test('settings design: login without notifications does not offer choosing LINE notices', async () => {
+  const f = fixture('settings'); await f.respond(0, { ...linkedStatus, linked: false, notificationsReady: false });
+  assert.match(f.text(), /ログイン・連携管理に使います/); assert.match(f.text(), /まだ送っていません/);
+  assert.match(f.text(), /まだ送れません/); assert.doesNotMatch(f.text(), /連携後に選択|希望するLINE通知は別に選べます|LINE SETTINGS/);
+});
 
 // 実ブラウザ同様、disabled中の元ボタンへのfocusは無効。取消成功後のDOM更新が必要。
 for (const purpose of ['unlink', 'withdraw']) test(`settings cancel focus: ${purpose} returns once only after the entry is enabled`, async () => {

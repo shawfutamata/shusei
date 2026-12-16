@@ -98,20 +98,20 @@ export default function LineSettings({ initialMessage }: { initialMessage: strin
   const notificationState = !status?.notificationsReady ? '準備中' : !status.canEnable ? '利用状況の確認が必要' : status.notifyMessage || status.notifyOffer ? '選択した通知がオン' : 'オフ';
   return <main className={`line-settings-page ${styles.page}`}>
     <a className={styles.back} href="/">← {serviceName}に戻る</a>
-    <header className={styles.header}><span className={styles.eyebrow}>LINE SETTINGS</span><h1>LINE連携・通知</h1><p>連携の確認と、お知らせの設定はこちら。</p></header>
+    <header className={styles.header}><h1>{status?.notificationsReady ? 'LINE連携・通知' : 'LINE連携'}</h1><p>{!status ? (error ? '連携の状態を読み込めませんでした。ページを読み直してください。' : '連携の状態を読み込んでいます。') : status.notificationsReady ? '連携の確認と、お知らせの設定はこちらです。' : 'LINEからのログインと、連携を外す手続きはこちらです。LINEへのお知らせは、まだ送っていません。'}</p></header>
     {(error || message) && <p ref={feedbackRef} tabIndex={-1} role={error ? 'alert' : 'status'} className={`line-feedback ${styles.feedback} ${error ? 'line-error' : 'line-status'}`}>{error || message}</p>}
     {!status ? <div className={styles.loading} role="status">{error ? 'ページを読み直してお試しください。' : '設定を読み込み中…'}</div> : <>
       <section className={styles.overview} aria-label="現在のLINE連携状況">
         <div className={styles.overviewTitle}><span className={styles.lineMark} aria-hidden="true">LINE</span><div><span className={styles.kicker}>いまの連携状況</span><h2>{status.linked ? 'LINE連携済み' : 'LINEは未連携です'}</h2></div></div>
         <p className={styles.overviewDescription}>会員情報や投稿は、今の{serviceName}アカウントにそのまま残ります。</p>
-        <dl className={styles.statusGrid}><div><dt>LINE通知の設定</dt><dd>{status.linked ? notificationState : '連携後に選択'}</dd></div></dl>
+        <dl className={styles.statusGrid}><div><dt>LINE通知の設定</dt><dd>{status.linked ? notificationState : status.notificationsReady ? '連携後に選択' : 'まだ送れません'}</dd></div></dl>
         {!status.enabled && <div className={styles.availability}><b>新しいLINE連携は準備中です</b><p>新しい連携はまだ行えません。{status.linked ? '連携済みの方は、通知停止・連携解除を下から行えます。' : '受付開始までお待ちください。'}</p></div>}
       </section>
 
       {!status.linked && status.enabled && status.canEnable && <section className={styles.card} aria-labelledby="line-connect-heading">
         <div className={styles.cardHeading}><span className={styles.step} aria-hidden="true">1</span><div><h2 id="line-connect-heading">LINEを連携する</h2><p>内容に同意して、LINEで本人確認します。</p></div></div>
         <form action="/api/auth/line/start" method="post" onSubmit={e => { e.preventDefault(); void authorize('link'); }}>
-          <a className={styles.detailLink} href="/settings/line/about">LINE情報の取扱いを読む <span aria-hidden="true">›</span></a><p className={styles.consentPurpose}>ログイン・連携管理に使います。希望するLINE通知は別に選べます。</p>
+          <a className={styles.detailLink} href="/settings/line/about">LINE情報の取扱いを読む <span aria-hidden="true">›</span></a><p className={styles.consentPurpose}>ログイン・連携管理に使います。{status.notificationsReady ? '希望するLINE通知は別に選べます。' : 'LINEへのお知らせは、まだ送っていません。'}</p>
           <label className={styles.consent}><input type="checkbox" name="consent" value="yes" required disabled={busy} checked={consent} onChange={e => setConsent(e.target.checked)} /><span>{LINE_LINK_CONSENT_LABEL}</span></label>
           <button type="button" onClick={() => void authorize('link')} className="line-button" disabled={!consent || busy}>LINEを連携する</button>
         </form>
