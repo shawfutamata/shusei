@@ -108,7 +108,7 @@ export default function RegisterForm({ invite, initialMessage = '' }: { invite: 
       <button type="button" className="meeting-google" disabled={!consent || busy} onClick={() => void run('google')}><GoogleMark />{busyAction === 'google' ? '確認中…' : 'Googleで登録'}</button>
       {line.signup && <section className="line-register-option" aria-labelledby="line-register-title">
         <h3 id="line-register-title">LINEで登録する方へ</h3>
-        <p>メール確認のあと、LINEの画面で本人認証します。LINEからお名前・メールアドレスは取得しません。</p>
+        <p>メール確認のあと、LINEの画面で本人認証します。LINEからお名前・メールアドレスは取得しません。LINEへのお知らせは、まだ送っていません。</p>
         {!draftId ? <form onSubmit={event => { event.preventDefault(); void run('request'); }}>
           <fieldset disabled={busy}>
             <legend>登録するお名前とメールアドレス</legend>

@@ -1,6 +1,7 @@
 'use client';
 
 import { requestLinkUrl } from './request-link';
+import LineConnectionCard from './LineConnectionCard';
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import IndustryPicker from './IndustryPicker';
 import { workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from './work-intent';
@@ -2373,6 +2374,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <div className="rank-next-copy"><b>{stats.level >= rankThresholds.length ? '最高ランクに到達' : `あと${invitesToNextRank}人の招待でランクアップ`}</b><span>参加した仲間 {stats.inviteCount}人・オファー {stats.introCount}件</span></div>
           <span className="rank-next-track"><i style={{ width: `${rankProgress}%` }} /></span>
         </button>
+        {/* 完成前は利用者向けの入口だけ外した（a43d070）。受付前で未連携のときは
+            カード自身が出さない。ログインを開けるか、既に連携がある人だけ戻す。 */}
+        <LineConnectionCard />
         <button className="mypage-survey" aria-haspopup="dialog" onClick={() => setModal('keywordSettings')}>
           <span className="mypage-survey-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h7" /></svg>

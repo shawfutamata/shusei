@@ -37,22 +37,23 @@ export default function LineConnectionCard() {
     return () => { invalidate(); window.removeEventListener('pagehide', invalidate); window.removeEventListener('pageshow', restore); };
   }, []);
 
+  // 受付前で、外す連携も無い人には入口を出さない。押しても進まない案内を並べないため。
+  if (view.kind === 'loading' || (view.kind === 'ready' && !view.connection.enabled && !view.connection.linked)) return null;
+
   const status = view.kind === 'ready' ? view.connection : null;
-  const badge = view.kind === 'loading' ? '確認中' : view.kind === 'error' ? '状態を確認できません' : status?.linked ? '連携済み' : '未連携';
-  const description = view.kind === 'loading' ? 'LINEとの連携状況を確認しています。'
-    : view.kind === 'error' ? '通信状況をご確認のうえ、設定画面で連携状況をご確認ください。'
-    : status?.linked ? (status.enabled ? 'LINEと連携済みです。ログイン・通知の設定や連携解除はこちらから。' : 'LINEは連携済みです。一般向けのLINEログインは準備中です。')
-    : !status?.enabled ? '現在、新しいLINE連携は準備中です。設定画面でご案内をご確認いただけます。'
-    : !status.canEnable ? '現在の会員状態では新しい連携を行えません。設定画面でご確認ください。'
-    : '今の会員情報をそのままに、LINEと連携できます。次の画面で説明を確認してから連携します。';
-  const notification = !status?.linked ? '' : !status.notificationsReady ? 'LINE通知は準備中です。'
-    : status.notifyMessage || status.notifyOffer ? 'LINE通知：設定あり。友だち未追加・ブロック中などは届かない場合があります。' : 'LINE通知：オフ。詳細は設定画面でご確認ください。';
-  const label = status?.linked ? '通知設定・連携解除' : status?.enabled && status.canEnable ? 'LINEを連携する' : view.kind === 'error' ? '設定画面で確認する' : 'LINE連携の設定を見る';
+  const badge = view.kind === 'error' ? '確認できません' : status?.linked ? '連携済み' : '未連携';
+  const description = view.kind === 'error' ? '連携の状態を確認できません。通信を確認して、設定画面を開いてください。'
+    : status?.linked ? (status.enabled ? 'LINEと連携済みです。ログインと、連携を外す手続きはこちらです。' : 'LINEは連携済みです。新しいログインは準備中です。連携を外す手続きはこちらからできます。')
+    : !status?.canEnable ? 'いまの会員状態では、LINEと連携できません。設定画面でご確認ください。'
+    : '今の会員登録はそのままに、LINEからログインできるようにします。次の画面で説明を読んでから連携します。';
+  const notification = !status?.linked ? '' : !status.notificationsReady ? 'LINEへのお知らせは、まだ送っていません。'
+    : status.notifyMessage || status.notifyOffer ? 'LINEのお知らせを受け取る設定があります。友だち未追加・ブロック中などは届かない場合があります。' : 'LINEへのお知らせはオフです。変更は設定画面で行います。';
+  const label = status?.linked ? '連携の確認・解除' : status?.enabled && status.canEnable ? 'LINEを連携する' : view.kind === 'error' ? '設定画面で確認する' : 'LINE連携の設定を見る';
   return <section className={styles.card} aria-labelledby="mypage-line-title">
-    <div className={styles.heading}><h2 id="mypage-line-title">LINE連携</h2><span className={status?.linked ? styles.linked : styles.badge} role="status">{badge}</span></div>
+    <div className={styles.heading}><h2 id="mypage-line-title">LINE連携</h2><p className={styles.badge} role="status">{badge}</p></div>
     <p className={styles.description}>{description}</p>
     {notification && <p className={styles.notification}>{notification}</p>}
     <a className={styles.action} href="/settings/line">{label}<span aria-hidden="true">›</span></a>
-    <p className={styles.note}>このボタンだけで連携や通知が始まることはありません。</p>
+    <p className={styles.note}>このボタンだけでは、連携やお知らせは始まりません。</p>
   </section>;
 }
