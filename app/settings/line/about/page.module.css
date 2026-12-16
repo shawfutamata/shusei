@@ -5,7 +5,7 @@
 .page .eyebrow { margin:0; color:#0f5fc4; font-size:13px; font-weight:800; letter-spacing:0; }
 .page h1 { margin:7px 0 14px; font-size:26px; line-height:1.45; letter-spacing:-.02em; }
 .page h2 { margin:0 0 14px; font-size:18px; line-height:1.6; }
-.page section { margin:16px 0; padding:16px; background:#fff; border:1px solid #d5e0ee; border-radius:8px; scroll-margin-top:20px; }
+.page section { margin:0; padding:18px 0; background:transparent; border:0; border-bottom:1px solid #e4e9f1; border-radius:0; scroll-margin-top:20px; }
 .page p { margin:12px 0; font-weight:400; overflow-wrap:anywhere; }
 .page .disclosure { padding:14px; border-radius:8px; background:#f7fbff; color:#243854; }
 .page small { color:#6b7a71; font-size:11px; }
