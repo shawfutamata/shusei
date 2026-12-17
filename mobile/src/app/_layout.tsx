@@ -11,7 +11,8 @@ export default function RootLayout() {
       <StatusBar style="dark" />
       <NotificationRouter />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F5F8FD' } }}>
-        <Stack.Screen name="index" />
+        <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
+        <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="profile-edit" options={{ presentation: 'card' }} />
       </Stack>

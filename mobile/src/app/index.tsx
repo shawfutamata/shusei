@@ -10,6 +10,11 @@ import { useAuth } from '@/lib/auth';
 import { lineLoginEnabled, signInWithProvider } from '@/lib/oauth';
 import mark from '@/assets/mark.png';
 
+const loginBackground = '#FFFFFF';
+const lineGreen = '#06C755';
+const lineGreenPressed = '#05B34C';
+const googleBorder = '#DADCE0';
+
 const lapsedReason: Record<string, string> = {
   invited: 'このアカウントは、まだご利用を開始できない状態です。',
   past_due: '会員契約の確認が取れていません。',
@@ -71,22 +76,19 @@ export default function SignInScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-          <View style={styles.brand}>
-            <Image source={mark} style={styles.mark} contentFit="contain" alt="" />
-            <Text style={styles.brandName}>{serviceName}</Text>
-          </View>
+        <ScrollView style={styles.flex} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+          <BrandLockup />
           <Text style={styles.title}>会員ログイン</Text>
           <Text style={styles.lead}>{lineLogin
             ? '登録したときのGoogleアカウント、または連携済みのLINEでログインしてください。'
             : '登録したメールアドレスと同じGoogleアカウントでログインしてください。'}</Text>
 
-          <Pressable style={[styles.googleButton, busy && styles.disabled]} onPress={() => signIn('google')} disabled={busy !== null} accessibilityRole="button" accessibilityLabel="Googleでログイン">
+          <Pressable style={({ pressed }) => [styles.googleButton, pressed && styles.googleButtonPressed, busy && styles.disabled]} onPress={() => signIn('google')} disabled={busy !== null} accessibilityRole="button" accessibilityLabel="Googleでログイン">
             {busy === 'google' ? <ActivityIndicator color={AppColors.ink} /> : <><View style={styles.googleMark}><Text style={styles.googleMarkText}>G</Text></View><Text style={styles.googleText}>Googleでログイン</Text></>}
           </Pressable>
           {lineLogin && (
-            <Pressable style={[styles.lineButton, busy && styles.disabled]} onPress={() => signIn('line')} disabled={busy !== null} accessibilityRole="button" accessibilityLabel="LINEでログイン">
-              {busy === 'line' ? <ActivityIndicator color="#fff" /> : <Text style={styles.lineText}>LINEでログイン</Text>}
+            <Pressable style={({ pressed }) => [styles.lineButton, pressed && styles.lineButtonPressed, busy && styles.disabled]} onPress={() => signIn('line')} disabled={busy !== null} accessibilityRole="button" accessibilityLabel="LINEでログイン">
+              {busy === 'line' ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.lineText}>LINEでログイン</Text>}
             </Pressable>
           )}
           {!!message && <Text style={styles.message} accessibilityLiveRegion="polite">{message}</Text>}
@@ -147,8 +149,8 @@ function NoAccessScreen() {
   }
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.page}>
-        <View style={styles.brand}><Image source={mark} style={styles.mark} contentFit="contain" alt="" /><Text style={styles.brandName}>{serviceName}</Text></View>
+      <ScrollView style={styles.flex} contentContainerStyle={styles.page}>
+        <BrandLockup />
         <Text style={styles.title}>まだご利用いただけません</Text>
         <Text style={styles.lead}>{lapsedReason[membership?.status ?? ''] ?? 'このアカウントには現在利用権限がありません。'}ご利用の再開は運営窓口までお問い合わせください。</Text>
         <Text style={styles.label}>ログイン中のアカウント</Text>
@@ -164,22 +166,33 @@ function NoAccessScreen() {
   );
 }
 
+function BrandLockup() {
+  return (
+    <View style={styles.brand}>
+      <Image source={mark} style={styles.mark} contentFit="contain" alt="" />
+      <Text style={styles.brandName}>{serviceName}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#E7F5FF' },
-  flex: { flex: 1 },
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E7F5FF' },
-  page: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36, gap: 14 },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  mark: { width: 48, height: 48 },
-  brandName: { color: AppColors.ink, fontSize: 22, fontWeight: '900', letterSpacing: 1 },
+  safe: { flex: 1, backgroundColor: loginBackground },
+  flex: { flex: 1, backgroundColor: loginBackground },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: loginBackground },
+  page: { flexGrow: 1, backgroundColor: loginBackground, paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36, gap: 14 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  mark: { width: 40, height: 40, flexShrink: 0 },
+  brandName: { color: AppColors.ink, fontSize: 22, lineHeight: 40, fontWeight: '900', letterSpacing: 0.8 },
   title: { color: AppColors.ink, fontSize: 32, lineHeight: 42, fontWeight: '900' },
   lead: { color: '#30425F', fontSize: 17, lineHeight: 28, fontWeight: '600' },
-  googleButton: { minHeight: 58, marginTop: 8, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: '#D3DCEC', backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  googleMark: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F3F7FC' },
+  googleButton: { minHeight: 58, marginTop: 8, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: googleBorder, backgroundColor: '#FFFFFF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  googleButtonPressed: { backgroundColor: '#F6F8FA' },
+  googleMark: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
   googleMarkText: { color: '#4285F4', fontSize: 16, fontWeight: '900' },
   googleText: { color: '#17233C', fontSize: 18, fontWeight: '800' },
-  lineButton: { minHeight: 58, borderRadius: 12, backgroundColor: '#067B35', alignItems: 'center', justifyContent: 'center' },
-  lineText: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  lineButton: { minHeight: 58, borderRadius: 12, backgroundColor: lineGreen, alignItems: 'center', justifyContent: 'center' },
+  lineButtonPressed: { backgroundColor: lineGreenPressed },
+  lineText: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
   disabled: { opacity: 0.55 },
   message: { color: AppColors.blueDark, fontSize: 15, lineHeight: 24, fontWeight: '700' },
   register: { marginTop: 8, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#D3E3F2', gap: 6 },
