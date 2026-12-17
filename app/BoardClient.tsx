@@ -3762,7 +3762,7 @@ function MemberRecommendations({ result, onSettings, onRetry, onOpen }: {
       : <div className="member-card-list">{result.members.map((member) => <div className="member-card" key={member.id}>
         <button type="button" className="member-card-open" aria-label={`${member.displayName}さんのプロフィールを見る`}
           onClick={() => onOpen(member.id)}>
-          <Avatar src="" name={member.displayName} className="member-avatar" />
+          <Avatar src={member.avatarUrl} name={member.displayName} className="member-avatar" />
           <span className="member-card-main">
             <b>{member.displayName}</b>
             <small>{member.company || '会社名未設定'}</small>

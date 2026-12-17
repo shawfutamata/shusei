@@ -71,7 +71,7 @@ export type MemberStats = {
   campaignUntil: string; requestsThisMonth: number; requestLimit: number;
 };
 
-export type BoardPayload = { requests: BoardRequest[]; stats: MemberStats; ads: AdSlot[] };
+export type BoardPayload = { requests: BoardRequest[]; stats: MemberStats; ads: AdSlot[]; dashboardHref?: string };
 
 export type MessageThread = {
   key: string; kind: 'intro' | 'ad' | 'dm'; chatId: string; requestId: string; title: string; locked: boolean;
@@ -124,6 +124,8 @@ export const messageApi = {
   hide: (key: string) => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages', { method: 'DELETE', body: JSON.stringify({ key }) }),
   read: (chatId: string) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`),
   send: (chatId: string, body: string) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`, { method: 'POST', body: JSON.stringify({ body }) }),
+  sendForm: (chatId: string, body: FormData) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`, { method: 'POST', body }),
+  remove: (id: string) => apiFetch<{ ok: true }>(`/api/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 
 export const memberApi = {
@@ -136,7 +138,7 @@ export const memberApi = {
     return apiFetch<{ members: MemberCard[] }>(`/api/members${suffix ? `?${suffix}` : ''}`);
   },
   profile: (id: string) => apiFetch<MemberProfile>(`/api/members/${encodeURIComponent(id)}`),
-  recommendations: () => apiFetch<{ configured: boolean; members: { id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string }[] }>('/api/members/recommendations'),
+  recommendations: () => apiFetch<{ configured: boolean; members: { id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string; avatarUrl?: string }[] }>('/api/members/recommendations'),
 };
 
 export const keywordApi = {
@@ -166,9 +168,31 @@ export const mailApi = {
   save: (body: { newsletter: boolean; message: boolean; request: boolean; offer: boolean }) => apiFetch<typeof body>('/api/mail/settings', { method: 'POST', body: JSON.stringify(body) }),
 };
 
+export type LineStatus = {
+  linked: boolean; displayName: string; notifyMessage: boolean; notifyOffer: boolean;
+  enabled: boolean; canEnable: boolean; notificationsReady: boolean;
+};
+
 export const lineApi = {
-  load: () => apiFetch<{ linked: boolean; displayName: string; notifyMessage: boolean; notifyOffer: boolean; enabled: boolean }>('/api/line/settings'),
-  stopNotices: () => apiFetch<unknown>('/api/line/settings', { method: 'POST', body: JSON.stringify({ action: 'preferences', message: false, offer: false }) }),
+  load: () => apiFetch<LineStatus>('/api/line/settings'),
+  stopNotices: () => apiFetch<LineStatus>('/api/line/settings', { method: 'POST', body: JSON.stringify({ action: 'preferences', message: false, offer: false }) }),
+  privacy: (body: { purpose: 'unlink'; action: 'request' | 'confirm' | 'retry' | 'cancel'; consent?: boolean; confirm?: boolean; code?: string; grant?: string }) =>
+    apiFetch<{ sent?: boolean; done?: boolean; pending?: boolean; message?: string; grant?: string; error?: string }>('/api/account/privacy', { method: 'POST', body: JSON.stringify(body) }),
+};
+
+export type AdDay = { date: string; views: number; clicks: number };
+export type AdCalendarDay = { date: string; remaining: number };
+export type AdPlacementInfo = { key: string; name: string; where: string; detail: string; fit: string; slots: number };
+export type AdOfferInfo = {
+  ready: boolean; eligible: boolean; titleMax: number; descriptionMax: number; maxDays: number; daysAhead: number;
+  placements: AdPlacementInfo[]; calendars: Record<string, AdCalendarDay[]>; slots: AdSlot[];
+};
+
+export const adOfferApi = {
+  info: () => apiFetch<AdOfferInfo>('/api/ads'),
+  checkout: (body: FormData) => apiFetch<{ free?: boolean; message?: string; url?: string }>('/api/ads/checkout', { method: 'POST', body }),
+  update: (id: string, body: FormData) => apiFetch<{ ok: true }>(`/api/ads/${encodeURIComponent(id)}`, { method: 'POST', body }),
+  stats: (id: string) => apiFetch<{ slot: AdSlot; days: AdDay[] }>(`/api/ads/${encodeURIComponent(id)}/stats`),
 };
 
 export const inviteApi = {

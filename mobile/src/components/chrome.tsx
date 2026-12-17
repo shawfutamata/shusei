@@ -6,9 +6,12 @@ import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import { serviceName } from '@/constants/brand';
+import { useBoard } from '@/lib/board-store';
 import mark from '@/assets/mark.png';
 
 export function AppHeader({ searchActive = false }: { searchActive?: boolean }) {
+  const { stats } = useBoard();
+  const name = stats?.displayName || '';
   return (
     <View style={styles.header}>
       <Pressable style={styles.brand} onPress={() => router.navigate('/(tabs)')} accessibilityRole="button" accessibilityLabel="ホーム">
@@ -16,11 +19,15 @@ export function AppHeader({ searchActive = false }: { searchActive?: boolean }) 
         <Text style={styles.brandName}>{serviceName}</Text>
       </Pressable>
       <Pressable style={[styles.search, searchActive && styles.searchActive]} onPress={() => router.push('/search')} accessibilityRole="button" accessibilityLabel="案件を探す">
-        <Ionicons name="search" size={16} color={searchActive ? '#fff' : AppColors.blue} />
+        <Ionicons name="search" size={16} color={searchActive ? AppColors.blue : '#41638F'} />
         <Text style={[styles.searchText, searchActive && styles.searchTextActive]}>案件を探す</Text>
       </Pressable>
       <Pressable onPress={() => router.push('/profile-edit')} accessibilityRole="button" accessibilityLabel="プロフィール設定">
-        <View style={styles.avatar}><Ionicons name="person" size={16} color="#41638F" /></View>
+        <View style={styles.avatar}>
+          {stats?.avatarUrl
+            ? <RemoteImage path={stats.avatarUrl} style={styles.avatarImage} alt="" />
+            : <Text style={styles.avatarText}>{name.slice(0, 1) || '・'}</Text>}
+        </View>
       </Pressable>
     </View>
   );
@@ -117,11 +124,13 @@ const styles = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   mark: { width: 32, height: 32 },
   brandName: { color: AppColors.ink, fontSize: 16, fontWeight: '800', letterSpacing: 0.4 },
-  search: { marginLeft: 'auto', minHeight: 36, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: '#C9D8EE', borderRadius: 18, backgroundColor: '#F4F8FF' },
-  searchActive: { borderColor: AppColors.blue, backgroundColor: AppColors.blue },
-  searchText: { color: AppColors.blue, fontSize: 13, fontWeight: '800' },
-  searchTextActive: { color: '#fff' },
-  avatar: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: '#E9F0FB' },
+  search: { marginLeft: 'auto', height: 38, paddingLeft: 11, paddingRight: 13, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: '#D7E0ED', borderRadius: 999, backgroundColor: '#fff' },
+  searchActive: { borderColor: AppColors.blue, backgroundColor: '#E6F0FD' },
+  searchText: { color: '#41638F', fontSize: 12.5, fontWeight: '900', letterSpacing: -0.2 },
+  searchTextActive: { color: AppColors.blue },
+  avatar: { width: 34, height: 34, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: '#E9F0FB' },
+  avatarImage: { width: 34, height: 34 },
+  avatarText: { color: '#41638F', fontSize: 13, fontWeight: '800' },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   eyebrow: { color: AppColors.blue, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },

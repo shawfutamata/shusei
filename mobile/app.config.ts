@@ -48,6 +48,7 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     'expo-secure-store',
     'expo-notifications',
     ['expo-image-picker', { photosPermission: 'プロフィール写真や案件の写真を選ぶために写真を使用します。' }],
+    'expo-video',
     ['expo-splash-screen', { backgroundColor: '#FFFFFF', image: './assets/tasuki/app-icon.png', imageWidth: 220 }],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },

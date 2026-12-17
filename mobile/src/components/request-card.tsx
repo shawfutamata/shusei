@@ -1,70 +1,78 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import type { BoardRequest } from '@/lib/api';
-import { budgetText, workIntentFor, workIntentOptions } from '@/lib/board-view';
+import { budgetText, daysLeft, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
 
-export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite, onOffer }: {
+export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite }: {
   item: BoardRequest; favorite?: boolean; highlighted?: boolean;
   onOpen?: () => void; onFavorite?: () => void; onOffer?: () => void;
 }) {
   const intent = workIntentOptions[workIntentFor(item.workIntent)];
+  const open = isOpenRequest(item);
   return (
-    <View style={[styles.card, highlighted && styles.highlighted]}>
-      <View style={styles.top}>
-        <Text style={[styles.kind, intent.tone === 'project' ? styles.project : styles.collab]}>{intent.label}</Text>
-        <Pressable onPress={onFavorite} hitSlop={12} accessibilityRole="button" accessibilityLabel={favorite ? 'お気に入りを外す' : 'お気に入りに保存'}>
-          <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={22} color={favorite ? '#EF4F72' : '#A6B0BF'} />
-        </Pressable>
-      </View>
-      <Pressable onPress={onOpen} disabled={!onOpen} style={styles.body} accessibilityRole="button">
-        <Text style={styles.title}>{item.title}</Text>
-        {!!item.description && <Text style={styles.description} numberOfLines={2}>{item.description}</Text>}
-        {!!item.thumbUrl && <RemoteImage path={item.thumbUrl} style={styles.thumb} alt="" />}
-        {!!item.industryTags.length && <View style={styles.tags}>{item.industryTags.map((tag) => <Text key={tag} style={styles.tag}>{tag}</Text>)}</View>}
-        <Text style={styles.facts}>{budgetText(item)}　{item.area || 'エリア指定なし'}</Text>
-        <View style={styles.person}>
-          <View style={styles.avatar}>{item.authorAvatarUrl ? <RemoteImage path={item.authorAvatarUrl} style={styles.avatarImage} alt="" /> : <Text style={styles.avatarText}>{item.authorName.slice(0, 1)}</Text>}</View>
-          <View style={styles.personCopy}>
-            <Text style={styles.name}>{item.authorName}</Text>
-            <Text style={styles.company} numberOfLines={1}>{[item.authorPositionTitle, item.authorCompany].filter(Boolean).join('｜') || item.authorVenue}</Text>
+    <Pressable style={[styles.card, !open && styles.closed, highlighted && styles.highlighted]} onPress={onOpen} disabled={!onOpen} accessibilityRole="button">
+      <View style={styles.row}>
+        <View style={styles.main}>
+          <View style={styles.top}>
+            <View style={styles.badges}>
+              <Text style={[styles.kind, intent.tone === 'project' ? styles.project : styles.collab]}>{intent.label}</Text>
+              {item.sample && <Text style={styles.sample}>サンプル</Text>}
+              {isNewPost(item.createdAt) && open && <Text style={styles.fresh}>NEW</Text>}
+            </View>
+            <View style={styles.actions}>
+              <Text style={[styles.deadline, !open && styles.ended]}>{open ? `あと${daysLeft(item.deadline)}日` : '募集終了'}</Text>
+              <Pressable style={[styles.heart, favorite && styles.heartOn]} onPress={onFavorite} hitSlop={8} accessibilityLabel={favorite ? 'お気に入りから外す' : 'お気に入りに保存'}>
+                <Text style={{ color: favorite ? '#EF4F72' : '#A6B0BF', fontSize: 15 }}>♥</Text>
+              </Pressable>
+            </View>
           </View>
-          <Text style={styles.count}>オファー {item.offerCount}{item.referralCount > 0 ? `　リファラル ${item.referralCount}` : ''}</Text>
+          <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
+          <Text style={styles.facts} numberOfLines={1}>
+            <Text style={styles.budget}>{budgetText(item)}</Text>
+            <Text style={styles.area}>{`  ${item.area || 'エリア指定なし'}`}</Text>
+            {item.industryTags.slice(0, 2).map((tag) => <Text key={tag} style={styles.tag}>{`  ${tag}`}</Text>)}
+          </Text>
         </View>
-      </Pressable>
-      {!item.mine && onOffer && (
-        <Pressable style={styles.offer} onPress={onOffer} accessibilityRole="button">
-          <Text style={styles.offerText}>この人にオファーする</Text>
-          <Ionicons name="arrow-forward" size={18} color={AppColors.accentInk} />
-        </Pressable>
-      )}
-    </View>
+        {!!item.thumbUrl && <RemoteImage path={item.thumbUrl} style={styles.thumb} alt="" />}
+      </View>
+      <View style={styles.foot}>
+        <View style={styles.avatar}>{item.authorAvatarUrl ? <RemoteImage path={item.authorAvatarUrl} style={styles.avatarImage} alt="" /> : <Text style={styles.avatarText}>{item.authorName.slice(0, 1)}</Text>}</View>
+        <Text style={styles.name} numberOfLines={1}>{item.authorName}</Text>
+        <Text style={styles.company} numberOfLines={1}>{item.authorCompany || '会社名未設定'}</Text>
+      </View>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 16, gap: 10, borderWidth: 1, borderColor: AppColors.line, borderRadius: 16, backgroundColor: '#fff' },
-  highlighted: { borderColor: AppColors.blue, backgroundColor: '#F7FAFF' },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  kind: { overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, fontSize: 12, fontWeight: '800' },
+  card: { paddingHorizontal: 13, paddingTop: 11, paddingBottom: 10, borderWidth: 1, borderColor: AppColors.line, borderRadius: 14, backgroundColor: '#fff' },
+  closed: { backgroundColor: '#F7F9FC' },
+  highlighted: { borderColor: AppColors.blue },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  main: { flex: 1, minWidth: 0 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  badges: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  kind: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, fontSize: 10, fontWeight: '800' },
   project: { color: '#0F5FC4', backgroundColor: '#EAF1FF' },
   collab: { color: '#087E8B', backgroundColor: '#E4F7F9' },
-  body: { gap: 8 },
-  title: { color: AppColors.ink, fontSize: 18, lineHeight: 26, fontWeight: '800' },
-  description: { color: '#5C6B82', fontSize: 14, lineHeight: 21 },
-  thumb: { width: '100%', aspectRatio: 3 / 2, borderRadius: 10, backgroundColor: '#E8EEF6' },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  tag: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: '#EEF5FF', color: '#315FA4', fontSize: 12, fontWeight: '700' },
-  facts: { color: '#39475D', fontSize: 13, fontWeight: '700' },
-  person: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  avatar: { width: 36, height: 36, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: '#E9F0FB' },
-  avatarImage: { width: 36, height: 36 },
-  avatarText: { color: '#41638F', fontWeight: '800' },
-  personCopy: { flex: 1 },
-  name: { color: AppColors.ink, fontSize: 14, fontWeight: '800' },
-  company: { marginTop: 2, color: AppColors.muted, fontSize: 11 },
-  count: { maxWidth: 110, color: AppColors.muted, fontSize: 11, fontWeight: '700', textAlign: 'right' },
-  offer: { minHeight: 46, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: AppColors.accentLine, borderRadius: 11, backgroundColor: AppColors.accentSoft },
-  offerText: { color: AppColors.accentInk, fontSize: 15, fontWeight: '800' },
+  sample: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, backgroundColor: '#EEF1F6', color: '#5C6B82', fontSize: 10, fontWeight: '800' },
+  fresh: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, backgroundColor: '#D92D20', color: '#fff', fontSize: 10, fontWeight: '900' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  deadline: { color: AppColors.accentInk, fontSize: 11, fontWeight: '800' },
+  ended: { color: '#8B97AA' },
+  heart: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: '#F0F4F9' },
+  heartOn: { backgroundColor: '#FFF0F3' },
+  title: { marginTop: 6, color: AppColors.ink, fontSize: 15, lineHeight: 21, fontWeight: '900' },
+  facts: { marginTop: 8 },
+  budget: { color: '#0F5FC4', fontSize: 12, fontWeight: '900' },
+  area: { color: '#7B899D', fontSize: 10, fontWeight: '800' },
+  tag: { overflow: 'hidden', color: '#446AAB', fontSize: 10, fontWeight: '900' },
+  thumb: { width: 96, height: 64, borderRadius: 10, backgroundColor: '#EEF2F8' },
+  foot: { marginTop: 8, paddingTop: 8, flexDirection: 'row', alignItems: 'center', gap: 7, borderTopWidth: 1, borderTopColor: '#F1F4F8' },
+  avatar: { width: 26, height: 26, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#E9F0FB' },
+  avatarImage: { width: 26, height: 26 },
+  avatarText: { color: '#41638F', fontSize: 10, fontWeight: '800' },
+  name: { color: '#243B5C', fontSize: 11, fontWeight: '900' },
+  company: { flex: 1, color: '#8B97AA', fontSize: 10, fontWeight: '700' },
 });

@@ -1,14 +1,18 @@
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChoicePicker, Field, PrimaryButton, TextField } from '@/components/chrome';
 import { requestAreaOptions } from '@/constants/areas';
 import { AppColors } from '@/constants/app';
 import { budgetBands } from '@/constants/budget-options';
 import { industryCatalog } from '@/constants/industries';
+import { rankNames } from '@/constants/rank-perks';
 import { boardApi, requestApi } from '@/lib/api';
-import { workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
+import { canPostVideo, descriptionLimit, PHOTO_LIMIT_TOP, workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
+
+const postingRule = '皆さまが安心して利用できる場を守るため、宗教・ネットワークビジネスへの勧誘、外部コミュニティへの誘導、ほかの会員を不安・不快にさせる行為は禁止です。';
 
 export type RequestDraft = {
   intent: WorkIntent;
@@ -24,10 +28,15 @@ export type RequestDraft = {
 
 const emptyDraft: RequestDraft = { intent: 'offer-work', title: '', description: '', budgetBand: '', budgetLabel: '', area: '', industryTags: [], deadline: '', status: 'open' };
 
-export function RequestForm({ initial, requestId, photoLimit, onDone }: { initial?: Partial<RequestDraft>; requestId?: string; photoLimit: number; onDone: () => void }) {
+export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone }: { initial?: Partial<RequestDraft>; requestId?: string; photoLimit: number; level?: number; onDone: () => void }) {
   const [draft, setDraft] = useState<RequestDraft>({ ...emptyDraft, ...initial });
   const [detail, setDetail] = useState(Boolean(requestId));
   const [photos, setPhotos] = useState<{ thumb: string; full: string }[]>([]);
+  const [video, setVideo] = useState('');
+  const [postAsAd, setPostAsAd] = useState(false);
+  const [dateOpen, setDateOpen] = useState(false);
+  const textLimit = descriptionLimit(level);
+  const videoOk = canPostVideo(level);
   const [group, setGroup] = useState<string>(industryCatalog[0].name);
   const [busy, setBusy] = useState(false);
   function patch(partial: Partial<RequestDraft>) { setDraft((current) => ({ ...current, ...partial })); }
@@ -55,18 +64,20 @@ export function RequestForm({ initial, requestId, photoLimit, onDone }: { initia
     setBusy(true);
     try {
       const fields = { intent: draft.intent, title: draft.title.trim(), description: draft.description.trim(), budgetLabel: draft.budgetLabel.trim(), budgetBand: draft.budgetBand, area: draft.area, industryTags: draft.industryTags, deadline: draft.deadline.trim(), ...(requestId ? { status: draft.status } : {}) };
-      if (photos.length) {
+      if (photos.length || video) {
         const body = new FormData();
         Object.entries(fields).forEach(([key, value]) => body.append(key, Array.isArray(value) ? JSON.stringify(value) : value));
         photos.forEach((photo, index) => {
           body.append('imageThumb', { uri: photo.thumb, name: `thumb-${index}.jpg`, type: 'image/jpeg' } as unknown as Blob);
           body.append('imageFull', { uri: photo.full, name: `full-${index}.jpg`, type: 'image/jpeg' } as unknown as Blob);
         });
+        if (video) body.append('video', { uri: video, name: 'clip.mp4', type: 'video/mp4' } as unknown as Blob);
         if (requestId) await requestApi.update(requestId, body); else await boardApi.create(body);
       } else if (requestId) await requestApi.update(requestId, fields);
       else await boardApi.create(fields);
       Alert.alert(requestId ? '保存しました' : '投稿しました', requestId ? '案件を更新しました。' : '掲示板に掲載しました。');
-      onDone();
+      if (!requestId && postAsAd) router.push({ pathname: '/(tabs)/ads', params: { apply: '1' } });
+      else onDone();
     } catch (error) {
       Alert.alert('保存できませんでした', error instanceof Error ? error.message : '入力を確認してください。');
     } finally { setBusy(false); }
@@ -84,24 +95,67 @@ export function RequestForm({ initial, requestId, photoLimit, onDone }: { initia
         ))}
       </Field>
       <TextField label="タイトル" value={draft.title} onChangeText={(title) => patch({ title })} placeholder="例：採用に強い動画制作会社" />
+      <View style={styles.rule}><Text style={styles.intentTitle}>投稿ルール</Text><Text style={styles.hint}>{postingRule}</Text></View>
       {!detail && <Pressable onPress={() => setDetail(true)}><Text style={styles.more}>詳しく書く（業種・予算・期限・写真は任意）</Text></Pressable>}
       {detail && <>
-        <TextField label="詳しい内容（任意）" value={draft.description} onChangeText={(description) => patch({ description })} placeholder="どんな課題があり、どんな人に声をかけてほしいか" multiline />
+        <TextField label={textLimit > 600 ? '詳しい内容（任意・上限なし）' : `詳しい内容（任意・${textLimit}文字まで）`} value={draft.description} onChangeText={(description) => patch({ description: description.slice(0, textLimit) })} placeholder="どんな課題があり、どんな人に声をかけてほしいか" multiline />
+        <Text style={styles.hint}>{textLimit > 600 ? `${draft.description.length}文字（上限なし）` : `${draft.description.length} / ${textLimit}`}</Text>
         <ChoicePicker label="業種の分類" value={group} onChange={setGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
         <View style={styles.tags}>{children.map((child) => <Pressable key={child} style={[styles.tag, draft.industryTags.includes(child) && styles.tagOn]} onPress={() => toggleIndustry(child)}><Text style={[styles.tagText, draft.industryTags.includes(child) && styles.tagTextOn]}>{child}</Text></Pressable>)}</View>
         <Text style={styles.hint}>関連する業種は3個まで。選ぶと、その業種の会員にお知らせが届きます。</Text>
         <ChoicePicker label="予算（任意）" value={draft.budgetBand} onChange={(budgetBand) => patch({ budgetBand })} options={[{ value: '', label: '選ばない（応相談）' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
         <TextField label="予算のくわしい書き方（任意）" value={draft.budgetLabel} onChangeText={(budgetLabel) => patch({ budgetLabel })} placeholder="例：月額20〜40万円" />
         <ChoicePicker label="希望エリア（任意）" value={draft.area} onChange={(area) => patch({ area })} options={[{ value: '', label: '指定しない' }, ...requestAreaOptions.map((area) => ({ value: area, label: area }))]} />
-        <TextField label="募集期限（任意・空欄なら30日後）" value={draft.deadline} onChangeText={(deadline) => patch({ deadline })} placeholder="2026-12-31" />
-        {!!requestId && <ChoicePicker label="募集状況" value={draft.status} onChange={(status) => patch({ status: status === 'closed' ? 'closed' : 'open' })} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集を終了する' }]} />}
-        <Field label={`写真を付ける（任意・${photoLimit}枚まで）`}>
-          <View style={styles.photos}>{photos.map((photo) => <Image key={photo.full} source={{ uri: photo.thumb }} style={styles.photo} alt="" />)}{photos.length < photoLimit && <Pressable style={styles.add} onPress={addPhoto}><Text style={styles.addText}>写真を選ぶ</Text></Pressable>}</View>
-          {!!requestId && <Text style={styles.hint}>写真を選び直すと、いま付いている写真は入れ替わります。</Text>}
+        <Field label="募集期限（任意・決めないと30日後）">
+          <Pressable style={styles.add} onPress={() => setDateOpen(true)}><Text style={styles.addText}>{draft.deadline || '日付を選ぶ'}</Text></Pressable>
         </Field>
+        <DatePicker visible={dateOpen} value={draft.deadline} onClose={() => setDateOpen(false)} onPick={(deadline) => { patch({ deadline }); setDateOpen(false); }} />
+        {!!requestId && <ChoicePicker label="募集状況" value={draft.status} onChange={(status) => patch({ status: status === 'closed' ? 'closed' : 'open' })} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集を終了する' }]} />}
+        <Field label="写真を付ける（任意）">
+          <Text style={styles.hint}>{photoLimit > 1 ? `${rankNames[level - 1] ?? ''}は${photoLimit}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります。'}{'\n'}横長（3:2）を推奨します。</Text>
+          <View style={styles.photos}>{photos.map((photo, index) => <View key={photo.full}><Image source={{ uri: photo.thumb }} style={styles.photo} alt="" /><Pressable onPress={() => setPhotos((current) => current.filter((_, at) => at !== index))}><Text style={styles.remove}>削除</Text></Pressable></View>)}{photos.length < photoLimit && <Pressable style={styles.add} onPress={addPhoto}><Text style={styles.addText}>{photos.length ? 'もう1枚' : '写真を選ぶ'}</Text></Pressable>}{Array.from({ length: Math.max(0, PHOTO_LIMIT_TOP - photoLimit) }, (_, index) => <View key={`locked-${index}`} style={styles.locked}><Text style={styles.addText}>＋</Text><Text style={styles.hint}>{rankNames[2]}から</Text></View>)}</View>
+        </Field>
+        <Field label="動画を付ける（任意）">
+          {videoOk ? (
+            video ? <View><Text style={styles.hint}>動画を選びました</Text><Pressable onPress={() => setVideo('')}><Text style={styles.remove}>動画を外す</Text></Pressable></View>
+              : <Pressable style={styles.add} onPress={async () => { const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'] }); if (!picked.canceled && picked.assets[0]) setVideo(picked.assets[0].uri); }}><Text style={styles.addText}>動画を選ぶ</Text></Pressable>
+          ) : <View style={styles.locked}><Text style={styles.addText}>＋</Text><Text style={styles.hint}>{rankNames[2]}から</Text></View>}
+        </Field>
+        {!requestId && <Field label="広告としても出しますか">
+          <Text style={styles.hint}>掲載そのものは無料の期間です。投稿のあとに申し込みへ進めます。</Text>
+          <Pressable style={[styles.intent, !postAsAd && styles.intentOn]} onPress={() => setPostAsAd(false)}><Text style={styles.intentTitle}>投稿だけ</Text><Text style={styles.intentText}>無料。関連業種の会員へ通知します</Text></Pressable>
+          <Pressable style={[styles.intent, postAsAd && styles.intentOn]} onPress={() => setPostAsAd(true)}><Text style={styles.intentTitle}>広告も出す</Text><Text style={styles.intentText}>投稿のあと、続けてお申し込みへ</Text></Pressable>
+        </Field>}
       </>}
-      <PrimaryButton label={busy ? '保存しています…' : requestId ? '保存する' : '投稿する'} onPress={submit} disabled={busy} />
+      <PrimaryButton label={busy ? '保存しています…' : requestId ? '保存する' : postAsAd ? '投稿して広告の申し込みへ' : '投稿する'} onPress={submit} disabled={busy} />
     </View>
+  );
+}
+
+function DatePicker({ visible, value, onClose, onPick }: { visible: boolean; value: string; onClose: () => void; onPick: (value: string) => void }) {
+  const base = value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Date().toISOString().slice(0, 10);
+  const [cursor, setCursor] = useState(base.slice(0, 7));
+  const [year, month] = cursor.split('-').map(Number);
+  const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const cells = [...Array(first).fill(''), ...Array.from({ length: count }, (_, index) => String(index + 1))];
+  function shift(delta: number) {
+    const date = new Date(Date.UTC(year, month - 1 + delta, 1));
+    setCursor(date.toISOString().slice(0, 7));
+  }
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={styles.modal}>
+        <View style={styles.sheet}>
+          <View style={styles.dayNav}><Pressable onPress={() => shift(-1)}><Text style={styles.more}>前</Text></Pressable><Text style={styles.intentTitle}>{year}年{month}月</Text><Pressable onPress={() => shift(1)}><Text style={styles.more}>次</Text></Pressable></View>
+          <View style={styles.cal}>{cells.map((day, index) => {
+            const date = day ? `${cursor}-${day.padStart(2, '0')}` : '';
+            return <Pressable key={index} style={[styles.cell, date === value && styles.cellOn]} disabled={!day} onPress={() => onPick(date)}><Text>{day}</Text></Pressable>;
+          })}</View>
+          <Pressable onPress={onClose}><Text style={styles.more}>閉じる</Text></Pressable>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -122,4 +176,13 @@ const styles = StyleSheet.create({
   photo: { width: 84, height: 56, borderRadius: 8 },
   add: { minHeight: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#C9D8EE', borderRadius: 10, backgroundColor: '#fff' },
   addText: { color: AppColors.blue, fontWeight: '800' },
+  remove: { color: '#B42318', fontSize: 12, fontWeight: '800' },
+  locked: { width: 84, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: '#F3F5F8' },
+  rule: { padding: 12, gap: 4, borderRadius: 12, backgroundColor: '#FFF6F0' },
+  modal: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15,28,48,0.45)' },
+  sheet: { padding: 16, gap: 10, borderTopLeftRadius: 18, borderTopRightRadius: 18, backgroundColor: '#fff' },
+  dayNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  cal: { flexDirection: 'row', flexWrap: 'wrap' },
+  cell: { width: '14.28%', height: 40, alignItems: 'center', justifyContent: 'center' },
+  cellOn: { borderRadius: 20, backgroundColor: '#FFE7DC' },
 });

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
+import { isAdminEmail } from '@/app/admin-emails';
 import { requireActiveMember } from '@/app/app-auth';
+import { ownerDashboardHref } from '@/app/owner-dashboard';
 import { recordProductEvent } from '@/db/product-events';
 import { createRequest, getBoardData, type RequestImageUpload, type RequestVideoUpload } from '@/db/data';
 import { toBudgetBand } from '@/app/budget-options';
@@ -22,7 +24,9 @@ export async function GET() {
   if (gate.response) return gate.response;
   const user = gate.user;
   await recordProductEvent(user.userId, 'tasuki_opened').catch(() => console.error('Product visit could not be recorded'));
-  return NextResponse.json(await getBoardData(user));
+  const board = await getBoardData(user);
+  // 管理ダッシュボードの入口は、運営本人にだけ付ける。空のときはアプリも出さない。
+  return NextResponse.json({ ...board, dashboardHref: ownerDashboardHref(user.email, isAdminEmail) ?? '' });
 }
 
 export async function POST(request: Request) {

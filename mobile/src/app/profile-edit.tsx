@@ -90,12 +90,13 @@ export default function ProfileEditScreen() {
       <ChoicePicker label="活動エリア（任意）" value={form.businessArea} onChange={(businessArea) => patch({ businessArea })} options={[{ value: '', label: '選択しない' }, ...prefectures.map((name) => ({ value: name, label: name }))]} />
       <ChoicePicker label="自分の業種の分類" value={group} onChange={setGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
       <TagList values={ownChildren} selected={form.industries} onPress={(value) => toggle('industries', value, 6)} />
-      <Text style={styles.hint}>自分の業種は6個まで。会員検索に使われます。</Text>
+      <Text style={styles.hint}>6個まで選択できます。複数の仕事をしている方は、該当する業種をすべて選んでください。会員検索やマッチングに使われます。</Text>
       <ChoicePicker label="おすすめ業種の分類" value={notifyGroup} onChange={setNotifyGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
       <TagList values={notifyChildren} selected={form.notifyIndustries} onPress={(value) => toggle('notifyIndustries', value, limit)} />
-      <Text style={styles.hint}>おすすめに出したい業種は{limit}個まで。ホームのおすすめ案件とおすすめ会員に使われます。</Text>
+      <Text style={styles.hint}>おすすめに出したい業種は{limit}個まで。選んだ業種に合う案件と、その業種で活動している会員をホームに別々に表示します。</Text>
       <ChoicePicker label="会社の年商（任意）" value={form.annualRevenueBand} onChange={(annualRevenueBand) => patch({ annualRevenueBand })} options={revenues.map(([value, label]) => ({ value, label }))} />
-      <TextField label="自社のPR（任意）" value={form.companyPr} onChangeText={(companyPr) => patch({ companyPr: companyPr.slice(0, 400) })} multiline placeholder="ふだん何をしている会社かを書いてください。" />
+      <TextField label="自社のPR（任意・400文字まで）" value={form.companyPr} onChangeText={(companyPr) => patch({ companyPr: companyPr.slice(0, 400) })} multiline placeholder="例：都内で店舗の内装工事を20年やっています。飲食店が得意で、図面から施工まで一貫してお引き受けできます。" />
+      <Text style={styles.hint}>{form.companyPr.length} / 400</Text>
       <TextField label="Facebook（任意）" value={form.facebookUrl} onChangeText={(facebookUrl) => patch({ facebookUrl })} placeholder="https://www.facebook.com/your.name" />
       <PrimaryButton label={busy ? '保存中…' : 'プロフィールを保存する'} onPress={save} disabled={busy} />
     </Screen>
