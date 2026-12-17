@@ -96,7 +96,7 @@ export function RequestForm({ initial, requestId, photoLimit, onDone }: { initia
         <TextField label="募集期限（任意・空欄なら30日後）" value={draft.deadline} onChangeText={(deadline) => patch({ deadline })} placeholder="2026-12-31" />
         {!!requestId && <ChoicePicker label="募集状況" value={draft.status} onChange={(status) => patch({ status: status === 'closed' ? 'closed' : 'open' })} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集を終了する' }]} />}
         <Field label={`写真を付ける（任意・${photoLimit}枚まで）`}>
-          <View style={styles.photos}>{photos.map((photo) => <Image key={photo.full} source={{ uri: photo.thumb }} style={styles.photo} />)}{photos.length < photoLimit && <Pressable style={styles.add} onPress={addPhoto}><Text style={styles.addText}>写真を選ぶ</Text></Pressable>}</View>
+          <View style={styles.photos}>{photos.map((photo) => <Image key={photo.full} source={{ uri: photo.thumb }} style={styles.photo} alt="" />)}{photos.length < photoLimit && <Pressable style={styles.add} onPress={addPhoto}><Text style={styles.addText}>写真を選ぶ</Text></Pressable>}</View>
           {!!requestId && <Text style={styles.hint}>写真を選び直すと、いま付いている写真は入れ替わります。</Text>}
         </Field>
       </>}

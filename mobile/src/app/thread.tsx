@@ -15,7 +15,7 @@ export default function ThreadScreen() {
   const [busy, setBusy] = useState(false);
   const thread = board.threads.find((item) => item.chatId === chat);
   const replaceThreads = useRef(board.replaceThreads);
-  replaceThreads.current = board.replaceThreads;
+  useEffect(() => { replaceThreads.current = board.replaceThreads; });
 
   useEffect(() => {
     if (!chat) return;

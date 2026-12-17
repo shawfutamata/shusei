@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 import { BackBar, PrimaryButton, Screen, TextField } from '@/components/chrome';
 import { AppColors } from '@/constants/app';
 import { introductionApi } from '@/lib/api';

@@ -26,7 +26,7 @@ const BoardContext = createContext<BoardValue | null>(null);
 
 export function BoardProvider({ children }: PropsWithChildren) {
   const { user } = useAuth();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [requests, setRequests] = useState<BoardRequest[]>([]);
   const [stats, setStats] = useState<MemberStats | null>(null);
@@ -39,7 +39,6 @@ export function BoardProvider({ children }: PropsWithChildren) {
 
   const refresh = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
     try {
       const [board, messages, words, preferences] = await Promise.all([
         boardApi.load(),
@@ -64,18 +63,9 @@ export function BoardProvider({ children }: PropsWithChildren) {
   }, [user]);
 
   useEffect(() => {
-    if (!user) {
-      setRequests([]);
-      setStats(null);
-      setAds([]);
-      setThreads([]);
-      setUnread(0);
-      setKeywords(emptyRecommendationKeywords);
-      setViewedIds([]);
-      setFavoriteIds([]);
-      return;
-    }
-    void refresh();
+    if (!user) return;
+    const timer = setTimeout(() => { void refresh(); }, 0);
+    return () => clearTimeout(timer);
   }, [refresh, user]);
 
   const rememberView = useCallback(async (id: string) => {
@@ -88,11 +78,20 @@ export function BoardProvider({ children }: PropsWithChildren) {
     setFavoriteIds(await toggleFavoriteRequest(user.userId, id));
   }, [user]);
 
-  const value = useMemo<BoardValue>(() => ({
-    loading, error, requests, stats, ads, threads, unread, keywords, viewedIds, favoriteIds, refresh, rememberView, toggleFavorite,
-    replaceThreads: (next, nextUnread) => { setThreads(next); setUnread(nextUnread); },
-    replaceKeywords: setKeywords,
-  }), [ads, error, favoriteIds, keywords, loading, refresh, rememberView, requests, stats, threads, toggleFavorite, unread, viewedIds]);
+  const value = useMemo<BoardValue>(() => {
+    if (!user) {
+      return {
+        loading: false, error: '', requests: [], stats: null, ads: [], threads: [], unread: 0,
+        keywords: emptyRecommendationKeywords, viewedIds: [], favoriteIds: [], refresh, rememberView, toggleFavorite,
+        replaceThreads: () => undefined, replaceKeywords: () => undefined,
+      };
+    }
+    return {
+      loading, error, requests, stats, ads, threads, unread, keywords, viewedIds, favoriteIds, refresh, rememberView, toggleFavorite,
+      replaceThreads: (next, nextUnread) => { setThreads(next); setUnread(nextUnread); },
+      replaceKeywords: setKeywords,
+    };
+  }, [ads, error, favoriteIds, keywords, loading, refresh, rememberView, requests, stats, threads, toggleFavorite, unread, user, viewedIds]);
 
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
 }

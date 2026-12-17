@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, StyleSheet, Text } from 'react-native';
 import { BackBar, ChoicePicker, PrimaryButton, Screen, TextField } from '@/components/chrome';
 import { industryCatalog } from '@/constants/industries';
@@ -7,17 +7,19 @@ import { useBoard } from '@/lib/board-store';
 
 export default function KeywordsScreen() {
   const board = useBoard();
+  const keywordText = `${board.keywords.collaboration.join('、')}\n${board.keywords.customer.join('、')}`;
+  const [seenKeywords, setSeenKeywords] = useState(keywordText);
   const [collaboration, setCollaboration] = useState(board.keywords.collaboration.join('、'));
   const [customer, setCustomer] = useState(board.keywords.customer.join('、'));
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
   const [industry, setIndustry] = useState<string>(industryCatalog[0].name);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
+  if (keywordText !== seenKeywords) {
+    setSeenKeywords(keywordText);
     setCollaboration(board.keywords.collaboration.join('、'));
     setCustomer(board.keywords.customer.join('、'));
-  }, [board.keywords]);
+  }
 
   async function save() {
     setBusy(true);

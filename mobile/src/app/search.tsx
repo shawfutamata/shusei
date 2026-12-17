@@ -18,15 +18,19 @@ export default function SearchScreen() {
   const [intent, setIntent] = useState<'all' | WorkIntent>('all');
   const [status, setStatus] = useState<'open' | 'closed' | 'all'>('open');
   const [area, setArea] = useState('all');
-  const [industry, setIndustry] = useState(params.industry || 'all');
+  const requestedIndustry = params.industry || 'all';
+  const [industry, setIndustry] = useState(requestedIndustry);
+  const [seenIndustry, setSeenIndustry] = useState(requestedIndustry);
   const [budget, setBudget] = useState('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [prefecture, setPrefecture] = useState('all');
   const [memberIndustry, setMemberIndustry] = useState('all');
   const [members, setMembers] = useState<MemberCard[] | null>(null);
-
-  useEffect(() => { if (params.industry) setIndustry(params.industry); }, [params.industry]);
+  if (requestedIndustry !== seenIndustry) {
+    setSeenIndustry(requestedIndustry);
+    setIndustry(requestedIndustry);
+  }
 
   const filtered = useMemo(
     () => filterBoard(board.requests, { status, intent, budget, area, industry }),

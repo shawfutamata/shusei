@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BackBar, ChoicePicker, PrimaryButton, Screen, TextField } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
@@ -22,16 +22,14 @@ const revenues = [
 
 export default function ProfileEditScreen() {
   const board = useBoard();
-  const [form, setForm] = useState<ProfileDraft | null>(null);
+  const incoming = board.stats ? profileDraftFromStats(board.stats) : null;
+  const [form, setForm] = useState<ProfileDraft | null>(incoming);
   const [avatar, setAvatar] = useState('');
   const [group, setGroup] = useState<string>(industryCatalog[0].name);
   const [notifyGroup, setNotifyGroup] = useState<string>(industryCatalog[0].name);
   const [busy, setBusy] = useState(false);
+  if (!form && incoming) setForm(incoming);
   const limit = (board.stats?.level ?? 1) >= 2 ? 10 : 6;
-
-  useEffect(() => {
-    if (board.stats) setForm(profileDraftFromStats(board.stats));
-  }, [board.stats]);
 
   function patch(partial: Partial<ProfileDraft>) { setForm((current) => current ? { ...current, ...partial } : current); }
   function toggle(key: 'industries' | 'notifyIndustries', value: string, max: number) {
