@@ -7,6 +7,7 @@ import { buildPushPayload, type PushSubscription } from '@block65/webcrypto-web-
 import type { SessionUser } from '@/app/session-user';
 import { cleanFacebookUrl } from '@/app/social-links';
 import { serviceName, serviceUrl } from '@/app/brand';
+import { isMobileAppState, openMobileOAuthPayload, sealMobileOAuthPayload } from '@/app/mobile-oauth';
 import { FEEDBACK_PER_DAY, type FeedbackCategory } from '@/app/feedback-options';
 import { type RequestReportReason } from '@/app/request-policy';
 import { AD_DESCRIPTION_MAX, AD_RESERVATION_MINUTES, AD_TITLE_MAX, DEFAULT_PLACEMENT, placementSlots } from '@/app/ad-options';
@@ -520,6 +521,16 @@ const statements = [
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL
+  )`,
+  // アプリのGoogle/LINEログインが、ブラウザからアプリへ戻す直前のワンタイムコード。
+  // 長いセッショントークンはURLに出さず、ここへ暗号化して数分だけ置く。
+  `CREATE TABLE IF NOT EXISTS mobile_oauth_handoffs (
+    code_hash TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL,
+    ciphertext TEXT NOT NULL,
+    iv TEXT NOT NULL,
+    app_state_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS mobile_push_tokens (
     token TEXT PRIMARY KEY,
@@ -1090,6 +1101,70 @@ export async function revokeMobileSession(token: string) {
   await ensureDatabase();
   if (token.length < 32 || token.length > 256) return;
   await env.DB.prepare('DELETE FROM mobile_sessions WHERE token_hash = ?').bind(await hashMobileSecret(token)).run();
+}
+
+const MOBILE_OAUTH_HANDOFF_MS = 5 * 60_000;
+
+async function purgeExpiredMobileOAuthHandoffs() {
+  const now = Date.now();
+  // 引き換えられなかったセッションは、暗号文が残っているあいだに無効にする。
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM line_sessions WHERE token_hash IN (SELECT token_hash FROM mobile_oauth_handoffs WHERE expires_at <= ?)').bind(now),
+    env.DB.prepare('DELETE FROM mobile_sessions WHERE token_hash IN (SELECT token_hash FROM mobile_oauth_handoffs WHERE expires_at <= ?)').bind(now),
+    env.DB.prepare('DELETE FROM mobile_oauth_handoffs WHERE expires_at <= ?').bind(now),
+  ]);
+}
+
+/** アプリがシステムブラウザから戻った直後にだけ使えるワンタイムコードを発行する。 */
+export async function createMobileOAuthHandoff(token: string, expiresAt: string, appState: string) {
+  if (token.length < 32 || token.length > 256 || !isMobileAppState(appState) || Number.isNaN(new Date(expiresAt).getTime())) {
+    throw new Error('ログインを完了できませんでした。');
+  }
+  await ensureDatabase();
+  await purgeExpiredMobileOAuthHandoffs();
+  const code = randomMobileToken();
+  const sealed = await sealMobileOAuthPayload(JSON.stringify({ token, expiresAt }));
+  const tokenHash = await hashMobileSecret(token);
+  await env.DB.prepare(`INSERT INTO mobile_oauth_handoffs (code_hash, token_hash, ciphertext, iv, app_state_hash, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?)`).bind(
+    await hashMobileSecret(`mobile-oauth-code:${code}`),
+    tokenHash,
+    sealed.ciphertext,
+    sealed.iv,
+    await hashMobileSecret(`mobile-oauth-state:${appState}`),
+    Date.now() + MOBILE_OAUTH_HANDOFF_MS,
+  ).run();
+  return code;
+}
+
+/** コードとアプリ側の照合値が両方そろったときだけ、一度きりトークンを返す。 */
+export async function consumeMobileOAuthHandoff(rawCode: string, rawState: string) {
+  if (!isMobileAppState(rawCode) || !isMobileAppState(rawState)) throw new Error('ログインの確認に失敗しました。もう一度お試しください。');
+  await ensureDatabase();
+  await purgeExpiredMobileOAuthHandoffs();
+  const row = await env.DB.prepare(`DELETE FROM mobile_oauth_handoffs
+    WHERE code_hash = ? AND app_state_hash = ? AND expires_at > ?
+    RETURNING ciphertext, iv`).bind(
+    await hashMobileSecret(`mobile-oauth-code:${rawCode}`),
+    await hashMobileSecret(`mobile-oauth-state:${rawState}`),
+    Date.now(),
+  ).first<{ ciphertext: string; iv: string }>();
+  if (!row) throw new Error('ログインの確認に失敗しました。もう一度お試しください。');
+  let payload: { token?: unknown; expiresAt?: unknown };
+  try {
+    payload = JSON.parse(await openMobileOAuthPayload(row.ciphertext, row.iv)) as { token?: unknown; expiresAt?: unknown };
+  } catch {
+    throw new Error('ログインの確認に失敗しました。もう一度お試しください。');
+  }
+  if (typeof payload.token !== 'string' || payload.token.length < 32 || payload.token.length > 256 || typeof payload.expiresAt !== 'string' || new Date(payload.expiresAt).getTime() <= Date.now()) {
+    throw new Error('ログインの確認に失敗しました。もう一度お試しください。');
+  }
+  const access = await getMobileSessionAccess(payload.token);
+  if (!access) {
+    await revokeMobileSession(payload.token);
+    throw new Error('ログインの確認に失敗しました。もう一度お試しください。');
+  }
+  return { token: payload.token, expiresAt: payload.expiresAt, user: access.user };
 }
 
 export async function getMembershipAccess(userId: string): Promise<MembershipAccess> {

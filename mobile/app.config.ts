@@ -14,9 +14,10 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   owner: expoOwner,
   version: '1.0.0',
   orientation: 'portrait',
+  // サーバーのアプリ戻り先（memberhub://auth）と揃える。変えるとGoogle/LINEログインが戻ってこなくなる。
   scheme: 'memberhub',
   userInterfaceStyle: 'light',
-  icon: './assets/givehub/app-icon-v2.png',
+  icon: './assets/tasuki/app-icon.png',
   ios: {
     bundleIdentifier: iosBundleIdentifier,
     supportsTablet: false,
@@ -37,8 +38,8 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: androidPackage,
     adaptiveIcon: {
-      foregroundImage: './assets/givehub/app-icon-v2.png',
-      backgroundColor: '#2563EB',
+      foregroundImage: './assets/tasuki/adaptive-icon-foreground.png',
+      backgroundColor: '#FFFFFF',
     },
     permissions: ['POST_NOTIFICATIONS'],
   },
@@ -47,7 +48,7 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     'expo-secure-store',
     'expo-notifications',
     ['expo-image-picker', { photosPermission: 'プロフィール写真や案件の写真を選ぶために写真を使用します。' }],
-    ['expo-splash-screen', { backgroundColor: '#2563EB', image: './assets/givehub/app-icon-v2.png', imageWidth: 116 }],
+    ['expo-splash-screen', { backgroundColor: '#FFFFFF', image: './assets/tasuki/app-icon.png', imageWidth: 220 }],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },
   extra: {

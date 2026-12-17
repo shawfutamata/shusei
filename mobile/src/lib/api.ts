@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 const tokenKey = 'member-hub-session-token';
-const apiBaseUrl = String(Constants.expoConfig?.extra?.apiBaseUrl || '').replace(/\/$/, '');
+export const apiBaseUrl = String(Constants.expoConfig?.extra?.apiBaseUrl || '').replace(/\/$/, '');
 export async function getSessionToken() { return SecureStore.getItemAsync(tokenKey); }
 
 /**
@@ -26,6 +26,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 export const authApi = {
   requestCode: (email: string) => apiFetch<{ ok: true }>('/api/mobile/auth/request-code', { method: 'POST', body: JSON.stringify({ email }) }),
   verifyCode: (email: string, code: string) => apiFetch<{ token: string; expiresAt: string; user: AppUser }>('/api/mobile/auth/verify-code', { method: 'POST', body: JSON.stringify({ email, code }) }),
+  exchangeOAuth: (code: string, state: string) => apiFetch<{ token: string; expiresAt: string; user: AppUser }>('/api/mobile/auth/oauth-exchange', { method: 'POST', body: JSON.stringify({ code, state }) }),
+  lineConfig: () => apiFetch<{ login?: boolean; signup?: boolean }>('/api/auth/line/config'),
   session: () => apiFetch<{ user: AppUser; membership: MembershipAccess }>('/api/mobile/auth/session'),
   logout: () => apiFetch<{ ok: true }>('/api/mobile/auth/session', { method: 'DELETE' }),
   deleteAccount: () => apiFetch<{ ok: true }>('/api/mobile/account', { method: 'DELETE' }),
