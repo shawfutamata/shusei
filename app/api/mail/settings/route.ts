@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAppAccess } from '@/app/app-auth';
+import { allowsCredentialedWrite } from '@/app/credentialed-write';
 import { getMailPreferences, saveMailPreferences } from '@/db/mail-campaigns';
 
 const headers = { 'Cache-Control': 'no-store' };
@@ -15,7 +16,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (request.headers.get('origin') !== new URL(request.url).origin) {
+  if (!allowsCredentialedWrite(request)) {
     return NextResponse.json({ error: '送信元を確認してください。' }, { status: 403, headers });
   }
   const access = await getAppAccess();

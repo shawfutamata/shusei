@@ -1,0 +1,147 @@
+import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { PropsWithChildren, useState } from 'react';
+import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, type RefreshControlProps } from 'react-native';
+import { RemoteImage } from '@/components/remote-image';
+import { AppColors } from '@/constants/app';
+import { serviceName } from '@/constants/brand';
+import mark from '@/assets/mark.png';
+
+export function AppHeader({ searchActive = false }: { searchActive?: boolean }) {
+  return (
+    <View style={styles.header}>
+      <Pressable style={styles.brand} onPress={() => router.navigate('/(tabs)')} accessibilityRole="button" accessibilityLabel="ホーム">
+        <Image source={mark} style={styles.mark} contentFit="contain" alt="" />
+        <Text style={styles.brandName}>{serviceName}</Text>
+      </Pressable>
+      <Pressable style={[styles.search, searchActive && styles.searchActive]} onPress={() => router.push('/search')} accessibilityRole="button" accessibilityLabel="案件を探す">
+        <Ionicons name="search" size={16} color={searchActive ? '#fff' : AppColors.blue} />
+        <Text style={[styles.searchText, searchActive && styles.searchTextActive]}>案件を探す</Text>
+      </Pressable>
+      <Pressable onPress={() => router.push('/profile-edit')} accessibilityRole="button" accessibilityLabel="プロフィール設定">
+        <View style={styles.avatar}><Ionicons name="person" size={16} color="#41638F" /></View>
+      </Pressable>
+    </View>
+  );
+}
+
+export function Screen({ children, refreshControl, header = false, searchActive = false }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; searchActive?: boolean }>) {
+  return (
+    <SafeAreaView style={styles.safe}>
+      {header && <AppHeader searchActive={searchActive} />}
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} refreshControl={refreshControl}>{children}</ScrollView>
+    </SafeAreaView>
+  );
+}
+
+export function PageHeading({ eyebrow, title, action }: { eyebrow?: string; title: string; action?: React.ReactNode }) {
+  return (
+    <View style={styles.heading}>
+      <View style={{ flex: 1 }}>
+        {!!eyebrow && <Text style={styles.eyebrow}>{eyebrow}</Text>}
+        <Text style={styles.title}>{title}</Text>
+      </View>
+      {action}
+    </View>
+  );
+}
+
+export function BackBar({ title, onBack }: { title: string; onBack?: () => void }) {
+  return (
+    <View style={styles.backBar}>
+      <Pressable onPress={onBack ?? (() => router.back())} hitSlop={8} accessibilityRole="button" accessibilityLabel="戻る">
+        <Ionicons name="chevron-back" size={26} color={AppColors.ink} />
+      </Pressable>
+      <Text style={styles.backTitle} numberOfLines={1}>{title}</Text>
+    </View>
+  );
+}
+
+export function EmptyState({ title, text, action }: { title: string; text: string; action?: React.ReactNode }) {
+  return <View style={styles.empty}><Text style={styles.emptyTitle}>{title}</Text><Text style={styles.emptyText}>{text}</Text>{action}</View>;
+}
+
+export function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  return <Pressable style={[styles.primary, disabled && styles.disabled]} onPress={onPress} disabled={disabled} accessibilityRole="button"><Text style={styles.primaryText}>{label}</Text></Pressable>;
+}
+
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <View style={styles.field}><Text style={styles.label}>{label}</Text>{children}</View>;
+}
+
+export function TextField({ label, value, onChangeText, placeholder, multiline }: { label: string; value: string; onChangeText: (value: string) => void; placeholder?: string; multiline?: boolean }) {
+  return (
+    <Field label={label}>
+      <TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor="#8A97AB" multiline={multiline} textAlignVertical={multiline ? 'top' : 'center'} style={[styles.input, multiline && styles.textarea]} />
+    </Field>
+  );
+}
+
+export function ChoicePicker({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const current = options.find((option) => option.value === value)?.label ?? '選択してください';
+  return (
+    <Field label={label}>
+      <Pressable style={styles.input} onPress={() => setOpen(true)} accessibilityRole="button">
+        <Text style={styles.pickerValue}>{current}</Text>
+      </Pressable>
+      <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
+        <SafeAreaView style={styles.safe}>
+          <BackBar title={label} onBack={() => setOpen(false)} />
+          <ScrollView contentContainerStyle={styles.scroll}>
+            {options.map((option) => (
+              <Pressable key={option.value || 'empty'} style={[styles.option, option.value === value && styles.optionOn]} onPress={() => { onChange(option.value); setOpen(false); }}>
+                <Text style={[styles.optionText, option.value === value && styles.optionTextOn]}>{option.label}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    </Field>
+  );
+}
+
+export function Avatar({ path, name, size = 40 }: { path?: string; name: string; size?: number }) {
+  return (
+    <View style={[styles.face, { width: size, height: size, borderRadius: size / 2 }]}>
+      {path ? <RemoteImage path={path} style={{ width: size, height: size }} alt="" /> : <Text style={styles.faceText}>{name.slice(0, 1) || '・'}</Text>}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: AppColors.paper },
+  scroll: { padding: 16, paddingBottom: 36, gap: 14 },
+  header: { minHeight: 60, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: AppColors.line, backgroundColor: '#fff' },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  mark: { width: 32, height: 32 },
+  brandName: { color: AppColors.ink, fontSize: 16, fontWeight: '800', letterSpacing: 0.4 },
+  search: { marginLeft: 'auto', minHeight: 36, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: '#C9D8EE', borderRadius: 18, backgroundColor: '#F4F8FF' },
+  searchActive: { borderColor: AppColors.blue, backgroundColor: AppColors.blue },
+  searchText: { color: AppColors.blue, fontSize: 13, fontWeight: '800' },
+  searchTextActive: { color: '#fff' },
+  avatar: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: '#E9F0FB' },
+  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  eyebrow: { color: AppColors.blue, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
+  backBar: { minHeight: 52, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 4, borderBottomWidth: 1, borderBottomColor: AppColors.line, backgroundColor: '#fff' },
+  backTitle: { flex: 1, color: AppColors.ink, fontSize: 17, fontWeight: '800' },
+  empty: { padding: 22, gap: 6, alignItems: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: '#CBD5E1', borderRadius: 14, backgroundColor: '#fff' },
+  emptyTitle: { color: AppColors.ink, fontSize: 15, fontWeight: '800', textAlign: 'center' },
+  emptyText: { color: AppColors.muted, fontSize: 13, lineHeight: 20, textAlign: 'center' },
+  primary: { minHeight: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: AppColors.blue },
+  primaryText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  disabled: { opacity: 0.55 },
+  field: { gap: 6 },
+  label: { color: '#39475C', fontSize: 13, fontWeight: '800' },
+  input: { minHeight: 48, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 10, backgroundColor: '#fff', color: AppColors.ink, fontSize: 15 },
+  pickerValue: { color: AppColors.ink, fontSize: 15 },
+  textarea: { minHeight: 110, paddingTop: 12 },
+  option: { minHeight: 48, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 10, backgroundColor: '#fff' },
+  optionOn: { borderColor: AppColors.blue, backgroundColor: AppColors.paleBlue },
+  optionText: { color: AppColors.ink, fontSize: 15 },
+  optionTextOn: { color: AppColors.blueDark, fontWeight: '800' },
+  face: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: '#E9F0FB' },
+  faceText: { color: '#41638F', fontWeight: '800' },
+});

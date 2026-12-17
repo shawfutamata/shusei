@@ -2,20 +2,21 @@ import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AuthProvider } from '@/lib/auth';
-import { useAuth } from '@/lib/auth';
+import { BoardProvider } from '@/lib/board-store';
+import { AuthProvider, useAuth } from '@/lib/auth';
 
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <StatusBar style="dark" />
-      <NotificationRouter />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F5F8FD' } }}>
-        <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
-        <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="profile-edit" options={{ presentation: 'card' }} />
-      </Stack>
+      <BoardProvider>
+        <StatusBar style="dark" />
+        <NotificationRouter />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F6F8FC' } }}>
+          <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
+          <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
+          <Stack.Screen name="(tabs)" />
+        </Stack>
+      </BoardProvider>
     </AuthProvider>
   );
 }
@@ -37,7 +38,7 @@ function NotificationRouter() {
   useEffect(() => {
     if (loading || !user || !pendingRequestId) return;
     const requestId = pendingRequestId;
-    router.push({ pathname: '/(tabs)/requests', params: { requestId } });
+    router.push({ pathname: '/request/[id]', params: { id: requestId } });
     const timeout = setTimeout(() => setPendingRequestId((current) => current === requestId ? null : current), 0);
     return () => clearTimeout(timeout);
   }, [loading, pendingRequestId, user]);

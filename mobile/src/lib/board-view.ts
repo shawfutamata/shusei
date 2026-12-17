@@ -1,0 +1,219 @@
+// Web の掲示板（app/BoardClient.tsx）と同じ見分け方。
+// 画面の言葉は「仕事を出す／仕事を探す」。保存値の category は変えない。
+import { areaMatchesPrefecture, areaMatchesRegion } from '../constants/areas';
+import { budgetBands } from '../constants/budget-options';
+import { getIndustryGroup, matchesIndustry } from '../constants/industries';
+
+export type WorkIntent = 'offer-work' | 'seek-work';
+
+export const workIntentOptions = {
+  'offer-work': { label: '仕事を出す', tone: 'project' as const, summary: '頼みたいことを投稿する' },
+  'seek-work': { label: '仕事を探す', tone: 'collab' as const, summary: '自社のサービスのお客様を探す' },
+};
+
+export const workIntentKeys: WorkIntent[] = ['offer-work', 'seek-work'];
+
+export function workIntentFor(value: unknown): WorkIntent {
+  return value === 'offer-work' ? 'offer-work' : 'seek-work';
+}
+
+export function workIntentLabel(value: unknown) {
+  return workIntentOptions[workIntentFor(value)].label;
+}
+
+export type BoardItem = {
+  id: string;
+  workIntent?: string;
+  category?: string;
+  title: string;
+  description: string;
+  industryTags: string[];
+  budgetBand: string;
+  budgetLabel: string;
+  area: string;
+  authorBusinessArea?: string;
+  status: string;
+  deadline: string;
+  mine: boolean;
+  sample?: boolean;
+  promoUntil?: string;
+  promoIndustry?: string;
+};
+
+export function isOpenRequest(item: { status: string; deadline: string }, now = Date.now()) {
+  return item.status === 'open' && new Date(`${item.deadline}T23:59:59+09:00`).getTime() >= now;
+}
+
+export function budgetText(item: { budgetBand: string; budgetLabel: string }) {
+  const band = item.budgetBand in budgetBands ? budgetBands[item.budgetBand] : '';
+  if (band && item.budgetLabel) return `${band}（${item.budgetLabel}）`;
+  return band || item.budgetLabel || '応相談';
+}
+
+export function industryGroupNames(values: readonly string[]) {
+  const names = new Set<string>();
+  for (const value of values) {
+    const group = getIndustryGroup(value)?.name;
+    if (group) names.add(group);
+  }
+  return names;
+}
+
+function areaOf(item: BoardItem, filter: string) {
+  return matchesArea(item, filter);
+}
+
+function matchesArea(item: BoardItem, filter: string) {
+  if (filter === 'all') return true;
+  const area = item.area || item.authorBusinessArea || '';
+  if (filter.startsWith('pref:')) return areaMatchesPrefecture(area, filter.slice(5));
+  if (filter.startsWith('region:')) return areaMatchesRegion(area, filter.slice(7));
+  return areaMatchesRegion(area, filter);
+}
+
+export type BoardFilters = {
+  status: 'open' | 'closed' | 'all';
+  intent: 'all' | WorkIntent;
+  budget: string;
+  area: string;
+  industry: string;
+};
+
+export function filterBoard<T extends BoardItem>(items: T[], filters: BoardFilters, now = Date.now()) {
+  const statusMatched = items.filter((item) => filters.status === 'all' || (filters.status === 'open') === isOpenRequest(item, now));
+  const matched = statusMatched.filter((item) =>
+    (filters.intent === 'all' || workIntentFor(item.workIntent) === filters.intent)
+    && (filters.budget === 'all' || item.budgetBand === filters.budget)
+    && areaOf(item, filters.area)
+    && matchesIndustry(item.industryTags, filters.industry));
+  if (filters.industry === 'all') return { shown: matched, statusMatched };
+  const stamp = new Date(now).toISOString();
+  const promoted = (item: BoardItem) => (item.promoUntil ?? '') > stamp && matchesIndustry([item.promoIndustry ?? ''], filters.industry);
+  return {
+    shown: [...matched].sort((a, b) => Number(promoted(b)) - Number(promoted(a))),
+    statusMatched,
+  };
+}
+
+export type RecommendationKeywords = { collaboration: string[]; customer: string[] };
+
+export const emptyRecommendationKeywords: RecommendationKeywords = { collaboration: [], customer: [] };
+
+function normalizeKeyword(value: string) {
+  return value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+}
+
+export function matchingRecommendationKeyword(
+  request: { title: string; description: string; industryTags: readonly string[] },
+  prefs: RecommendationKeywords,
+) {
+  const text = [request.title, request.description, ...request.industryTags].map(normalizeKeyword);
+  return [...prefs.collaboration, ...prefs.customer].find((keyword) => keyword && text.some((field) => field.includes(keyword)));
+}
+
+export function recommendBoard<T extends BoardItem>(items: T[], notifyIndustries: readonly string[], keywords: RecommendationKeywords, now = Date.now()) {
+  const inGroup = (item: BoardItem) => notifyIndustries.some((industry) =>
+    matchesIndustry(item.industryTags, getIndustryGroup(industry)?.name ?? industry));
+  const offerable = items.filter((item) => !item.mine && isOpenRequest(item, now));
+  const keywordMatches = new Set(offerable.filter((item) => !item.sample && matchingRecommendationKeyword(item, keywords)).map((item) => item.id));
+  const matched = [
+    ...offerable.filter((item) => keywordMatches.has(item.id)),
+    ...offerable.filter((item) => !keywordMatches.has(item.id) && inGroup(item)),
+  ];
+  return {
+    recommended: (matched.length ? matched : offerable).slice(0, 12),
+    recommendedAll: matched,
+    recommendFallback: matched.length === 0 && offerable.length > 0,
+    ownMatching: items.filter((item) => item.mine && isOpenRequest(item, now) && inGroup(item)).length,
+  };
+}
+
+export type AdListItem = { id: string; placement: string; industry: string };
+
+export function pickListAds<T extends AdListItem>(ads: T[], memberIndustries: readonly string[], lookingAt: string, limit = 3) {
+  const groups = industryGroupNames(memberIndustries);
+  const looking = getIndustryGroup(lookingAt)?.name ?? '';
+  return ads.filter((ad) => ad.placement === 'list' && (!ad.industry || groups.has(ad.industry) || ad.industry === looking)).slice(0, limit);
+}
+
+export function orderBannerAds<T extends { placement?: string; industry: string }>(ads: T[], memberIndustries: readonly string[]) {
+  const groups = industryGroupNames(memberIndustries);
+  const banners = ads.filter((ad) => (ad.placement || 'banner') === 'banner');
+  const fits = (ad: T) => Boolean(ad.industry) && groups.has(ad.industry);
+  return [...banners].sort((a, b) => Number(fits(b)) - Number(fits(a)));
+}
+
+export function adState(ad: { status: string; startDate: string; endDate: string; title: string }, today = new Date().toISOString().slice(0, 10)) {
+  if (ad.status === 'stopped') return { label: '掲載停止中', live: false };
+  if (ad.endDate < today) return { label: '掲載終了', live: false };
+  if (ad.startDate > today) return { label: '掲載予定', live: false };
+  return { label: ad.title ? '掲載中' : '内容が未入力', live: true };
+}
+
+export function placementName(placement: string) {
+  if (placement === 'list') return '仕事の掲示板の上位';
+  return '画面上部のバナー';
+}
+
+export function planLabel(plan: string, campaign: boolean) {
+  if (campaign || plan === 'standard') return 'スタンダード';
+  return '無料';
+}
+
+export function canSendSelfOffer(plan: string, campaign: boolean) {
+  return campaign || plan !== 'free';
+}
+
+export function memberNoLabel(memberNo: number) {
+  return memberNo > 0 ? `TSK-${String(memberNo).padStart(4, '0')}` : '';
+}
+
+export type ProfileDraft = {
+  displayName: string;
+  nameKana: string;
+  company: string;
+  companyKana: string;
+  venue: string;
+  positionTitle: string;
+  businessArea: string;
+  industries: string[];
+  notifyIndustries: string[];
+  annualRevenueBand: string;
+  facebookUrl: string;
+  companyPr: string;
+  avatarUrl: string;
+};
+
+export function profileDraftFromStats(stats: {
+  displayName?: string;
+  nameKana?: string;
+  company?: string;
+  companyKana?: string;
+  venue?: string;
+  positionTitle?: string;
+  businessArea?: string;
+  industries?: string[];
+  primaryIndustry?: string;
+  notifyIndustries?: string[];
+  annualRevenueBand?: string;
+  facebookUrl?: string;
+  companyPr?: string;
+  avatarUrl?: string;
+}): ProfileDraft {
+  const industries = stats.industries?.length ? stats.industries : (stats.primaryIndustry ? [stats.primaryIndustry] : []);
+  return {
+    displayName: stats.displayName ?? '',
+    nameKana: stats.nameKana ?? '',
+    company: stats.company ?? '',
+    companyKana: stats.companyKana ?? '',
+    venue: stats.venue ?? '',
+    positionTitle: stats.positionTitle ?? '',
+    businessArea: stats.businessArea ?? '',
+    industries,
+    notifyIndustries: stats.notifyIndustries ?? [],
+    annualRevenueBand: stats.annualRevenueBand ?? '',
+    facebookUrl: stats.facebookUrl ?? '',
+    companyPr: stats.companyPr ?? '',
+    avatarUrl: stats.avatarUrl ?? '',
+  };
+}
