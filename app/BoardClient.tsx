@@ -2377,6 +2377,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         {/* 完成前は利用者向けの入口だけ外した（a43d070）。受付前で未連携のときは
             カード自身が出さない。ログインを開けるか、既に連携がある人だけ戻す。 */}
         <LineConnectionCard />
+        <a className="mypage-survey" href="/settings/mail">
+          <span className="mypage-survey-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></svg>
+          </span>
+          <span><b>メール配信設定</b><small>お知らせ・メルマガ、メッセージ、案件、オファーのメールを選べます</small></span>
+          <i aria-hidden="true">›</i>
+        </a>
         <button className="mypage-survey" aria-haspopup="dialog" onClick={() => setModal('keywordSettings')}>
           <span className="mypage-survey-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h7" /></svg>

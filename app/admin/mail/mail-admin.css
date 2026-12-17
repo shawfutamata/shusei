@@ -1,0 +1,49 @@
+.mail-admin .mail-switch { display:flex; gap:8px; margin:8px 0 18px; }
+.mail-admin .mail-switch button { min-height:44px; padding:0 16px; border:1px solid #c5d4e8; border-radius:8px; background:#fff; color:#243854; font-size:15px; font-weight:800; cursor:pointer; }
+.mail-admin .mail-switch button[aria-pressed="true"] { border-color:#0f5fc4; background:#0f5fc4; color:#fff; }
+.mail-form, .mail-history { display:grid; gap:16px; max-width:980px; }
+.mail-form label, .mail-inline label { display:grid; gap:6px; color:#243854; font-size:14px; font-weight:800; }
+.mail-form input, .mail-form textarea, .mail-form select, .mail-inline input, .mail-inline select {
+  width:100%; box-sizing:border-box; min-height:48px; padding:10px 12px; border:1px solid #c5d4e8; border-radius:8px;
+  background:#fff; color:#172a4d; font:16px/1.5 inherit;
+}
+.mail-form textarea { min-height:220px; resize:vertical; }
+.mail-form input:focus, .mail-form textarea:focus, .mail-form select:focus, .mail-inline input:focus { outline:3px solid #1478d6; outline-offset:2px; border-color:#0f5fc4; }
+.mail-row { display:grid; gap:12px; }
+@media (min-width:800px) { .mail-row { grid-template-columns:1fr 1fr; } }
+.mail-audiences { margin:0; padding:0; border:0; display:grid; gap:4px; }
+.mail-audiences legend { margin-bottom:6px; color:#172a4d; font-size:16px; font-weight:800; }
+.mail-audiences label { display:flex; align-items:center; gap:10px; min-height:48px; font-size:16px; font-weight:700; }
+.mail-audiences input { width:20px; height:20px; accent-color:#0f5fc4; }
+.mail-count { margin:0; color:#172a4d; font-size:18px; font-weight:800; }
+.mail-note { margin:0; color:#526780; font-size:14px; line-height:1.7; }
+.mail-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.mail-actions button, .mail-history button, .mail-inline button {
+  min-height:44px; padding:0 14px; border-radius:8px; font-size:14px; font-weight:800; cursor:pointer;
+}
+.mail-primary { border:0; background:#0f5fc4; color:#fff; }
+.mail-secondary { border:1px solid #c5d4e8; background:#fff; color:#0f5fc4; }
+.mail-quiet { border:0; background:transparent; color:#0f5fc4; text-decoration:underline; text-underline-offset:3px; }
+.mail-actions button:disabled, .mail-history button:disabled { opacity:.55; cursor:not-allowed; }
+.mail-confirm { display:grid; gap:8px; padding-top:8px; border-top:1px solid #e4e9f1; }
+.mail-confirm h2 { margin:0; font-size:20px; color:#172a4d; }
+.mail-preview { border:1px solid #d5e0ee; background:#fff; }
+.mail-preview h2 { margin:0; padding:12px 14px; border-bottom:1px solid #e4e9f1; color:#172a4d; font-size:16px; }
+.mail-preview-body { padding: 8px 16px 4px; color: #15213a; font-size: 16px; line-height: 1.8; }
+.mail-preview-body h2 { margin: 12px 0; padding: 0; border: 0; background: transparent; color: #15213a; font-size: 18px; }
+.mail-table td:first-child { min-width:320px; }
+.mail-ops { min-width:240px; }
+.mail-reschedule { display:grid; gap:6px; margin-top:8px; }
+.mail-reschedule label { display:grid; gap:4px; color:#243854; font-size:13px; font-weight:800; }
+.mail-reschedule input { width:100%; box-sizing:border-box; min-height:40px; padding:8px 10px; border:1px solid #c5d4e8; border-radius:8px; background:#fff; color:#172a4d; font:16px/1.5 inherit; }
+.mail-when { display:block; margin-top:4px; color:#526780; font-size:13px; white-space:nowrap; }
+.mail-table td:nth-child(2), .mail-table td:nth-child(3), .mail-table td:nth-child(4) { white-space:nowrap; }
+.mail-table-wrap { overflow-x:auto; border:1px solid #e2e8f1; background:#fff; }
+.mail-table { width:100%; border-collapse:collapse; }
+.mail-table th, .mail-table td { padding:12px; border-bottom:1px solid #e4e9f1; text-align:left; vertical-align:top; font-size:14px; color:#172a4d; }
+.mail-table th { color:#526780; font-size:12px; font-weight:800; background:#f7f9fc; }
+.mail-table button { margin:0 8px 8px 0; }
+.mail-alert { margin:0; color:#8a2c22; font-weight:700; }
+.mail-ok { margin:0; color:#0b6b32; font-weight:700; }
+.mail-section h2 { margin:8px 0 0; color:#172a4d; font-size:20px; }
+.mail-admin a:focus-visible, .mail-admin button:focus-visible { outline:3px solid #1478d6; outline-offset:3px; }

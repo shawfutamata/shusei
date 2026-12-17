@@ -127,6 +127,24 @@ CSVはUTF-8のBOM付きなので、Excelで開いても日本語が化けない�
 
 枠と数字は消さない。お金をいただいているので、記録は残したまま表示だけ止める。
 
+### メール配信
+
+`/admin/mail`。お知らせとメルマガを、有効な会員へ1通ずつ送る。
+
+- 件名、本文、任意の案内ボタン。テンプレートの保存・読み込み・削除
+- 対象は、有効会員全員 / LINE未連携 / LINE連携済み。配信停止・退会は除く
+- テストは `[テスト]` 付きで1通。本番の前に、人数と件名を確認する
+- 今すぐ送るか、日本時間で予約する。予約の取り消しと日時変更は履歴から
+- 予約の実行は `POST /api/admin/mail-campaigns/process-scheduled`
+  （ログイン中の運営、または `BACKUP_TOKEN`）。管理画面の「予約を確認して送る」でも同じ
+
+会員はマイページの「メール配信設定」（`/settings/mail`）で、お知らせ・メッセージ・案件・オファーを別々に止められる。
+届いたお知らせメールの「配信を停止する」は、ログインせずにお知らせ・メルマガだけを止める。
+
+表の追加は `db/migrations/0009_mail_campaigns.sql`。手順は `node scripts/apply-mail-migration.mjs --local`。
+本番は承認後に `MAIL_MIGRATION_CONFIRM=production node scripts/apply-mail-migration.mjs --remote`。
+公開後は起動時の `ensureDatabase()` も同じ変更を入れる。
+
 ### ご意見
 
 - 会員から届いた「こうしてほしい」を、未読を先に

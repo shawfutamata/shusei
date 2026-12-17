@@ -51,7 +51,7 @@ export default function LineSettings({ initialMessage }: { initialMessage: strin
     try {
       const response = await fetch('/api/line/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(email ? { action: 'stop_email' } : { action: 'preferences', message: false, offer: false }) });
       const data = await response.json() as Status & { error?: string }; if (current !== operation.current) return; if (!response.ok) throw new Error(data.error || '保存できませんでした。');
-      apply(data); setMessage(email ? 'メールのお知らせを停止しました。ご自身で依頼する本人確認メールは届きます。' : 'LINE通知を停止しました。');
+      apply(data); setMessage(email ? 'メールのお知らせを停止しました。お知らせ・メルマガも止まります。種類ごとに戻すときは、メール配信設定から選べます。ご自身で依頼する本人確認メールは届きます。' : 'LINE通知を停止しました。');
     } catch (e) { if (current === operation.current) setError(e instanceof Error ? e.message : '通信できませんでした。'); } finally { if (current === operation.current) { submitting.current = false; setBusy(false); } }
   }
   async function authorize(action: 'link' | 'preferences' | 'unlink_recovery') {
@@ -150,7 +150,8 @@ export default function LineSettings({ initialMessage }: { initialMessage: strin
       </div>}
 
       <details className={styles.details}><summary>メールのお知らせと退会</summary><div className={styles.detailsBody}>
-        <p>メールのお知らせはLINEとは別です。止めても、ご自身で依頼する本人確認コードは届きます。</p>
+        <p>メールのお知らせはLINEとは別です。下のボタンを押すと、メッセージ・新着案件・オファー・お知らせメルマガのメールがすべて止まります。種類ごとに戻すときは、メール配信設定から選べます。止めても、ご自身で依頼する本人確認コードは届きます。</p>
+        <a className={styles.detailLink} href="/settings/mail">メール配信設定を開く</a>
         <button className="line-unlink" disabled={busy} onClick={() => void stop(true)}>メールのお知らせを停止</button>
         <h2 id="line-withdraw-heading">退会について</h2>
         {status.withdrawalReady ? <><p>会員登録とLINE連携を削除します。元に戻せません。</p><button className="line-unlink" disabled={busy} onClick={event => choose('withdraw', event?.currentTarget)}>退会の本人確認へ</button></> : <p>オンライン退会は準備中です。運営窓口に退会・削除をご依頼ください。</p>}
