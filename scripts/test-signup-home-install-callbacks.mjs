@@ -40,8 +40,17 @@ async function google({ signup, created, oauthState = 'test' }) {
     'next/headers': { cookies: async () => jar({ state: 'test', signup: signup ? '1' : '', profile: signup ? 'draft' : '' }) },
     '@/db/meetings': { meeting: async () => undefined },
     '@/db/meeting-accounts': { startMeetingAccount: async () => ({ ...session, newMemberId: created ? 'new-google' : '' }) },
-    '@/db/data': { startMemberSessionByEmail: async () => session },
+    '@/db/data': {
+      startMemberSessionByEmail: async () => session,
+      createMobileOAuthHandoff: async () => { throw new Error('unexpected mobile handoff'); },
+      revokeMobileSession: async () => undefined,
+    },
     '@/app/auth-return': { memberLoginPath: () => '/login/member' },
+    '@/app/mobile-oauth': {
+      GOOGLE_CLIENT_COOKIE: 'client', GOOGLE_APP_STATE_COOKIE: 'app_state',
+      isMobileAppState: () => false,
+      redirectToMobileApp: () => { throw new Error('unexpected mobile redirect'); },
+    },
     '@/app/google-auth': {
       GOOGLE_STATE_COOKIE: 'state', GOOGLE_INVITE_COOKIE: 'invite', GOOGLE_SIGNUP_COOKIE: 'signup',
       GOOGLE_RETURN_COOKIE: 'return', GOOGLE_MEETING_COOKIE: 'meeting', GOOGLE_PROFILE_COOKIE: 'profile',
@@ -63,6 +72,10 @@ async function line({ signup, reject = false }) {
       LINE_BROWSER_COOKIE: 'browser', LINE_SETTINGS_PATH: '/settings/line', exchangeLineCode: async () => ({ sub: 'fixture' }),
       lineLoginReady: () => true, lineSignupReady: () => true, lineRecoveryReady: () => true,
     },
+    '@/app/mobile-oauth': {
+      isMobileAppState: () => false,
+      redirectToMobileApp: () => { throw new Error('unexpected mobile redirect'); },
+    },
     '@/db/line-accounts': {
       consumeLineFlow: async () => ({ mode: signup ? 'signup' : 'login', returnTo: '/', draftId: 'synthetic' }),
       registerWithLine: async () => { if (reject) throw Error('line_existing'); return { ...session, memberId: 'new-line' }; },
@@ -72,7 +85,11 @@ async function line({ signup, reject = false }) {
     '@/db/line-authorization': { storeLineAuthorization: null, recoverLineDeauthorization: null, requestLineDeauthorization: null },
     '@/db/line-privacy': { LINE_PRIVACY_COOKIE: 'privacy', readLinePrivacyGrant: null, removeLinePrivacyGrants: null },
     '@/db/line-signup': { LINE_SIGNUP_BROWSER_COOKIE: 'signup' },
-    '@/db/data': { hashMobileSecret: null, getMobileSessionAccess: null },
+    '@/db/data': {
+      hashMobileSecret: null, getMobileSessionAccess: null,
+      createMobileOAuthHandoff: async () => { throw new Error('unexpected mobile handoff'); },
+      revokeMobileSession: async () => undefined,
+    },
   });
   return GET(new Request('https://example.test/line?state=test&code=fake'));
 }

@@ -30,9 +30,10 @@ const KEEP_MONTHLY_MONTHS = 12;
  *
  * **ログインの鍵は写さない。** mobile_sessions はいま入っている人の合鍵そのもので、
  * 控えを1つ手に入れた人が全員になりすませてしまう。mobile_auth_codes も同じ筋。
+ * mobile_oauth_handoffs はアプリへ渡す直前のセッショントークンを暗号化して持つ。
  * どちらも短い命のもので、戻したところで値打ちが無い（事故のあとは入り直せばよい）。
  */
-const SKIP_TABLES = ['mobile_sessions', 'mobile_auth_codes', 'line_oauth_flows', 'line_sessions'];
+const SKIP_TABLES = ['mobile_sessions', 'mobile_auth_codes', 'mobile_oauth_handoffs', 'line_oauth_flows', 'line_sessions'];
 
 export type BackupEntry = { key: string; date: string; size: number; uploadedAt: string };
 export type BackupResult = { key: string; tables: number; rows: number; bytes: number; removed: string[] };

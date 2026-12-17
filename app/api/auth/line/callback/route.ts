@@ -6,11 +6,12 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { getSessionCookieToken, SESSION_COOKIE } from '@/app/app-auth';
 import { LINE_BROWSER_COOKIE, LINE_SETTINGS_PATH, exchangeLineCode, lineLoginReady, lineSignupReady, lineRecoveryReady } from '@/app/line-auth';
+import { isMobileAppState, redirectToMobileApp } from '@/app/mobile-oauth';
 import { consumeLineFlow, linkLineAccount, loginWithLine, registerWithLine, setLinePreferences, removeLineAccount } from '@/db/line-accounts';
 import { storeLineAuthorization, recoverLineDeauthorization, requestLineDeauthorization } from '@/db/line-authorization';
 import { LINE_PRIVACY_COOKIE, readLinePrivacyGrant, removeLinePrivacyGrants } from '@/db/line-privacy';
 import { LINE_SIGNUP_BROWSER_COOKIE } from '@/db/line-signup';
-import { hashMobileSecret, getMobileSessionAccess } from '@/db/data';
+import { createMobileOAuthHandoff, getMobileSessionAccess, hashMobileSecret, revokeMobileSession } from '@/db/data';
 import { SIGNUP_HOME_INSTALL_COOKIE, signupHomeInstallCookieOptions } from '@/app/signup-home-install';
 export async function GET(request: Request) {
   const url = new URL(request.url), jar = await cookies();
@@ -20,7 +21,11 @@ export async function GET(request: Request) {
   const settingFlow = flow?.mode === 'link' || flow?.mode === 'preferences' || testing || checking;
   const recovering = flow?.mode === 'unlink_recovery';
   const home = checking ? LINE_LINK_CHECK_PATH : testing ? '/admin/line-test' : recovering ? '/account/privacy' : settingFlow ? LINE_SETTINGS_PATH : flow?.mode === 'signup' ? '/register' : '/login/member';
-  const fail = (error: string) => redirect(request, `${home}?${settingFlow || recovering ? 'line' : 'login'}=${encodeURIComponent(error)}`);
+  // ログイン用途の draft_id だけを、アプリが開始時に渡した照合値として扱う。登録用の下書きIDとは桁が違う。
+  const mobileState = flow?.mode === 'login' && isMobileAppState(flow.draftId) ? flow.draftId : '';
+  const fail = (error: string) => mobileState
+    ? redirectApp({ error, state: mobileState })
+    : redirect(request, `${home}?${settingFlow || recovering ? 'line' : 'login'}=${encodeURIComponent(error)}`);
   if (!flow || !(recovering ? lineRecoveryReady() : checking ? lineLinkCheckReady(flow.memberId) : testing ? lineTestReadyForMember(flow.memberId) : lineLoginReady()) || (flow.mode === 'signup' && !lineSignupReady())) return fail('line_failed');
   if (checking) {
     const owner = await getLineLinkCheckOwner(), token = await getSessionCookieToken();
@@ -78,6 +83,15 @@ export async function GET(request: Request) {
     }
     if (flow.mode === 'link') { await linkLineAccount(flow.memberId, identity); return redirect(request, `${LINE_SETTINGS_PATH}?line=linked`); }
     const session = flow.mode === 'signup' ? await registerWithLine(identity, flow.draftId) : await loginWithLine(identity);
+    if (mobileState) {
+      try {
+        const handoff = await createMobileOAuthHandoff(session.token, session.expiresAt, mobileState);
+        return redirectApp({ code: handoff, state: mobileState });
+      } catch {
+        await revokeMobileSession(session.token);
+        return redirectApp({ error: 'failed', state: mobileState });
+      }
+    }
     const response = redirect(request, flow.mode === 'signup' ? '/register/complete' : flow.returnTo);
     response.cookies.set(LINE_SIGNUP_BROWSER_COOKIE, '', {httpOnly:true,secure:true,sameSite:'lax',path:'/',maxAge:0});
     response.cookies.set(SESSION_COOKIE, session.token, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', expires: new Date(session.expiresAt) });
@@ -92,6 +106,11 @@ export async function GET(request: Request) {
 function redirect(request: Request, path: string) {
   const response = NextResponse.redirect(new URL(path, request.url), 303);
   response.headers.set('Cache-Control', 'no-store'); response.headers.set('Referrer-Policy', 'no-referrer');
+  response.cookies.set(LINE_BROWSER_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
+  return response;
+}
+function redirectApp(params: { code?: string; state?: string; error?: string }) {
+  const response = redirectToMobileApp(params);
   response.cookies.set(LINE_BROWSER_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
   return response;
 }

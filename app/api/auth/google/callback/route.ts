@@ -4,7 +4,8 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { SESSION_COOKIE } from '@/app/app-auth';
 import { GOOGLE_PROFILE_COOKIE, GOOGLE_MEETING_COOKIE, GOOGLE_INVITE_COOKIE, GOOGLE_RETURN_COOKIE, GOOGLE_SIGNUP_COOKIE, GOOGLE_STATE_COOKIE, exchangeGoogleCode, googleRedirectUri, safeReturnPath } from '@/app/google-auth';
-import { startMemberSessionByEmail } from '@/db/data';
+import { GOOGLE_APP_STATE_COOKIE, GOOGLE_CLIENT_COOKIE, isMobileAppState, redirectToMobileApp } from '@/app/mobile-oauth';
+import { createMobileOAuthHandoff, revokeMobileSession, startMemberSessionByEmail } from '@/db/data';
 import { memberLoginPath } from '@/app/auth-return';
 import { SIGNUP_HOME_INSTALL_COOKIE, signupHomeInstallCookieOptions } from '@/app/signup-home-install';
 
@@ -18,8 +19,15 @@ export async function GET(request: Request) {
   const back = safeReturnPath(jar.get(GOOGLE_RETURN_COOKIE)?.value ?? '');
   const state = url.searchParams.get('state') ?? '';
   const code = url.searchParams.get('code') ?? '';
+  const clientApp = jar.get(GOOGLE_CLIENT_COOKIE)?.value === 'app';
+  const appState = jar.get(GOOGLE_APP_STATE_COOKIE)?.value ?? '';
+  const mobileState = clientApp && isMobileAppState(appState) ? appState : '';
+  const redirectToApp = (params: { code?: string; state?: string; error?: string }) => clearGoogleOauthCookies(redirectToMobileApp(params));
   // 新規登録の認証失敗は登録画面へ戻す。会員ログインへ迷い込ませない。
-  const authFailure = () => directSignup && !jar.get(GOOGLE_MEETING_COOKIE)?.value
+  // アプリから始めたときだけ、同じ失敗をアプリのスキームへ返す。
+  const authFailure = () => clientApp
+    ? redirectToApp(mobileState ? { error: 'failed', state: mobileState } : { error: 'failed' })
+    : directSignup && !jar.get(GOOGLE_MEETING_COOKIE)?.value
     ? redirectHome(request, undefined, '/register?login=failed')
     : redirectHome(request, 'failed', back);
 
@@ -36,7 +44,7 @@ export async function GET(request: Request) {
   }
 
   const meetingId=jar.get(GOOGLE_MEETING_COOKIE)?.value||'';
-  if(meetingId) {
+  if(meetingId && !clientApp) {
     if(!await meeting(meetingId))return redirectHome(request,'failed',back);
     const destination=back===`/meeting/${meetingId}/requests`?back:`/meeting/${meetingId}`;
     try {
@@ -46,7 +54,7 @@ export async function GET(request: Request) {
       return response;
     }catch{return redirectHome(request,'denied',destination);}
   }
-  if(directSignup&&jar.get(GOOGLE_PROFILE_COOKIE)?.value) {
+  if(!clientApp && directSignup&&jar.get(GOOGLE_PROFILE_COOKIE)?.value) {
     try{const started=await startMeetingAccount(account.email,account.name,'direct',jar.get(GOOGLE_PROFILE_COOKIE)!.value);
       const response=redirectHome(request,undefined,'/register/complete');
       response.cookies.set(SESSION_COOKIE,started.token,{httpOnly:true,secure:true,sameSite:'lax',path:'/',expires:new Date(started.expiresAt)});
@@ -58,7 +66,9 @@ export async function GET(request: Request) {
   try {
     session = await startMemberSessionByEmail(account.email);
   } catch (error) {
-    if (error instanceof Error && error.message.includes('利用権限')) {
+    const denied = error instanceof Error && error.message.includes('利用権限');
+    if (clientApp) return redirectToApp({ error: denied ? 'denied' : 'notmember', ...(mobileState ? { state: mobileState } : {}) });
+    if (denied) {
       return redirectHome(request, directSignup ? 'pending' : 'denied', back);
     }
     // ログインは登録への同意ではない。退会直後のOAuth callbackからも
@@ -69,10 +79,31 @@ export async function GET(request: Request) {
     return redirectHome(request, 'notmember', back);
   }
 
+  if (clientApp) {
+    if (!mobileState) {
+      await revokeMobileSession(session.token);
+      return redirectToApp({ error: 'failed' });
+    }
+    try {
+      const handoff = await createMobileOAuthHandoff(session.token, session.expiresAt, mobileState);
+      return redirectToApp({ code: handoff, state: mobileState });
+    } catch {
+      await revokeMobileSession(session.token);
+      return redirectToApp({ error: 'failed', state: mobileState });
+    }
+  }
+
   const response = redirectHome(request, undefined, back.startsWith('/login/member') ? '/' : back);
   response.cookies.set(SESSION_COOKIE, session.token, {
     httpOnly: true, secure: true, sameSite: 'lax', path: '/', expires: new Date(session.expiresAt),
   });
+  return response;
+}
+
+function clearGoogleOauthCookies(response: NextResponse) {
+  for (const name of [GOOGLE_PROFILE_COOKIE, GOOGLE_MEETING_COOKIE, GOOGLE_STATE_COOKIE, GOOGLE_INVITE_COOKIE, GOOGLE_SIGNUP_COOKIE, GOOGLE_RETURN_COOKIE, GOOGLE_CLIENT_COOKIE, GOOGLE_APP_STATE_COOKIE]) {
+    response.cookies.set(name, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
+  }
   return response;
 }
 
@@ -82,9 +113,5 @@ function redirectHome(request: Request, login?: string, back = '') {
   const target = new URL(survey&&login?`${back}?login=${encodeURIComponent(login)}`:login && login !== 'early' && login !== 'invited'
     ? memberLoginPath(back, login)
     : login ? `/?login=${encodeURIComponent(login)}` : back || '/', request.url);
-  const response = NextResponse.redirect(target);
-  for (const name of [GOOGLE_PROFILE_COOKIE, GOOGLE_MEETING_COOKIE, GOOGLE_STATE_COOKIE, GOOGLE_INVITE_COOKIE, GOOGLE_SIGNUP_COOKIE, GOOGLE_RETURN_COOKIE]) {
-    response.cookies.set(name, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
-  }
-  return response;
+  return clearGoogleOauthCookies(NextResponse.redirect(target));
 }

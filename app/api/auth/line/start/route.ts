@@ -12,8 +12,16 @@ import { getLineTestOwner } from '@/app/line-test-auth';
 import { lineTestReadyForMember } from '@/app/line-test-config';
 import { getLineTestStatus } from '@/db/line-test';
 import { checkSubmissionLimit } from '@/db/meetings';
+import { isMobileAppState, redirectToMobileApp } from '@/app/mobile-oauth';
 export async function GET(request: Request) {
   const url = new URL(request.url), signup = url.searchParams.get('signup') === '1';
+  // アプリはWebと同じLINEコールバックへ戻し、ログイン後だけ memberhub://auth へ渡す。
+  if (url.searchParams.get('client') === 'app') {
+    const appState = url.searchParams.get('app_state') || '';
+    if (signup || !isMobileAppState(appState)) return redirectToMobileApp({ error: 'failed', ...(isMobileAppState(appState) ? { state: appState } : {}) });
+    if (!lineLoginReady()) return redirectToMobileApp({ error: 'unconfigured', state: appState });
+    return start(request, 'login', '', '', '/', appState);
+  }
   if (!lineLoginReady() || (signup && !lineSignupReady())) return failure(request, signup ? '/register?login=line_unconfigured' : '/login/member?login=line_unconfigured');
   const draft = signup ? url.searchParams.get('draft') || '' : '';
   if (signup) {
