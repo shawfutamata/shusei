@@ -10,6 +10,7 @@ type BoardValue = {
   requests: BoardRequest[];
   stats: MemberStats | null;
   ads: AdSlot[];
+  dashboardHref: string;
   threads: MessageThread[];
   unread: number;
   keywords: RecommendationKeywords;
@@ -31,6 +32,7 @@ export function BoardProvider({ children }: PropsWithChildren) {
   const [requests, setRequests] = useState<BoardRequest[]>([]);
   const [stats, setStats] = useState<MemberStats | null>(null);
   const [ads, setAds] = useState<AdSlot[]>([]);
+  const [dashboardHref, setDashboardHref] = useState('');
   const [threads, setThreads] = useState<MessageThread[]>([]);
   const [unread, setUnread] = useState(0);
   const [keywords, setKeywords] = useState<RecommendationKeywords>(emptyRecommendationKeywords);
@@ -49,6 +51,7 @@ export function BoardProvider({ children }: PropsWithChildren) {
       setRequests(board.requests);
       setStats(board.stats);
       setAds(board.ads ?? []);
+      setDashboardHref(board.dashboardHref ?? '');
       setThreads(messages.threads);
       setUnread(messages.unread);
       setKeywords(words.keywords ?? emptyRecommendationKeywords);
@@ -81,17 +84,17 @@ export function BoardProvider({ children }: PropsWithChildren) {
   const value = useMemo<BoardValue>(() => {
     if (!user) {
       return {
-        loading: false, error: '', requests: [], stats: null, ads: [], threads: [], unread: 0,
+        loading: false, error: '', requests: [], stats: null, ads: [], dashboardHref: '', threads: [], unread: 0,
         keywords: emptyRecommendationKeywords, viewedIds: [], favoriteIds: [], refresh, rememberView, toggleFavorite,
         replaceThreads: () => undefined, replaceKeywords: () => undefined,
       };
     }
     return {
-      loading, error, requests, stats, ads, threads, unread, keywords, viewedIds, favoriteIds, refresh, rememberView, toggleFavorite,
+      loading, error, requests, stats, ads, dashboardHref, threads, unread, keywords, viewedIds, favoriteIds, refresh, rememberView, toggleFavorite,
       replaceThreads: (next, nextUnread) => { setThreads(next); setUnread(nextUnread); },
       replaceKeywords: setKeywords,
     };
-  }, [ads, error, favoriteIds, keywords, loading, refresh, rememberView, requests, stats, threads, toggleFavorite, unread, user, viewedIds]);
+  }, [ads, dashboardHref, error, favoriteIds, keywords, loading, refresh, rememberView, requests, stats, threads, toggleFavorite, unread, user, viewedIds]);
 
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
 }

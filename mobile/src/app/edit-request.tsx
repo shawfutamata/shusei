@@ -27,7 +27,7 @@ export default function EditRequestScreen() {
   return (
     <Screen>
       <BackBar title="案件を編集" />
-      {item ? <RequestForm initial={initial} requestId={item.id} photoLimit={photoLimit} onDone={() => { void board.refresh(); router.back(); }} /> : <Text>読み込んでいます…</Text>}
+      {item ? <RequestForm initial={initial} requestId={item.id} level={board.stats?.level ?? 1} photoLimit={photoLimit} onDone={() => { void board.refresh(); router.back(); }} /> : <Text>読み込んでいます…</Text>}
     </Screen>
   );
 }

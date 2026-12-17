@@ -27,15 +27,16 @@ export default function MemberScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.name}>{profile.displayName}</Text>
             <Text style={styles.meta}>{[profile.positionTitle, profile.company].filter(Boolean).join('｜')}</Text>
-            <Text style={styles.meta}>{profile.rank}　オファー {profile.introCount}件</Text>
+            <Text style={styles.meta}>{profile.rank}</Text>
           </View>
         </View>
-        <Fact label="活動エリア" value={profile.businessArea || '未設定'} />
-        <Fact label="業種" value={profile.industries.join('、') || profile.primaryIndustry || '未設定'} />
         {!!profile.companyPr && <Text style={styles.pr}>{profile.companyPr}</Text>}
+        <Fact label="業種" value={profile.industries.join('・') || '未設定'} />
+        <Fact label="活動エリア" value={profile.businessArea || '指定なし'} />
+        <Fact label="オファー" value={`${profile.introCount}件`} />
+        {!mine && <PrimaryButton label={`${profile.displayName}さんにメッセージを送る`} onPress={() => router.push({ pathname: '/thread', params: { chat: `dm:${profile.id}`, name: profile.displayName } })} />}
         {!!profile.facebookUrl && <Pressable onPress={() => Linking.openURL(profile.facebookUrl)}><Text style={styles.link}>Facebookを開く</Text></Pressable>}
-        {!mine && <PrimaryButton label="メッセージを送る" onPress={() => router.push({ pathname: '/thread', params: { chat: `dm:${profile.id}`, name: profile.displayName } })} />}
-        <Text style={styles.section}>いま出している案件</Text>
+        <Text style={styles.section}>いま出している案件　{profile.requests.length}件</Text>
         {profile.requests.length ? profile.requests.map((item) => (
           <Pressable key={item.id} style={styles.card} onPress={() => router.push({ pathname: '/request/[id]', params: { id: item.id } })}>
             <Text style={styles.kind}>{workIntentLabel(item.workIntent)}</Text>

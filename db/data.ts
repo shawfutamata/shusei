@@ -3195,7 +3195,7 @@ export async function searchMembers(viewerId: string, filter: { keyword?: string
 }
 
 export type RecommendedMember = {
-  id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string;
+  id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string; avatarUrl: string;
 };
 
 export async function listRecommendedMembers(viewerId: string): Promise<{ configured: boolean; members: RecommendedMember[] }> {
@@ -3207,7 +3207,7 @@ export async function listRecommendedMembers(viewerId: string): Promise<{ config
   if (!preferences.length) return { configured: false, members: [] };
 
   const members: RecommendedMember[] = [];
-  type Candidate = { id: string; displayName: string; company: string; industriesJson: string; primaryIndustry: string };
+  type Candidate = { id: string; displayName: string; company: string; industriesJson: string; primaryIndustry: string; avatarKey: string; avatarVersion: number };
   // The shared directory predicate is required, plus active/contactable membership and activation.
   // Authorization for profile details remains in the existing member API.
   const candidateWhere = [
@@ -3229,14 +3229,15 @@ export async function listRecommendedMembers(viewerId: string): Promise<{ config
   while (members.length < limit) {
     // Apply matching before the result limit, not just to the first directory page.
     const { results } = await env.DB.prepare(`SELECT m.id, m.display_name AS displayName, m.company,
-      m.industries_json AS industriesJson, m.primary_industry AS primaryIndustry
+      m.industries_json AS industriesJson, m.primary_industry AS primaryIndustry,
+      m.avatar_key AS avatarKey, m.avatar_version AS avatarVersion
       FROM members m WHERE ${candidateWhere} ORDER BY m.id LIMIT ?`)
       .bind(viewerId, cursor, pageSize).all<Candidate>();
     for (const row of results) {
       const industries = memberIndustryLabels(row.industriesJson, row.primaryIndustry).filter(isIndustry);
       const matchedIndustry = preferences.find((preference) => matchesIndustry(industries, preference));
       if (!matchedIndustry) continue;
-      members.push({ id: row.id, displayName: row.displayName, company: row.company, industries, matchedIndustry });
+      members.push({ id: row.id, displayName: row.displayName, company: row.company, industries, matchedIndustry, avatarUrl: avatarUrl(row.id, row.avatarKey, Number(row.avatarVersion ?? 0)) });
       if (members.length === limit) break;
     }
     if (results.length < pageSize) break;

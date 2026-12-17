@@ -5,10 +5,10 @@ import { AppColors } from '@/constants/app';
 import { mailApi } from '@/lib/api';
 
 const rows = [
-  ['newsletter', 'お知らせ・メルマガ'],
-  ['message', 'メッセージ'],
-  ['request', '案件'],
-  ['offer', 'オファー'],
+  ['newsletter', 'お知らせ・メルマガ', '新しい機能のご案内や、運営からのお知らせ'],
+  ['message', 'メッセージ受信メール', '会員からメッセージが届いたとき'],
+  ['request', '新着案件マッチングメール', '希望した業種の案件が投稿されたとき'],
+  ['offer', 'オファー通知メール', '自分の投稿や広告にオファーが届いたとき'],
 ] as const;
 
 type Prefs = { newsletter: boolean; message: boolean; request: boolean; offer: boolean };
@@ -28,9 +28,9 @@ export default function MailScreen() {
     <Screen>
       <BackBar title="メール配信設定" />
       <Text style={styles.lead}>お知らせ、メッセージ、案件、オファーのメールを選べます。</Text>
-      {prefs && rows.map(([key, label]) => (
+      {prefs && rows.map(([key, label, note]) => (
         <View key={key} style={styles.row}>
-          <Text style={styles.label}>{label}</Text>
+          <View style={{ flex: 1 }}><Text style={styles.label}>{label}</Text><Text style={styles.note}>{note}</Text></View>
           <Switch value={prefs[key]} onValueChange={(value) => setPrefs({ ...prefs, [key]: value })} />
         </View>
       ))}
@@ -43,4 +43,5 @@ const styles = StyleSheet.create({
   lead: { color: '#4A5C76', fontSize: 14, lineHeight: 22 },
   row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: AppColors.line },
   label: { color: AppColors.ink, fontSize: 16, fontWeight: '700' },
+  note: { marginTop: 2, color: '#66758C', fontSize: 12, lineHeight: 18 },
 });

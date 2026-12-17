@@ -5,6 +5,7 @@ import { Avatar } from '@/components/chrome';
 import { AppColors } from '@/constants/app';
 import { messageApi } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
+import { shortDate } from '@/lib/board-view';
 
 export default function MessagesScreen() {
   const board = useBoard();
@@ -25,6 +26,7 @@ export default function MessagesScreen() {
             <Text style={styles.body} numberOfLines={2}>{thread.locked ? 'スタンダードの会員向けの内容です' : thread.lastBody}</Text>
           </Pressable>
           <View style={styles.side}>
+            <Text style={styles.when}>{shortDate(thread.lastAt)}</Text>
             {thread.unread > 0 && <Text style={styles.badge}>{thread.unread}</Text>}
             <Pressable onPress={() => Alert.alert('一覧から消しますか', '相手の画面には残ります。新しいメッセージが届くと、また表示されます。', [
               { text: 'やめる', style: 'cancel' },
@@ -45,6 +47,7 @@ const styles = StyleSheet.create({
   subject: { color: AppColors.blueDark, fontSize: 12, fontWeight: '700' },
   body: { color: '#52637A', fontSize: 13, lineHeight: 19 },
   side: { alignItems: 'flex-end', gap: 8 },
+  when: { color: '#8C98AA', fontSize: 11, fontWeight: '700' },
   badge: { minWidth: 22, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden', borderRadius: 11, backgroundColor: AppColors.accent, color: '#fff', fontSize: 12, fontWeight: '800', textAlign: 'center' },
   hide: { color: '#8C98AA', fontSize: 22, lineHeight: 24 },
 });

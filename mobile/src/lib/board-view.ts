@@ -7,8 +7,8 @@ import { getIndustryGroup, matchesIndustry } from '../constants/industries';
 export type WorkIntent = 'offer-work' | 'seek-work';
 
 export const workIntentOptions = {
-  'offer-work': { label: '仕事を出す', tone: 'project' as const, summary: '頼みたいことを投稿する' },
-  'seek-work': { label: '仕事を探す', tone: 'collab' as const, summary: '自社のサービスのお客様を探す' },
+  'offer-work': { label: '仕事を出す', tone: 'project' as const, summary: '頼みたいことを投稿する', detail: '仕事をお願いする人や業者を探すとき。見積もりや相談からでも投稿できます。', example: 'ホームページを作れる人、来月引っ越し作業ができる業者を探しています。' },
+  'seek-work': { label: '仕事を探す', tone: 'collab' as const, summary: '自社のサービスのお客様を探す', detail: '自分がサービスを提供する側で、お客様や利用者と出会いたいとき。', example: '福利厚生に導入しませんか？／BARを時間貸ししています。' },
 };
 
 export const workIntentKeys: WorkIntent[] = ['offer-work', 'seek-work'];
@@ -166,6 +166,71 @@ export function canSendSelfOffer(plan: string, campaign: boolean) {
 
 export function memberNoLabel(memberNo: number) {
   return memberNo > 0 ? `TSK-${String(memberNo).padStart(4, '0')}` : '';
+}
+
+const NEW_POST_HOURS = 72;
+
+export function isNewPost(createdAt: string, now = Date.now()) {
+  const posted = new Date(createdAt).getTime();
+  return Number.isFinite(posted) && now - posted < NEW_POST_HOURS * 3600000;
+}
+
+export function daysLeft(value: string, now = Date.now()) {
+  const deadline = new Date(`${value}T23:59:59+09:00`).getTime();
+  return Math.max(0, Math.ceil((deadline - now) / 86400000));
+}
+
+export function formatRange(startDate: string, endDate: string) {
+  const [, startMonth, startDay] = startDate.split('-');
+  const [, endMonth, endDay] = endDate.split('-');
+  return `${Number(startMonth)}月${Number(startDay)}日〜${Number(endMonth)}月${Number(endDay)}日`;
+}
+
+export function formatDay(date: string) {
+  const [, month, day] = date.split('-');
+  return `${Number(month)}月${Number(day)}日`;
+}
+
+export function shiftDate(date: string, days: number) {
+  const moved = new Date(`${date}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + days);
+  return moved.toISOString().slice(0, 10);
+}
+
+export function shortDate(value: string, now = new Date()) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const sameDay = date.toDateString() === now.toDateString();
+  return sameDay
+    ? `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+    : `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
+export function campaignUntilLabel(until: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(until);
+  if (!match) return '';
+  return `${Number(match[1])}年${Number(match[2])}月${Number(match[3])}日`;
+}
+
+export function descriptionLimit(level: number) {
+  return level >= 2 ? 20000 : 600;
+}
+
+export const PHOTO_LIMIT_TOP = 5;
+
+export function photoLimit(level: number) {
+  return level >= 3 ? PHOTO_LIMIT_TOP : 1;
+}
+
+export function canPostVideo(level: number) {
+  return level >= 3;
+}
+
+export function adTone(ad: { status: string; startDate: string; endDate: string; title: string }, today = new Date().toISOString().slice(0, 10)) {
+  if (ad.status === 'stopped') return { label: '掲載停止中', tone: 'stopped' as const, editable: false, live: false };
+  if (ad.endDate < today) return { label: '掲載終了', tone: 'past' as const, editable: false, live: false };
+  if (ad.startDate > today) return { label: '掲載予定', tone: 'soon' as const, editable: true, live: false };
+  return { label: ad.title ? '掲載中' : '内容が未入力', tone: ad.title ? 'live' as const : 'todo' as const, editable: true, live: true };
 }
 
 export type ProfileDraft = {

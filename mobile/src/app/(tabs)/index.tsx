@@ -1,32 +1,35 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Dimensions, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { EmptyState, PrimaryButton, Screen } from '@/components/chrome';
-import { RemoteImage } from '@/components/remote-image';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AdOfferSheet } from '@/components/ad-sheet';
+import { AdBannerView, HomeRequestCard } from '@/components/cards';
+import { Avatar, EmptyState, PrimaryButton, Screen } from '@/components/chrome';
 import { RequestCard } from '@/components/request-card';
 import { AppColors, industryGroups } from '@/constants/app';
 import { industryCatalog, matchesIndustry } from '@/constants/industries';
-import { adApi, memberApi } from '@/lib/api';
+import { adApi, apiBaseUrl, memberApi, type AdSlot } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
-import { orderBannerAds, recommendBoard } from '@/lib/board-view';
+import { campaignUntilLabel, orderBannerAds, recommendBoard } from '@/lib/board-view';
 import * as SecureStore from 'expo-secure-store';
 
-const width = Dimensions.get('window').width;
 const panels = [
   { id: 'home', label: 'ホーム' },
   { id: 'recommend', label: 'おすすめ案件' },
   { id: 'members', label: 'おすすめ会員' },
   { id: 'history', label: '閲覧履歴' },
 ] as const;
-
 type Panel = (typeof panels)[number]['id'];
 
 export default function HomeScreen() {
   const board = useBoard();
   const [panel, setPanel] = useState<Panel>('home');
-  const [members, setMembers] = useState<{ id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string }[] | null>(null);
-  const [membersNote, setMembersNote] = useState('');
+  const [adOpen, setAdOpen] = useState(false);
+  const [detail, setDetail] = useState<AdSlot | null>(null);
+  const [members, setMembers] = useState<{ id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string; avatarUrl?: string }[] | null>(null);
+  const [membersError, setMembersError] = useState(false);
+  const [memberTry, setMemberTry] = useState(0);
   const recommendation = useMemo(
     () => recommendBoard(board.requests, board.stats?.notifyIndustries ?? [], board.keywords),
     [board.keywords, board.requests, board.stats?.notifyIndustries],
@@ -37,44 +40,62 @@ export default function HomeScreen() {
   );
   const viewed = board.viewedIds.map((id) => board.requests.find((item) => item.id === id)).filter((item) => item != null);
   const offers = board.threads.filter((thread) => thread.kind !== 'dm' && !thread.offer.mine && thread.unread > 0);
+  const campaign = board.stats?.campaignPlan !== false;
+  const until = campaignUntilLabel(board.stats?.campaignUntil || '2027-02-28');
 
   useEffect(() => {
     if (panel !== 'members') return;
-    memberApi.recommendations().then((result) => {
-      setMembers(result.members);
-      setMembersNote(result.configured ? '' : 'おすすめに出したい業種を登録すると、その業種の会員が並びます。');
-    }).catch(() => setMembersNote('おすすめの会員を読み込めませんでした。'));
-  }, [panel]);
+    let alive = true;
+    memberApi.recommendations().then((result) => { if (alive) setMembers(result.members); }).catch(() => { if (alive) { setMembers([]); setMembersError(true); } });
+    return () => { alive = false; };
+  }, [memberTry, panel]);
 
   return (
     <Screen header>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+      <View style={styles.tabs}>
         {panels.map((item) => (
-          <Pressable key={item.id} onPress={() => setPanel(item.id)} style={[styles.tab, panel === item.id && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: panel === item.id }}>
+          <Pressable key={item.id} onPress={() => { if (item.id === 'members') setMembersError(false); setPanel(item.id); }} style={[styles.tab, panel === item.id && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: panel === item.id }}>
             <Text style={[styles.tabText, panel === item.id && styles.tabTextOn]}>{item.label}</Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
 
       {panel === 'home' && <>
         {offers.length > 0 && (
           <Pressable style={styles.alert} onPress={() => offers.length === 1 ? router.push({ pathname: '/thread', params: { chat: offers[0].chatId, key: offers[0].key, name: offers[0].partnerName } }) : router.push('/(tabs)/messages')}>
-            <Text style={styles.alertTitle}>オファーが届いています</Text>
-            <Text style={styles.alertText}>{offers.length === 1 ? `${offers[0].partnerName}さんから「${offers[0].title}」へ` : `まだ開いていないオファーが${offers.length}件あります`}</Text>
+            <View style={styles.alertMark}><Text style={styles.alertMarkText}>✉</Text></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.alertTitle}>オファーが届いています！</Text>
+              <Text style={styles.alertText} numberOfLines={1}>{offers.length === 1 ? `${offers[0].partnerName}さんから「${offers[0].title}」へ` : `まだ開いていないオファーが${offers.length}件あります`}</Text>
+            </View>
+            <Text style={styles.alertGo}>{offers.length === 1 ? '見る' : `${offers.length}件`}</Text>
           </Pressable>
         )}
-        <BannerCarousel ads={banners} />
-        <Shelf title={recommendation.recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'} note={recommendation.recommendFallback ? (board.stats?.notifyIndustries.length || board.keywords.collaboration.length || board.keywords.customer.length ? '条件に合う、ほかの会員の募集中の案件はまだありません。かわりに募集中のものを並べています。' : '業種やキーワードを登録すると、関係のある案件がここに並びます。') : ''} onMore={() => setPanel('recommend')}>
-          {recommendation.recommended.length ? recommendation.recommended.slice(0, 4).map((item) => (
-            <RequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} onOffer={() => router.push({ pathname: '/offer', params: { requestId: item.id } })} />
-          )) : <EmptyState title={recommendation.ownMatching > 0 ? 'いまは、ご自身の投稿だけです' : 'まだ募集中の案件がありません'} text="ほかの会員が案件を投稿すると、ここに並びます。" />}
+        <BannerCarousel ads={banners} onAd={(ad) => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); setDetail(ad); }} onPromo={() => setAdOpen(true)} />
+        {campaign && (
+          <Pressable style={styles.freeCta} onPress={() => setAdOpen(true)}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.freeTitle}>広告掲載は完全無料（0円）</Text>
+              <Text style={styles.freeNote}>{until}まで。カード登録・お支払い不要</Text>
+            </View>
+            <Text style={styles.freeGo}>›</Text>
+          </Pressable>
+        )}
+        <Shelf title={recommendation.recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'} count={recommendation.recommended.length}
+          note={recommendation.recommendFallback ? (board.stats?.notifyIndustries.length || board.keywords.collaboration.length || board.keywords.customer.length ? '条件に合う、ほかの会員の募集中の案件はまだありません。かわりに募集中のものを並べています。' : '業種やキーワードを登録すると、関係のある案件がここに並びます。') : ''}
+          emptyTitle={recommendation.ownMatching > 0 ? 'いまは、ご自身の投稿だけです' : 'まだ募集中の案件がありません'}
+          emptyText="ほかの会員が案件を投稿すると、ここに並びます。"
+          onMore={() => recommendation.recommendFallback ? router.push('/search') : setPanel('recommend')}>
+          {recommendation.recommended.map((item) => (
+            <HomeRequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
+          ))}
         </Shelf>
-        <Shelf title="閲覧履歴" onMore={() => setPanel('history')}>
-          {viewed.length ? viewed.slice(0, 2).map((item) => (
-            <RequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} onOffer={() => router.push({ pathname: '/offer', params: { requestId: item.id } })} />
-          )) : <EmptyState title="まだ閲覧履歴がありません" text="案件を開くと、ここからすぐ見返せます。" />}
+        <Shelf title="閲覧履歴" count={viewed.length} emptyTitle="まだ閲覧履歴がありません" emptyText="案件を開くと、ここからすぐ見返せます。" onMore={() => setPanel('history')}>
+          {viewed.map((item) => (
+            <HomeRequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
+          ))}
         </Shelf>
-        <View style={styles.sectionHead}><Text style={styles.sectionTitle}>ジャンル別の案件検索</Text><Pressable onPress={() => router.push('/search')}><Text style={styles.more}>すべて見る</Text></Pressable></View>
+        <View style={styles.sectionHead}><View><Text style={styles.kicker}>業種から探す</Text><Text style={styles.sectionTitle}>ジャンル別の案件検索</Text></View><Pressable onPress={() => router.push('/search')}><Text style={styles.more}>すべて見る</Text></Pressable></View>
         <View style={styles.grid}>{industryCatalog.map((group) => {
           const icon = industryGroups.find(([name]) => name === group.name)?.[1] ?? 'ellipsis-horizontal';
           const count = board.requests.filter((item) => matchesIndustry(item.industryTags, group.name)).length;
@@ -89,34 +110,49 @@ export default function HomeScreen() {
       </>}
 
       {panel === 'recommend' && <>
+        <View style={styles.sectionHead}><Text style={styles.sectionTitle}>おすすめ案件</Text><Text style={styles.count}>{recommendation.recommendedAll.length}件</Text></View>
         <Text style={styles.lead}>{board.stats?.notifyIndustries.length || board.keywords.collaboration.length || board.keywords.customer.length ? '登録した業種やキーワードに合う、ほかの会員の募集中の案件です。' : '業種やキーワードを登録すると、関連する案件がここに表示されます。'}</Text>
         <PrimaryButton label="キーワードを登録・変更" onPress={() => router.push('/keywords')} />
         <PrimaryButton label="おすすめ業種を設定" onPress={() => router.push('/profile-edit')} />
         {recommendation.recommendedAll.length ? recommendation.recommendedAll.map((item) => (
-          <RequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} onOffer={() => router.push({ pathname: '/offer', params: { requestId: item.id } })} />
-        )) : <EmptyState title="条件に合う募集中の案件はまだありません" text="すべての案件から探せます。" action={<PrimaryButton label="案件を探す" onPress={() => router.push('/search')} />} />}
+          <RequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
+        )) : <EmptyState title={board.stats?.notifyIndustries.length || board.keywords.collaboration.length || board.keywords.customer.length ? '条件に合う募集中の案件はまだありません' : '業種やキーワードを登録してください'} text="すべての案件から探せます。" action={<PrimaryButton label="すべての案件を探す" onPress={() => router.push('/search')} />} />}
       </>}
 
-      {panel === 'members' && <>
-        <Text style={styles.lead}>選んだ業種で活動している会員です。</Text>
-        <PrimaryButton label="おすすめ業種を設定" onPress={() => router.push('/profile-edit')} />
-        {membersNote ? <EmptyState title="おすすめの会員" text={membersNote} /> : null}
-        {(members ?? []).map((member) => (
-          <Pressable key={member.id} style={styles.member} onPress={() => router.push({ pathname: '/member/[id]', params: { id: member.id } })}>
-            <View style={{ flex: 1 }}><Text style={styles.memberName}>{member.displayName}</Text><Text style={styles.memberMeta}>{member.company}</Text><Text style={styles.memberMeta}>{member.matchedIndustry}</Text></View>
-            <Ionicons name="chevron-forward" size={18} color="#8C98AA" />
-          </Pressable>
-        ))}
-        {members && !members.length && !membersNote && <EmptyState title="該当する会員はまだいません" text="おすすめ業種を変えると、別の会員が並びます。" />}
-      </>}
+      {panel === 'members' && (
+        <View style={styles.shelf}>
+          <View style={styles.sectionHead}>
+            <View><Text style={styles.sectionTitle}>おすすめの会員</Text><Text style={styles.kicker}>選んだ業種で活動している会員</Text></View>
+            <Pressable onPress={() => router.push('/profile-edit')}><Text style={styles.more}>業種を設定</Text></Pressable>
+          </View>
+          {members === null && !membersError ? <Text style={styles.lead}>読み込んでいます…</Text> : null}
+          {membersError ? <EmptyState title="おすすめの会員を読み込めませんでした" text="" action={<PrimaryButton label="再試行" onPress={() => { setMembersError(false); setMemberTry((value) => value + 1); }} />} /> : null}
+          {members && !membersError && !(board.stats?.notifyIndustries.length) ? <Text style={styles.note}>「おすすめに出したい業種」を選ぶと、その業種の会員がここに表示されます。</Text> : null}
+          {members && !members.length && !membersError && !!board.stats?.notifyIndustries.length ? <Text style={styles.note}>選んだ業種に該当する会員はまだいません。</Text> : null}
+          {members?.map((member) => (
+            <Pressable key={member.id} style={styles.member} onPress={() => router.push({ pathname: '/member/[id]', params: { id: member.id } })}>
+              <Avatar path={member.avatarUrl} name={member.displayName} size={44} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.memberName}>{member.displayName}</Text>
+                <Text style={styles.memberMeta}>{member.company || '会社名未設定'}</Text>
+                <Text style={styles.memberMeta}>{member.industries.join('・')}</Text>
+                <Text style={styles.memberWhy}>おすすめ理由：選んだ「{member.matchedIndustry}」に一致</Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      )}
 
       {panel === 'history' && <>
-        <Text style={styles.lead}>{viewed.length}件</Text>
+        <View style={styles.sectionHead}><Text style={styles.sectionTitle}>閲覧履歴</Text><Text style={styles.count}>{viewed.length}件</Text></View>
         {viewed.length ? viewed.map((item) => (
-          <RequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} onOffer={() => router.push({ pathname: '/offer', params: { requestId: item.id } })} />
+          <RequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
         )) : <EmptyState title="まだ閲覧履歴がありません" text="この端末で開いた案件が表示されます。" action={<PrimaryButton label="案件を探す" onPress={() => router.push('/search')} />} />}
       </>}
+
       {!!board.error && <Text style={styles.error}>{board.error}</Text>}
+      {detail && <AdDetail ad={detail} onClose={() => setDetail(null)} />}
+      <AdOfferSheet visible={adOpen} onClose={() => setAdOpen(false)} campaign={campaign} campaignUntil={board.stats?.campaignUntil || '2027-02-28'} by={board.stats?.company || board.stats?.displayName || ''} onChanged={() => { void board.refresh(); }} />
     </Screen>
   );
 }
@@ -126,19 +162,19 @@ function openRequest(board: { rememberView: (id: string) => Promise<void> }, id:
   router.push({ pathname: '/request/[id]', params: { id } });
 }
 
-function BannerCarousel({ ads }: { ads: { id: string; title: string; description: string; imageUrl: string; linkUrl: string; memberCompany: string; memberName: string }[] }) {
+function BannerCarousel({ ads, onAd, onPromo }: { ads: AdSlot[]; onAd: (ad: AdSlot) => void; onPromo: () => void }) {
+  const { width } = useWindowDimensions();
+  const slides = ads.length + 1;
   const [index, setIndex] = useState(0);
   const bannerWidth = width - 32;
   useEffect(() => {
-    if (ads.length < 2) return;
-    const timer = setInterval(() => {
-      setIndex((current) => (current + 1) % ads.length);
-    }, 5000);
+    if (slides < 2) return;
+    const timer = setInterval(() => setIndex((current) => (current + 1) % slides), 5000);
     return () => clearInterval(timer);
-  }, [ads.length]);
+  }, [slides]);
   useEffect(() => {
     const ad = ads[index];
-    if (!ad) return;
+    if (!ad || index >= ads.length) return;
     const today = new Date().toISOString().slice(0, 10);
     SecureStore.getItemAsync('tasuki-ad-seen-v1').then((raw) => {
       let saved: { date?: string; ids?: string[] } = {};
@@ -149,74 +185,102 @@ function BannerCarousel({ ads }: { ads: { id: string; title: string; description
       adApi.track({ views: [ad.id] }).catch(() => undefined);
     }).catch(() => undefined);
   }, [ads, index]);
-  if (!ads.length) {
-    return (
-      <Pressable style={styles.plainBanner} onPress={() => router.push('/search')}>
-        <Text style={styles.plainKicker}>仕事の掲示板</Text>
-        <Text style={styles.plainTitle}>募集中の案件を見る</Text>
-        <Text style={styles.plainText}>仕事を出す投稿と、仕事を探す投稿が並びます。</Text>
-      </Pressable>
-    );
-  }
-  const ad = ads[Math.min(index, ads.length - 1)];
+  const promo = index >= ads.length;
+  const ad = ads[Math.min(index, Math.max(ads.length - 1, 0))];
   return (
     <View>
-      <Pressable onPress={() => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); if (ad.linkUrl) Linking.openURL(ad.linkUrl).catch(() => undefined); }}>
-        <View style={[styles.banner, { width: bannerWidth }]}>
-          {!!ad.imageUrl && <RemoteImage path={ad.imageUrl} style={StyleSheet.absoluteFill} alt="" />}
-          <View style={styles.bannerShade} />
-          <Text style={styles.pr}>PR　{ad.memberCompany || ad.memberName}</Text>
-          <Text style={styles.bannerTitle} numberOfLines={3}>{ad.title}</Text>
-          {!!ad.description && <Text style={styles.bannerText} numberOfLines={2}>{ad.description}</Text>}
-        </View>
-      </Pressable>
-      {ads.length > 1 && (
-        <View style={styles.dots}>
-          {ads.map((item, dot) => <Pressable key={item.id} onPress={() => setIndex(dot)} style={[styles.dot, dot === index && styles.dotOn]} accessibilityLabel={`${dot + 1}枚目`} />)}
-        </View>
+      {promo || !ad ? (
+        <Pressable onPress={onPromo} accessibilityLabel="この枠に広告を出稿できます">
+          <Image source={{ uri: `${apiBaseUrl}/banners/top-ad.webp` }} style={[styles.promo, { width: bannerWidth }]} contentFit="cover" alt="ここに広告を出稿できます" />
+        </Pressable>
+      ) : (
+        <Pressable onPress={() => onAd(ad)} style={{ width: bannerWidth }}>
+          <AdBannerView title={ad.title} description={ad.description} imageUrl={ad.imageUrl} by={ad.memberCompany || ad.memberName} />
+        </Pressable>
+      )}
+      <View style={styles.dots}>
+        {Array.from({ length: slides }, (_, dot) => (
+          <Pressable key={dot} onPress={() => setIndex(dot)} style={[styles.dot, dot === index && styles.dotOn]} accessibilityLabel={`${dot + 1}枚目`} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function Shelf({ title, count, note, emptyTitle, emptyText, onMore, children }: { title: string; count: number; note?: string; emptyTitle: string; emptyText: string; onMore: () => void; children: React.ReactNode }) {
+  return (
+    <View style={styles.shelf}>
+      <View style={styles.sectionHead}>
+        <View><Text style={styles.sectionTitle}>{title}</Text><Text style={styles.kicker}>{count ? `${count}件` : 'まだありません'}</Text></View>
+        <Pressable onPress={onMore}><Text style={styles.more}>もっと見る</Text></Pressable>
+      </View>
+      {!!note && <Text style={styles.note}>{note}</Text>}
+      {count ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>{children}</ScrollView> : (
+        <View style={styles.emptyRow}><Text style={styles.emptyHeart}>♡</Text><View style={{ flex: 1 }}><Text style={styles.emptyTitle}>{emptyTitle}</Text><Text style={styles.note}>{emptyText}</Text></View><Pressable onPress={onMore}><Text style={styles.more}>探してみる</Text></Pressable></View>
       )}
     </View>
   );
 }
 
-function Shelf({ title, note, onMore, children }: { title: string; note?: string; onMore?: () => void; children: React.ReactNode }) {
-  return <View style={styles.shelf}><View style={styles.sectionHead}><Text style={styles.sectionTitle}>{title}</Text>{onMore && <Pressable onPress={onMore}><Text style={styles.more}>もっと見る</Text></Pressable>}</View>{!!note && <Text style={styles.note}>{note}</Text>}{children}</View>;
+function AdDetail({ ad, onClose }: { ad: AdSlot; onClose: () => void }) {
+  return (
+    <View style={styles.detail}>
+      <Text style={styles.sectionTitle}>広告の詳細</Text>
+      <Text style={styles.lead}>{ad.memberCompany || ad.memberName}さまの広告です。</Text>
+      <Text style={styles.kicker}>PR · {ad.memberCompany || ad.memberName}</Text>
+      {!!ad.imageUrl && <AdBannerView title={ad.title} description="" imageUrl={ad.imageUrl} by={ad.memberCompany || ad.memberName} />}
+      <Text style={styles.sectionTitle}>{ad.title || 'こんな人を探しています'}</Text>
+      <Text style={styles.note}>掲載期間　{ad.startDate.replace(/-/g, '/')} 〜 {ad.endDate.replace(/-/g, '/')}</Text>
+      {!!ad.description && <Text style={styles.lead}>{ad.description}</Text>}
+      <Pressable onPress={() => router.push({ pathname: '/member/[id]', params: { id: ad.memberId } })}><Text style={styles.more}>{ad.memberName}・プロフィールを見る ›</Text></Pressable>
+      {!!ad.linkUrl && <Pressable onPress={() => Linking.openURL(ad.linkUrl)}><Text style={styles.more}>広告主のサイトを開く</Text><Text style={styles.note}>{ad.linkUrl.replace(/^https?:\/\//, '')}</Text></Pressable>}
+      {ad.mine ? <Text style={styles.note}>ご自身の広告です。</Text> : <PrimaryButton label="この広告にオファー" onPress={() => { onClose(); router.push({ pathname: '/offer', params: { adId: ad.id } }); }} />}
+      <Pressable onPress={onClose}><Text style={styles.more}>閉じる</Text></Pressable>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  tabs: { gap: 8, paddingBottom: 4 },
-  tab: { minHeight: 40, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabOn: { borderBottomColor: AppColors.blue },
-  tabText: { color: '#66758C', fontSize: 14, fontWeight: '700' },
-  tabTextOn: { color: AppColors.blue, fontWeight: '800' },
-  alert: { padding: 14, gap: 4, borderWidth: 1, borderColor: '#BFDBFE', borderRadius: 12, backgroundColor: '#F3F8FF' },
-  alertTitle: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
-  alertText: { color: '#315A91', fontSize: 13, lineHeight: 20 },
-  banner: { aspectRatio: 3 / 2, overflow: 'hidden', justifyContent: 'flex-end', padding: 16, borderRadius: 16, backgroundColor: AppColors.blueDark },
-  bannerShade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8,22,45,0.42)' },
-  pr: { color: '#fff', fontSize: 11, fontWeight: '800' },
-  bannerTitle: { marginTop: 6, color: '#fff', fontSize: 20, lineHeight: 28, fontWeight: '800' },
-  bannerText: { marginTop: 4, color: '#DCE9FB', fontSize: 13, lineHeight: 19 },
-  plainBanner: { padding: 18, gap: 6, borderRadius: 16, backgroundColor: AppColors.blueDark },
-  plainKicker: { color: '#D6E7FF', fontSize: 12, fontWeight: '800' },
-  plainTitle: { color: '#fff', fontSize: 22, fontWeight: '800' },
-  plainText: { color: '#E4EEF9', fontSize: 14, lineHeight: 22 },
-  dots: { height: 24, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },
+  tabs: { flexDirection: 'row', gap: 3, padding: 3, borderWidth: 1, borderColor: '#DCE7F3', borderRadius: 12, backgroundColor: '#F1F6FC' },
+  tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
+  tabOn: { backgroundColor: '#0F5FC4' },
+  tabText: { color: '#3D5067', fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  tabTextOn: { color: '#fff' },
+  alert: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 15, backgroundColor: '#F4501E' },
+  alertMark: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.22)' },
+  alertMarkText: { color: '#fff', fontSize: 18 },
+  alertTitle: { color: '#fff', fontSize: 15, fontWeight: '900' },
+  alertText: { color: 'rgba(255,255,255,0.9)', fontSize: 11, fontWeight: '700' },
+  alertGo: { paddingHorizontal: 10, paddingVertical: 5, overflow: 'hidden', borderRadius: 99, backgroundColor: 'rgba(255,255,255,0.2)', color: '#fff', fontSize: 11, fontWeight: '900' },
+  promo: { aspectRatio: 3 / 2, borderRadius: 16, backgroundColor: '#E8EEF6' },
+  dots: { height: 27, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7 },
   dot: { width: 7, height: 7, borderRadius: 7, backgroundColor: '#C8D2E1' },
-  dotOn: { width: 22, backgroundColor: AppColors.blue },
-  shelf: { gap: 10 },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionTitle: { color: AppColors.ink, fontSize: 18, fontWeight: '800' },
-  more: { color: AppColors.blue, fontSize: 13, fontWeight: '800' },
-  note: { color: AppColors.muted, fontSize: 13, lineHeight: 20 },
+  dotOn: { width: 23, backgroundColor: AppColors.accent },
+  freeCta: { minHeight: 72, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 15, backgroundColor: AppColors.accent },
+  freeTitle: { color: '#fff', fontSize: 16, fontWeight: '900' },
+  freeNote: { marginTop: 4, color: 'rgba(255,255,255,0.88)', fontSize: 11, fontWeight: '800' },
+  freeGo: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.22)', color: '#fff', fontSize: 18, fontWeight: '900', textAlign: 'center', lineHeight: 30 },
+  shelf: { gap: 8 },
+  sectionHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 },
+  sectionTitle: { color: '#1C2B45', fontSize: 21, fontWeight: '900' },
+  kicker: { marginTop: 2, color: '#8A97AA', fontSize: 11, fontWeight: '800' },
+  more: { color: '#1478D6', fontSize: 13, fontWeight: '900' },
+  count: { color: '#8A97AA', fontSize: 13, fontWeight: '800' },
+  note: { padding: 9, borderRadius: 11, backgroundColor: '#EEF5FF', color: '#4A5A72', fontSize: 11, fontWeight: '700', lineHeight: 18 },
+  row: { gap: 11 },
+  emptyRow: { padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, backgroundColor: '#fff' },
+  emptyHeart: { color: '#C5D0DE', fontSize: 22 },
+  emptyTitle: { color: AppColors.ink, fontSize: 14, fontWeight: '800' },
   lead: { color: '#30425F', fontSize: 14, lineHeight: 22 },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   genre: { width: '25%', alignItems: 'center', gap: 4, marginBottom: 14 },
   genreIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 14, backgroundColor: '#fff' },
   genreName: { color: '#2A3952', fontSize: 11, lineHeight: 14, fontWeight: '700', textAlign: 'center' },
   genreCount: { color: AppColors.muted, fontSize: 10 },
-  member: { minHeight: 72, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: AppColors.line, borderRadius: 12, backgroundColor: '#fff' },
-  memberName: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
-  memberMeta: { marginTop: 2, color: AppColors.muted, fontSize: 12 },
+  member: { padding: 13, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: AppColors.line, borderRadius: 14, backgroundColor: '#fff' },
+  memberName: { color: '#1D2B45', fontSize: 14, fontWeight: '800' },
+  memberMeta: { marginTop: 2, color: '#7B8A9E', fontSize: 11, fontWeight: '700' },
+  memberWhy: { marginTop: 4, color: '#0F5FC4', fontSize: 11, fontWeight: '800' },
   error: { color: '#9B3B2F', fontSize: 13 },
+  detail: { padding: 14, gap: 8, borderWidth: 1, borderColor: AppColors.line, borderRadius: 16, backgroundColor: '#fff' },
 });

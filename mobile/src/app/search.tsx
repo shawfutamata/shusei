@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { BackBar, ChoicePicker, EmptyState, Screen } from '@/components/chrome';
+import { Avatar, ChoicePicker, EmptyState, Screen } from '@/components/chrome';
+import { RemoteImage } from '@/components/remote-image';
 import { RequestCard } from '@/components/request-card';
 import { regions } from '@/constants/areas';
 import { AppColors } from '@/constants/app';
@@ -23,6 +24,8 @@ export default function SearchScreen() {
   const [seenIndustry, setSeenIndustry] = useState(requestedIndustry);
   const [budget, setBudget] = useState('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [memberFiltersOpen, setMemberFiltersOpen] = useState(false);
+  const [guide, setGuide] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [prefecture, setPrefecture] = useState('all');
   const [memberIndustry, setMemberIndustry] = useState('all');
@@ -42,6 +45,8 @@ export default function SearchScreen() {
   );
   const canBudget = (board.stats?.level ?? 1) >= 3;
   const activeFilters = [status !== 'open', area !== 'all', industry !== 'all', budget !== 'all'].filter(Boolean).length;
+  const memberFilterCount = [keyword.trim() !== '', prefecture !== 'all', memberIndustry !== 'all'].filter(Boolean).length;
+  const memberGroup = getIndustryGroup(memberIndustry);
 
   useEffect(() => {
     if (mode !== 'members') return;
@@ -62,31 +67,38 @@ export default function SearchScreen() {
   const childGroup = getIndustryGroup(industry);
 
   return (
-    <Screen header={false}>
-      <BackBar title="案件を探す" />
+    <Screen header searchActive>
+      {guide && <View style={styles.ad}><Text style={styles.adTitle}>投稿の種類</Text><Text style={styles.lead}>頼む側か、サービスを提供する側かで選んでください。</Text>{workIntentKeys.map((key) => <Text key={key} style={styles.lead}><Text style={{ fontWeight: '900' }}>{workIntentOptions[key].label}</Text>{`　${workIntentOptions[key].detail}　例：${workIntentOptions[key].example}`}</Text>)}<Pressable onPress={() => setGuide(false)}><Text style={styles.messageText}>閉じる</Text></Pressable></View>}
       <View style={styles.modes}>
         <Mode label="仕事を探す" selected={mode === 'requests'} onPress={() => setMode('requests')} />
         <Mode label="人を探す" selected={mode === 'members'} onPress={() => setMode('members')} />
       </View>
       {mode === 'members' ? <>
         <Text style={styles.count}>{members ? `${members.length}人` : '読み込んでいます'}</Text>
-        <Text style={styles.lead}>業種とエリアで会員を探せます。プロフィールから、いま出している案件とメッセージを開けます。</Text>
-        <TextInput value={keyword} onChangeText={setKeyword} placeholder="名前・会社・業種" placeholderTextColor="#8A97AB" style={styles.input} />
-        <ChoicePicker label="エリア" value={prefecture} onChange={setPrefecture} options={[{ value: 'all', label: '全国' }, ...regions.flatMap((region) => region.prefectures.map((name) => ({ value: name, label: name })))]} />
-        <ChoicePicker label="業種" value={memberIndustry} onChange={setMemberIndustry} options={industryOptions} />
+        <Text style={styles.lead}>業種とエリアで会員を探せます。押すと、その方のプロフィールといま出している案件が見られます。そのままメッセージも送れます。</Text>
+        <Pressable onPress={() => setMemberFiltersOpen((open) => !open)} style={styles.filterToggle}><Text style={styles.filterToggleText}>絞り込む{memberFilterCount > 0 ? `（${memberFilterCount}）` : ''}</Text></Pressable>
+        {memberFiltersOpen && <>
+          <TextInput value={keyword} onChangeText={setKeyword} placeholder="名前・会社・業種" placeholderTextColor="#8A97AB" style={styles.input} />
+          <ChoicePicker label="エリア" value={prefecture} onChange={setPrefecture} options={[{ value: 'all', label: '全国' }, ...regions.flatMap((region) => region.prefectures.map((name) => ({ value: name, label: name })))]} />
+          <ChoicePicker label="業種" value={memberGroup && memberIndustry !== 'all' ? memberGroup.name : memberIndustry} onChange={setMemberIndustry} options={[{ value: 'all', label: 'すべての業種' }, ...industryCatalog.flatMap((group) => [{ value: group.name, label: `${group.name}すべて` }, ...group.children.map((child) => ({ value: child, label: child }))])]} />
+          {memberFilterCount > 0 && <Pressable onPress={() => { setKeyword(''); setPrefecture('all'); setMemberIndustry('all'); }}><Text style={styles.messageText}>条件をクリア</Text></Pressable>}
+        </>}
         {members === null ? <Text style={styles.lead}>読み込んでいます…</Text> : members.length ? members.map((member) => (
           <View key={member.id} style={styles.member}>
-            <Pressable style={{ flex: 1 }} onPress={() => router.push({ pathname: '/member/[id]', params: { id: member.id } })}>
+            <Pressable style={{ flex: 1, flexDirection: 'row', gap: 10 }} onPress={() => router.push({ pathname: '/member/[id]', params: { id: member.id } })}>
+              <Avatar path={member.avatarUrl} name={member.displayName} size={44} />
+              <View style={{ flex: 1 }}>
               <Text style={styles.memberName}>{member.displayName}{member.mine ? '（あなた）' : ''}</Text>
               <Text style={styles.memberMeta}>{[member.positionTitle, member.company || '会社名未設定'].filter(Boolean).join('｜')}</Text>
               <Text style={styles.memberMeta}>{[...member.industries, member.businessArea].filter(Boolean).join('  ')}</Text>
               <Text style={styles.memberMeta}>{member.rank}{member.openRequests > 0 ? `　案件 ${member.openRequests}件` : ''}</Text>
+              </View>
             </Pressable>
             {!member.mine && <Pressable style={styles.message} onPress={() => router.push({ pathname: '/thread', params: { chat: `dm:${member.id}`, name: member.displayName } })}><Text style={styles.messageText}>メッセージを送る</Text></Pressable>}
           </View>
         )) : <EmptyState title="条件に合う方が見つかりません" text="絞り込みを外すと、ほかの会員が並びます。" />}
       </> : <>
-        <Text style={styles.count}>仕事の掲示板　{filtered.shown.length}件</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text style={styles.count}>{industry === 'all' ? '仕事の掲示板' : industry}　{filtered.shown.length}件</Text><Pressable style={styles.info} onPress={() => setGuide(true)} accessibilityLabel="仕事を出す・仕事を探すの違いを見る"><Text style={styles.infoText}>i</Text></Pressable></View>
         <ScrollViewRow>
           <FilterChip label="すべて" count={filtered.statusMatched.length} selected={intent === 'all'} onPress={() => setIntent('all')} />
           {workIntentKeys.map((key) => <FilterChip key={key} label={workIntentOptions[key].label} count={filtered.statusMatched.filter((item) => workIntentFor(item.workIntent) === key).length} selected={intent === key} onPress={() => setIntent(key)} />)}
@@ -119,7 +131,9 @@ function AdRow({ ad }: { ad: AdSlot }) {
       <Text style={styles.adKind}>PR　{ad.memberCompany || ad.memberName}</Text>
       <Pressable onPress={() => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); if (ad.linkUrl) Linking.openURL(ad.linkUrl).catch(() => undefined); }}>
         <Text style={styles.adTitle}>{ad.title}</Text>
+        {!!ad.imageUrl && <RemoteImage path={ad.imageUrl} style={styles.adImage} alt="" />}
         {!!ad.description && <Text style={styles.lead}>{ad.description}</Text>}
+        {!!ad.linkUrl && <Text style={styles.memberMeta}>{ad.linkUrl.replace(/^https?:\/\//, '')}</Text>}
       </Pressable>
       {!ad.mine && <Pressable style={styles.message} onPress={() => router.push({ pathname: '/offer', params: { adId: ad.id } })}><Text style={styles.messageText}>この広告にオファー</Text></Pressable>}
     </View>
@@ -162,4 +176,7 @@ const styles = StyleSheet.create({
   ad: { padding: 14, gap: 8, borderWidth: 1, borderColor: '#E7D7A8', borderRadius: 12, backgroundColor: '#fff' },
   adKind: { color: '#8A6A12', fontSize: 12, fontWeight: '800' },
   adTitle: { color: AppColors.ink, fontSize: 17, fontWeight: '800' },
+  adImage: { width: '100%', height: 120, borderRadius: 10, backgroundColor: '#EEF2F8' },
+  info: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#5B6B82' },
+  infoText: { color: '#fff', fontSize: 12, fontStyle: 'italic', fontWeight: '900' },
 });
