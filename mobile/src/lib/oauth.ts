@@ -1,4 +1,6 @@
+import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
+import { mobileAppStateFromBytes } from './app-state';
 import { apiBaseUrl, authApi } from './api';
 
 // Googleはアプリ内WebViewのログインを拒否する。システムの認証ブラウザで開き、
@@ -19,9 +21,12 @@ const oauthErrors: Record<string, string> = {
   line_failed: 'LINEログインを完了できませんでした。もう一度お試しください。',
 };
 
-function appState() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+async function appState() {
+  // iOS / Android の Hermes には Web Crypto のグローバルが無い。
+  // それを読むと「Property 'crypto' doesn't exist」で、ボタンを押した瞬間にログインが止まる。
+  // PKCE と nonce はサーバーが作る。アプリが作るのは戻り照合用の app_state だけ。
+  const bytes = await Crypto.getRandomBytesAsync(32);
+  return mobileAppStateFromBytes(bytes);
 }
 
 function authError(code: string) {
@@ -30,7 +35,7 @@ function authError(code: string) {
 
 export async function signInWithProvider(provider: 'google' | 'line') {
   if (!apiBaseUrl) throw new Error('ログイン先が設定されていません。');
-  const state = appState();
+  const state = await appState();
   const start = provider === 'google'
     ? `${apiBaseUrl}/api/auth/google/start?client=app&app_state=${encodeURIComponent(state)}`
     : `${apiBaseUrl}/api/auth/line/start?client=app&app_state=${encodeURIComponent(state)}`;
