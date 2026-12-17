@@ -1,0 +1,165 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackBar, ChoicePicker, EmptyState, Screen } from '@/components/chrome';
+import { RequestCard } from '@/components/request-card';
+import { regions } from '@/constants/areas';
+import { AppColors } from '@/constants/app';
+import { budgetBands } from '@/constants/budget-options';
+import { getIndustryGroup, industryCatalog } from '@/constants/industries';
+import { adApi, memberApi, type AdSlot, type MemberCard } from '@/lib/api';
+import { useBoard } from '@/lib/board-store';
+import { filterBoard, pickListAds, workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
+
+export default function SearchScreen() {
+  const params = useLocalSearchParams<{ industry?: string }>();
+  const board = useBoard();
+  const [mode, setMode] = useState<'requests' | 'members'>('requests');
+  const [intent, setIntent] = useState<'all' | WorkIntent>('all');
+  const [status, setStatus] = useState<'open' | 'closed' | 'all'>('open');
+  const [area, setArea] = useState('all');
+  const requestedIndustry = params.industry || 'all';
+  const [industry, setIndustry] = useState(requestedIndustry);
+  const [seenIndustry, setSeenIndustry] = useState(requestedIndustry);
+  const [budget, setBudget] = useState('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [keyword, setKeyword] = useState('');
+  const [prefecture, setPrefecture] = useState('all');
+  const [memberIndustry, setMemberIndustry] = useState('all');
+  const [members, setMembers] = useState<MemberCard[] | null>(null);
+  if (requestedIndustry !== seenIndustry) {
+    setSeenIndustry(requestedIndustry);
+    setIndustry(requestedIndustry);
+  }
+
+  const filtered = useMemo(
+    () => filterBoard(board.requests, { status, intent, budget, area, industry }),
+    [area, board.requests, budget, industry, intent, status],
+  );
+  const listAds = useMemo(
+    () => pickListAds(board.ads, [...(board.stats?.industries ?? []), ...(board.stats?.notifyIndustries ?? [])], industry),
+    [board.ads, board.stats?.industries, board.stats?.notifyIndustries, industry],
+  );
+  const canBudget = (board.stats?.level ?? 1) >= 3;
+  const activeFilters = [status !== 'open', area !== 'all', industry !== 'all', budget !== 'all'].filter(Boolean).length;
+
+  useEffect(() => {
+    if (mode !== 'members') return;
+    const timer = setTimeout(() => {
+      memberApi.search({ q: keyword, industry: memberIndustry, prefecture }).then((result) => setMembers(result.members)).catch(() => setMembers([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [keyword, memberIndustry, mode, prefecture]);
+
+  const areaOptions = [
+    { value: 'all', label: '全国' },
+    ...regions.flatMap((region) => [
+      { value: `region:${region.name}`, label: `${region.name}すべて` },
+      ...region.prefectures.map((prefectureName) => ({ value: `pref:${prefectureName}`, label: prefectureName })),
+    ]),
+  ];
+  const industryOptions = [{ value: 'all', label: 'すべての業種' }, ...industryCatalog.map((group) => ({ value: group.name, label: group.name }))];
+  const childGroup = getIndustryGroup(industry);
+
+  return (
+    <Screen header={false}>
+      <BackBar title="案件を探す" />
+      <View style={styles.modes}>
+        <Mode label="仕事を探す" selected={mode === 'requests'} onPress={() => setMode('requests')} />
+        <Mode label="人を探す" selected={mode === 'members'} onPress={() => setMode('members')} />
+      </View>
+      {mode === 'members' ? <>
+        <Text style={styles.count}>{members ? `${members.length}人` : '読み込んでいます'}</Text>
+        <Text style={styles.lead}>業種とエリアで会員を探せます。プロフィールから、いま出している案件とメッセージを開けます。</Text>
+        <TextInput value={keyword} onChangeText={setKeyword} placeholder="名前・会社・業種" placeholderTextColor="#8A97AB" style={styles.input} />
+        <ChoicePicker label="エリア" value={prefecture} onChange={setPrefecture} options={[{ value: 'all', label: '全国' }, ...regions.flatMap((region) => region.prefectures.map((name) => ({ value: name, label: name })))]} />
+        <ChoicePicker label="業種" value={memberIndustry} onChange={setMemberIndustry} options={industryOptions} />
+        {members === null ? <Text style={styles.lead}>読み込んでいます…</Text> : members.length ? members.map((member) => (
+          <View key={member.id} style={styles.member}>
+            <Pressable style={{ flex: 1 }} onPress={() => router.push({ pathname: '/member/[id]', params: { id: member.id } })}>
+              <Text style={styles.memberName}>{member.displayName}{member.mine ? '（あなた）' : ''}</Text>
+              <Text style={styles.memberMeta}>{[member.positionTitle, member.company || '会社名未設定'].filter(Boolean).join('｜')}</Text>
+              <Text style={styles.memberMeta}>{[...member.industries, member.businessArea].filter(Boolean).join('  ')}</Text>
+              <Text style={styles.memberMeta}>{member.rank}{member.openRequests > 0 ? `　案件 ${member.openRequests}件` : ''}</Text>
+            </Pressable>
+            {!member.mine && <Pressable style={styles.message} onPress={() => router.push({ pathname: '/thread', params: { chat: `dm:${member.id}`, name: member.displayName } })}><Text style={styles.messageText}>メッセージを送る</Text></Pressable>}
+          </View>
+        )) : <EmptyState title="条件に合う方が見つかりません" text="絞り込みを外すと、ほかの会員が並びます。" />}
+      </> : <>
+        <Text style={styles.count}>仕事の掲示板　{filtered.shown.length}件</Text>
+        <ScrollViewRow>
+          <FilterChip label="すべて" count={filtered.statusMatched.length} selected={intent === 'all'} onPress={() => setIntent('all')} />
+          {workIntentKeys.map((key) => <FilterChip key={key} label={workIntentOptions[key].label} count={filtered.statusMatched.filter((item) => workIntentFor(item.workIntent) === key).length} selected={intent === key} onPress={() => setIntent(key)} />)}
+        </ScrollViewRow>
+        <Pressable onPress={() => setFiltersOpen((open) => !open)} style={styles.filterToggle}><Text style={styles.filterToggleText}>絞り込む{activeFilters > 0 ? `（${activeFilters}）` : ''}</Text></Pressable>
+        {filtersOpen && <>
+          <ChoicePicker label="募集状況" value={status} onChange={(value) => setStatus(value as typeof status)} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集終了' }, { value: 'all', label: 'すべて' }]} />
+          <ChoicePicker label="エリア" value={area} onChange={setArea} options={areaOptions} />
+          <ChoicePicker label="業種" value={childGroup && industry !== 'all' ? childGroup.name : industry} onChange={setIndustry} options={industryOptions} />
+          <ChoicePicker label={canBudget ? '案件の予算' : '案件の予算（PLATINUMから）'} value={canBudget ? budget : 'all'} onChange={(value) => { if (canBudget) setBudget(value); }} options={[{ value: 'all', label: 'すべての予算' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
+        </>}
+        {industry !== 'all' && childGroup && (
+          <ScrollViewRow>
+            <FilterChip label="すべて" selected={industry === childGroup.name} onPress={() => setIndustry(childGroup.name)} />
+            {childGroup.children.map((child) => <FilterChip key={child} label={child} selected={industry === child} onPress={() => setIndustry(child)} />)}
+          </ScrollViewRow>
+        )}
+        {listAds.map((ad) => <AdRow key={ad.id} ad={ad} />)}
+        {filtered.shown.length ? filtered.shown.map((item) => (
+          <RequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => { void board.rememberView(item.id); router.push({ pathname: '/request/[id]', params: { id: item.id } }); }} onFavorite={() => board.toggleFavorite(item.id)} onOffer={() => router.push({ pathname: '/offer', params: { requestId: item.id } })} />
+        )) : <EmptyState title="条件に合う投稿がありません" text="絞り込みを変えて探してみましょう。" />}
+      </>}
+    </Screen>
+  );
+}
+
+function AdRow({ ad }: { ad: AdSlot }) {
+  return (
+    <View style={styles.ad}>
+      <Text style={styles.adKind}>PR　{ad.memberCompany || ad.memberName}</Text>
+      <Pressable onPress={() => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); if (ad.linkUrl) Linking.openURL(ad.linkUrl).catch(() => undefined); }}>
+        <Text style={styles.adTitle}>{ad.title}</Text>
+        {!!ad.description && <Text style={styles.lead}>{ad.description}</Text>}
+      </Pressable>
+      {!ad.mine && <Pressable style={styles.message} onPress={() => router.push({ pathname: '/offer', params: { adId: ad.id } })}><Text style={styles.messageText}>この広告にオファー</Text></Pressable>}
+    </View>
+  );
+}
+
+function Mode({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return <Pressable style={[styles.mode, selected && styles.modeOn]} onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected }}><Text style={[styles.modeText, selected && styles.modeTextOn]}>{label}</Text></Pressable>;
+}
+
+function FilterChip({ label, count, selected, onPress }: { label: string; count?: number; selected: boolean; onPress: () => void }) {
+  return <Pressable style={[styles.chip, selected && styles.chipOn]} onPress={onPress}><Text style={[styles.chipText, selected && styles.chipTextOn]}>{label}{count != null ? ` ${count}` : ''}</Text></Pressable>;
+}
+
+function ScrollViewRow({ children }: { children: React.ReactNode }) {
+  return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>{children}</ScrollView>;
+}
+
+const styles = StyleSheet.create({
+  modes: { flexDirection: 'row', gap: 8 },
+  mode: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 10, backgroundColor: '#fff' },
+  modeOn: { borderColor: AppColors.blue, backgroundColor: AppColors.blue },
+  modeText: { color: '#66758C', fontSize: 15, fontWeight: '800' },
+  modeTextOn: { color: '#fff' },
+  count: { color: AppColors.ink, fontSize: 18, fontWeight: '800' },
+  lead: { color: '#4A5C76', fontSize: 14, lineHeight: 22 },
+  input: { minHeight: 48, paddingHorizontal: 12, borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 10, backgroundColor: '#fff', color: AppColors.ink, fontSize: 15 },
+  row: { gap: 8 },
+  chip: { minHeight: 40, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 20, backgroundColor: '#fff' },
+  chipOn: { borderColor: AppColors.blue, backgroundColor: AppColors.blue },
+  chipText: { color: '#66758C', fontSize: 13, fontWeight: '700' },
+  chipTextOn: { color: '#fff' },
+  filterToggle: { minHeight: 44, justifyContent: 'center' },
+  filterToggleText: { color: AppColors.blue, fontSize: 15, fontWeight: '800' },
+  member: { padding: 14, gap: 8, borderWidth: 1, borderColor: AppColors.line, borderRadius: 12, backgroundColor: '#fff' },
+  memberName: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
+  memberMeta: { marginTop: 3, color: AppColors.muted, fontSize: 12 },
+  message: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#C9D8EE', borderRadius: 10, backgroundColor: '#F4F8FF' },
+  messageText: { color: AppColors.blueDark, fontSize: 14, fontWeight: '800' },
+  ad: { padding: 14, gap: 8, borderWidth: 1, borderColor: '#E7D7A8', borderRadius: 12, backgroundColor: '#fff' },
+  adKind: { color: '#8A6A12', fontSize: 12, fontWeight: '800' },
+  adTitle: { color: AppColors.ink, fontSize: 17, fontWeight: '800' },
+});

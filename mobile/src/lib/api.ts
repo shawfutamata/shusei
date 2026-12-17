@@ -32,7 +32,11 @@ export const authApi = {
   logout: () => apiFetch<{ ok: true }>('/api/mobile/auth/session', { method: 'DELETE' }),
   deleteAccount: () => apiFetch<{ ok: true }>('/api/mobile/account', { method: 'DELETE' }),
 };
-export type AdSlot = { id: string; startDate: string; endDate: string; title: string; description: string; linkUrl: string; imageUrl: string; status: string; memberName: string; memberCompany: string; viewCount: number; clickCount: number };
+export type AdSlot = {
+  id: string; startDate: string; endDate: string; title: string; description: string; linkUrl: string; imageUrl: string;
+  status: string; placement: string; industry: string; memberName: string; memberCompany: string; memberId: string;
+  mine: boolean; viewCount: number; clickCount: number;
+};
 
 // 掲載の成果を数える。金額には触れないので、アプリから呼んでよい（App Store 3.1.1）。
 export const adApi = {
@@ -45,3 +49,143 @@ export const pushApi = {
 };
 export type AppUser = { userId: string; email: string; displayName: string; fullName: string | null };
 export type MembershipAccess = { status: 'invited' | 'active' | 'past_due' | 'canceled'; source: 'direct_contract' | 'organization_contract'; currentPeriodEnd: string | null; organizationId: string | null; canUseApp: boolean };
+
+export type BoardRequest = {
+  id: string; thumbUrl: string; imageUrl: string; imageUrls: string[]; videoUrl: string;
+  category: 'project' | 'collaboration' | 'consultation'; workIntent?: 'offer-work' | 'seek-work';
+  title: string; description: string; budgetLabel: string; budgetBand: string; area: string;
+  industryTags: string[]; deadline: string; status: string; createdAt: string; myIntroCount: number;
+  pinnedUntil: string; extendedAt: string; promoIndustry: string; promoUntil: string; mine: boolean;
+  authorName: string; authorCompany: string; authorVenue: string; authorPositionTitle: string;
+  authorBusinessArea: string; authorRevenueBand: string; authorAvatarUrl: string; authorFacebookUrl: string;
+  introCount: number; offerCount: number; referralCount: number; sample: boolean;
+};
+
+export type MemberStats = {
+  memberId: string; memberNo: number; displayName: string; nameKana: string; venue: string; company: string;
+  companyKana: string; positionTitle: string; businessArea: string; primaryIndustry: string; industries: string[];
+  notifyIndustries: string[]; annualRevenueBand: string; facebookUrl: string; companyPr: string; avatarUrl: string;
+  introCount: number; receivedIntroCount: number; inviteCount: number; dealCount: number; rank: string; level: number;
+  nextRankAt: number; plan: 'free' | 'standard'; paid: boolean; adminPlan: boolean; contractedPlan: 'free' | 'standard';
+  bonusPlan: 'free' | 'standard'; bonusPeriodEnd: string; planPeriodEnd: string; campaignPlan: boolean;
+  campaignUntil: string; requestsThisMonth: number; requestLimit: number;
+};
+
+export type BoardPayload = { requests: BoardRequest[]; stats: MemberStats; ads: AdSlot[] };
+
+export type MessageThread = {
+  key: string; kind: 'intro' | 'ad' | 'dm'; chatId: string; requestId: string; title: string; locked: boolean;
+  partnerId: string; partnerName: string; partnerCompany: string; partnerAvatarUrl: string; lastBody: string;
+  lastAt: string; unread: number; offer: { kind: 'self' | 'referral'; body: string; at: string; mine: boolean };
+};
+
+export type ChatMessage = {
+  id: string; body: string; createdAt: string; senderName: string; senderAvatarUrl: string; mine: boolean;
+  imageUrl: string; imageExpired: boolean;
+};
+
+export type MemberCard = {
+  id: string; displayName: string; company: string; positionTitle: string; businessArea: string;
+  primaryIndustry: string; industries: string[]; avatarUrl: string; rank: string; level: number;
+  openRequests: number; mine: boolean;
+};
+
+export type MemberProfile = {
+  id: string; displayName: string; company: string; positionTitle: string; venue: string; businessArea: string;
+  primaryIndustry: string; industries: string[]; facebookUrl: string; avatarUrl: string; companyPr: string;
+  rank: string; level: number; introCount: number; joinedAt: string;
+  requests: { id: string; title: string; category: string; workIntent?: string; deadline: string; budgetBand: string; budgetLabel: string; area: string; industryTags: string[]; thumbUrl: string }[];
+};
+
+export type MyRequest = {
+  id: string; category: string; workIntent?: string; title: string; description: string; budgetLabel: string;
+  budgetBand: string; area: string; industryTags: string[]; deadline: string; status: string; createdAt: string;
+  extendedAt: string; introCount: number; offerCount: number; referralCount: number; thumbUrl: string;
+  imageCount: number; hasVideo: boolean;
+};
+
+export type ReceivedIntroduction = {
+  id: string; requestId: string; requestTitle: string; requestCategory: string; source: 'request' | 'ad';
+  kind: 'referral' | 'self'; locked: boolean; personName: string; personCompany: string; relationship: string;
+  fitReason: string; status: string; createdAt: string; introducerName: string; introducerCompany: string;
+  introducerVenue: string;
+};
+
+export type RecommendationKeywords = { collaboration: string[]; customer: string[] };
+
+export const boardApi = {
+  load: () => apiFetch<BoardPayload>('/api/board'),
+  create: (body: Record<string, unknown> | FormData) => apiFetch<{ id: string; reached: number }>('/api/board', { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }),
+};
+
+export const messageApi = {
+  list: () => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages'),
+  markRead: (key: string) => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages', { method: 'POST', body: JSON.stringify({ key }) }),
+  hide: (key: string) => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages', { method: 'DELETE', body: JSON.stringify({ key }) }),
+  read: (chatId: string) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`),
+  send: (chatId: string, body: string) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`, { method: 'POST', body: JSON.stringify({ body }) }),
+};
+
+export const memberApi = {
+  search: (query: { q?: string; industry?: string; prefecture?: string }) => {
+    const params = new URLSearchParams();
+    if (query.q) params.set('q', query.q);
+    if (query.industry && query.industry !== 'all') params.set('industry', query.industry);
+    if (query.prefecture && query.prefecture !== 'all') params.set('prefecture', query.prefecture);
+    const suffix = params.toString();
+    return apiFetch<{ members: MemberCard[] }>(`/api/members${suffix ? `?${suffix}` : ''}`);
+  },
+  profile: (id: string) => apiFetch<MemberProfile>(`/api/members/${encodeURIComponent(id)}`),
+  recommendations: () => apiFetch<{ configured: boolean; members: { id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string }[] }>('/api/members/recommendations'),
+};
+
+export const keywordApi = {
+  load: () => apiFetch<{ keywords: RecommendationKeywords }>('/api/recommendation-keywords'),
+  save: (keywords: { collaboration: string; customer: string }) => apiFetch<{ keywords: RecommendationKeywords }>('/api/recommendation-keywords', { method: 'PUT', body: JSON.stringify(keywords) }),
+};
+
+export const introductionApi = {
+  list: () => apiFetch<{ introductions: ReceivedIntroduction[]; sent: ReceivedIntroduction[] }>('/api/introductions'),
+  send: (body: Record<string, unknown>) => apiFetch<{ id: string }>('/api/introductions', { method: 'POST', body: JSON.stringify(body) }),
+};
+
+export const requestApi = {
+  mine: () => apiFetch<{ requests: MyRequest[] }>('/api/my-requests'),
+  update: (id: string, body: Record<string, unknown> | FormData) => apiFetch<{ ok: true }>(`/api/requests/${encodeURIComponent(id)}`, { method: 'PATCH', body: body instanceof FormData ? body : JSON.stringify(body) }),
+  remove: (id: string) => apiFetch<{ ok: true }>(`/api/requests/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  extend: (id: string) => apiFetch<{ ok: true }>(`/api/requests/${encodeURIComponent(id)}/extend`, { method: 'POST', body: JSON.stringify({}) }),
+  report: (id: string, reason: string, details: string) => apiFetch<{ ok: true }>(`/api/requests/${encodeURIComponent(id)}/report`, { method: 'POST', body: JSON.stringify({ reason, details }) }),
+};
+
+export const profileApi = {
+  save: (body: FormData) => apiFetch<Record<string, unknown>>('/api/profile', { method: 'PATCH', body }),
+};
+
+export const mailApi = {
+  load: () => apiFetch<{ newsletter: boolean; message: boolean; request: boolean; offer: boolean }>('/api/mail/settings'),
+  save: (body: { newsletter: boolean; message: boolean; request: boolean; offer: boolean }) => apiFetch<typeof body>('/api/mail/settings', { method: 'POST', body: JSON.stringify(body) }),
+};
+
+export const lineApi = {
+  load: () => apiFetch<{ linked: boolean; displayName: string; notifyMessage: boolean; notifyOffer: boolean; enabled: boolean }>('/api/line/settings'),
+  stopNotices: () => apiFetch<unknown>('/api/line/settings', { method: 'POST', body: JSON.stringify({ action: 'preferences', message: false, offer: false }) }),
+};
+
+export const inviteApi = {
+  load: () => apiFetch<{ code: string; url: string; invitedCount: number; activeCount: number; waitingCount: number }>('/api/invite'),
+};
+
+export const adHistoryApi = {
+  mine: () => apiFetch<{ ads: AdSlot[] }>('/api/ads/history'),
+  withdraw: (id: string) => apiFetch<{ ok: true }>(`/api/ads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};
+
+export const feedbackApi = {
+  send: (category: string, body: string) => apiFetch<{ ok: true }>('/api/feedback', { method: 'POST', body: JSON.stringify({ category, body }) }),
+};
+
+export const surveyApi = {
+  list: () => apiFetch<{ surveys: { id: string; title: string; details: string; status: string; createdAt: string; industryTags: string[]; introductions: { id: string; memberId: string; displayName: string; note: string }[] }[] }>('/api/matching-survey'),
+  send: (body: { title: string; industryTags: string[]; details: string }) => apiFetch<{ ok: true }>('/api/matching-survey', { method: 'POST', body: JSON.stringify(body) }),
+  close: (closeId: string) => apiFetch<{ ok: true }>('/api/matching-survey', { method: 'POST', body: JSON.stringify({ closeId, title: '', industryTags: [], details: '' }) }),
+};

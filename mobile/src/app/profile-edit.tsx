@@ -1,56 +1,121 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AppScreen, commonStyles } from '@/components/app-screen';
-import { AppColors, industryGroups, prefectures } from '@/constants/app';
-import { apiFetch } from '@/lib/api';
+import { useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackBar, ChoicePicker, PrimaryButton, Screen, TextField } from '@/components/chrome';
+import { RemoteImage } from '@/components/remote-image';
+import { AppColors, prefectures } from '@/constants/app';
+import { industryCatalog } from '@/constants/industries';
+import { profileApi } from '@/lib/api';
+import { useBoard } from '@/lib/board-store';
+import { profileDraftFromStats, type ProfileDraft } from '@/lib/board-view';
 
-type Stats = { company: string; venue: string; positionTitle: string; businessArea: string; primaryIndustry: string; notifyIndustries: string[]; annualRevenueBand: string; avatarUrl: string };
-const revenues = [['revenue_10_30','1000万〜3000万'],['revenue_30_70','3000万〜7000万'],['revenue_70_100','7000万〜1億'],['revenue_100_plus','1億以上']];
+const revenues = [
+  ['', '選択しない'],
+  ['revenue_10_30', '1,000万〜3,000万円'],
+  ['revenue_30_70', '3,000万〜7,000万円'],
+  ['revenue_70_100', '7,000万円〜1億円'],
+  ['revenue_100_plus', '1億円以上'],
+] as const;
 
 export default function ProfileEditScreen() {
-  const [form, setForm] = useState<Stats>({ company: '', venue: '', positionTitle: '', businessArea: '', primaryIndustry: '', notifyIndustries: [], annualRevenueBand: '', avatarUrl: '' });
-  const [avatar, setAvatar] = useState(''); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false);
-  useEffect(() => { apiFetch<{ stats: Stats }>('/api/board').then((result) => { setForm(result.stats); }).catch((error) => Alert.alert('読み込めませんでした', error instanceof Error ? error.message : '')).finally(() => setLoading(false)); }, []);
-  function change<K extends keyof Stats>(key: K, value: Stats[K]) { setForm((current) => ({ ...current, [key]: value })); }
+  const board = useBoard();
+  const incoming = board.stats ? profileDraftFromStats(board.stats) : null;
+  const [form, setForm] = useState<ProfileDraft | null>(incoming);
+  const [avatar, setAvatar] = useState('');
+  const [group, setGroup] = useState<string>(industryCatalog[0].name);
+  const [notifyGroup, setNotifyGroup] = useState<string>(industryCatalog[0].name);
+  const [busy, setBusy] = useState(false);
+  if (!form && incoming) setForm(incoming);
+  const limit = (board.stats?.level ?? 1) >= 2 ? 10 : 6;
+
+  function patch(partial: Partial<ProfileDraft>) { setForm((current) => current ? { ...current, ...partial } : current); }
+  function toggle(key: 'industries' | 'notifyIndustries', value: string, max: number) {
+    if (!form) return;
+    const selected = form[key];
+    patch({ [key]: selected.includes(value) ? selected.filter((item) => item !== value) : selected.length >= max ? selected : [...selected, value] });
+  }
   async function pickAvatar() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) return Alert.alert('写真へのアクセスを許可してください。');
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 });
     if (result.canceled) return;
-    const normalized = await ImageManipulator.manipulateAsync(result.assets[0].uri, [{ resize: { width: 1000, height: 1000 } }], { compress: .88, format: ImageManipulator.SaveFormat.JPEG });
+    const normalized = await ImageManipulator.manipulateAsync(result.assets[0].uri, [{ resize: { width: 1000, height: 1000 } }], { compress: 0.88, format: ImageManipulator.SaveFormat.JPEG });
     setAvatar(normalized.uri);
   }
-  function toggleNotify(value: string) { change('notifyIndustries', form.notifyIndustries.includes(value) ? form.notifyIndustries.filter((item) => item !== value) : form.notifyIndustries.length < 6 ? [...form.notifyIndustries, value] : form.notifyIndustries); }
   async function save() {
-    if (!form.company.trim()) return Alert.alert('入力を確認してください', '会社・屋号は必須です。');
+    if (!form?.displayName.trim() || !form.company.trim()) return Alert.alert('入力を確認してください', 'お名前と会社名・屋号は必須です。屋号がない方は「フリーランス」と入れられます。');
     setBusy(true);
     try {
       const body = new FormData();
-      body.append('company', form.company); body.append('venue', form.venue); body.append('positionTitle', form.positionTitle); body.append('businessArea', form.businessArea); body.append('primaryIndustry', form.primaryIndustry); body.append('notifyIndustries', JSON.stringify(form.notifyIndustries)); body.append('annualRevenueBand', form.annualRevenueBand);
+      body.append('displayName', form.displayName.trim());
+      body.append('nameKana', form.nameKana.trim());
+      body.append('company', form.company.trim());
+      body.append('companyKana', form.companyKana.trim());
+      body.append('venue', form.venue);
+      body.append('positionTitle', form.positionTitle.trim());
+      body.append('businessArea', form.businessArea);
+      body.append('industries', JSON.stringify(form.industries));
+      body.append('notifyIndustries', JSON.stringify(form.notifyIndustries));
+      body.append('annualRevenueBand', form.annualRevenueBand);
+      body.append('facebookUrl', form.facebookUrl.trim());
+      body.append('companyPr', form.companyPr);
       if (avatar) body.append('avatar', { uri: avatar, name: 'profile.jpg', type: 'image/jpeg' } as unknown as Blob);
-      await apiFetch('/api/profile', { method: 'PATCH', body });
+      await profileApi.save(body);
+      await board.refresh();
       Alert.alert('保存しました', 'プロフィールを更新しました。', [{ text: 'OK', onPress: () => router.back() }]);
-    } catch (error) { Alert.alert('保存できませんでした', error instanceof Error ? error.message : '入力を確認してください。'); }
-    finally { setBusy(false); }
+    } catch (error) {
+      Alert.alert('保存できませんでした', error instanceof Error ? error.message : '入力を確認してください。');
+    } finally { setBusy(false); }
   }
-  if (loading) return <View style={styles.loading}><ActivityIndicator color={AppColors.blue} /></View>;
-  return <AppScreen title="プロフィール編集" eyebrow="PROFILE" action={<Pressable onPress={() => router.back()}><Ionicons name="close" size={29} color={AppColors.ink} /></Pressable>}>
-    <View style={styles.avatarArea}><View style={styles.avatar}>{avatar || form.avatarUrl ? <Image source={{ uri: avatar || form.avatarUrl }} style={StyleSheet.absoluteFill} contentFit="cover" alt="プロフィールの顔写真" /> : <Ionicons name="person" size={48} color="#fff" />}</View><Pressable style={styles.photoButton} onPress={pickAvatar}><Ionicons name="crop-outline" size={19} color={AppColors.blue} /><Text style={styles.photoButtonText}>写真を選んで顔をトリミング</Text></Pressable><Text style={styles.optional}>顔写真は任意です。あとから登録できます</Text></View>
-    <Field label="会社・屋号（必須）" value={form.company} onChangeText={(value) => change('company', value)} placeholder="株式会社〇〇" />
-    <Field label="役職（任意）" value={form.positionTitle} onChangeText={(value) => change('positionTitle', value)} placeholder="例：代表取締役" />
-    <SelectBlock label="活動エリア（47都道府県）"><ChipList values={[...prefectures]} selected={[form.businessArea]} onPress={(value) => change('businessArea', value)} /></SelectBlock>
-    <SelectBlock label="主な業種"><ChipList values={industryGroups.map(([name]) => name)} selected={[form.primaryIndustry]} onPress={(value) => change('primaryIndustry', value)} /></SelectBlock>
-    <SelectBlock label={`通知を受けたい関連業種（${form.notifyIndustries.length}/6）`}><Text style={styles.guideText}>選んだ業種の案件が投稿されると通知します。</Text><ChipList values={industryGroups.map(([name]) => name)} selected={form.notifyIndustries} onPress={toggleNotify} /></SelectBlock>
-    <SelectBlock label="会社の年商（任意）"><ChipList values={revenues.map(([, label]) => label)} selected={revenues.filter(([value]) => value === form.annualRevenueBand).map(([, label]) => label)} onPress={(label) => change('annualRevenueBand', revenues.find(([, item]) => item === label)?.[0] ?? '')} /></SelectBlock>
-    <Pressable style={[commonStyles.primaryButton, busy && { opacity: .55 }]} onPress={save} disabled={busy}><Text style={commonStyles.primaryButtonText}>{busy ? '保存中…' : 'プロフィールを保存する'}</Text></Pressable>
-  </AppScreen>;
+  if (!form) return <Screen><BackBar title="プロフィール設定" /><Text>読み込んでいます…</Text></Screen>;
+  const ownChildren = industryCatalog.find((item) => item.name === group)?.children ?? [];
+  const notifyChildren = industryCatalog.find((item) => item.name === notifyGroup)?.children ?? [];
+  return (
+    <Screen>
+      <BackBar title="プロフィール設定" />
+      <Text style={styles.lead}>ここで登録した内容が、案件やオファーのときに相手に見えます。</Text>
+      <Pressable style={styles.photo} onPress={pickAvatar}>
+        {avatar ? <Image source={{ uri: avatar }} style={styles.avatar} alt="" /> : form.avatarUrl ? <RemoteImage path={form.avatarUrl} style={styles.avatar} alt="" /> : <View style={styles.avatar}><Text style={styles.plus}>＋</Text></View>}
+        <Text style={styles.link}>顔写真（任意）　写真なしでも利用できます</Text>
+      </Pressable>
+      <TextField label="お名前（必須）" value={form.displayName} onChangeText={(displayName) => patch({ displayName })} />
+      <TextField label="お名前のふりがな（任意）" value={form.nameKana} onChangeText={(nameKana) => patch({ nameKana })} placeholder="すずき たすき" />
+      <TextField label="会社名・屋号（必須）" value={form.company} onChangeText={(company) => patch({ company })} placeholder="株式会社〇〇／屋号" />
+      <Pressable onPress={() => patch({ company: 'フリーランス' })}><Text style={styles.link}>「フリーランス」と入れる</Text></Pressable>
+      <TextField label="役職（任意）" value={form.positionTitle} onChangeText={(positionTitle) => patch({ positionTitle })} placeholder="例：代表取締役" />
+      <TextField label="会社名のふりがな（任意）" value={form.companyKana} onChangeText={(companyKana) => patch({ companyKana })} />
+      <ChoicePicker label="活動エリア（任意）" value={form.businessArea} onChange={(businessArea) => patch({ businessArea })} options={[{ value: '', label: '選択しない' }, ...prefectures.map((name) => ({ value: name, label: name }))]} />
+      <ChoicePicker label="自分の業種の分類" value={group} onChange={setGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
+      <TagList values={ownChildren} selected={form.industries} onPress={(value) => toggle('industries', value, 6)} />
+      <Text style={styles.hint}>自分の業種は6個まで。会員検索に使われます。</Text>
+      <ChoicePicker label="おすすめ業種の分類" value={notifyGroup} onChange={setNotifyGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
+      <TagList values={notifyChildren} selected={form.notifyIndustries} onPress={(value) => toggle('notifyIndustries', value, limit)} />
+      <Text style={styles.hint}>おすすめに出したい業種は{limit}個まで。ホームのおすすめ案件とおすすめ会員に使われます。</Text>
+      <ChoicePicker label="会社の年商（任意）" value={form.annualRevenueBand} onChange={(annualRevenueBand) => patch({ annualRevenueBand })} options={revenues.map(([value, label]) => ({ value, label }))} />
+      <TextField label="自社のPR（任意）" value={form.companyPr} onChangeText={(companyPr) => patch({ companyPr: companyPr.slice(0, 400) })} multiline placeholder="ふだん何をしている会社かを書いてください。" />
+      <TextField label="Facebook（任意）" value={form.facebookUrl} onChangeText={(facebookUrl) => patch({ facebookUrl })} placeholder="https://www.facebook.com/your.name" />
+      <PrimaryButton label={busy ? '保存中…' : 'プロフィールを保存する'} onPress={save} disabled={busy} />
+    </Screen>
+  );
 }
-function Field({ label, ...props }: { label: string } & React.ComponentProps<typeof TextInput>) { return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput {...props} style={styles.input} /></View>; }
-function SelectBlock({ label, children }: { label: string; children: React.ReactNode }) { return <View style={styles.field}><Text style={styles.label}>{label}</Text>{children}</View>; }
-function ChipList({ values, selected, onPress }: { values: readonly string[]; selected: string[]; onPress: (value: string) => void }) { return <View style={styles.chips}>{values.map((value) => <Pressable key={value} style={[styles.chip, selected.includes(value) && styles.chipSelected]} onPress={() => onPress(value)}><Text style={[styles.chipText, selected.includes(value) && styles.chipTextSelected]}>{value}</Text></Pressable>)}</View>; }
-const styles = StyleSheet.create({ loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: AppColors.paper }, avatarArea: { alignItems: 'center', gap: 9 }, avatar: { width: 118, height: 118, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: '#DBEAFE', borderRadius: 59, backgroundColor: '#91A4BE' }, photoButton: { minHeight: 42, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1, borderColor: '#BDD2F5', borderRadius: 22, backgroundColor: '#fff' }, photoButtonText: { color: AppColors.blue, fontSize: 12, fontWeight: '900' }, optional: { color: AppColors.muted, fontSize: 10, fontWeight: '800' }, field: { gap: 8 }, label: { color: '#30425F', fontSize: 14, fontWeight: '900' }, input: { minHeight: 52, paddingHorizontal: 14, borderWidth: 1, borderColor: '#CBD7E7', borderRadius: 12, backgroundColor: '#fff', color: AppColors.ink, fontSize: 15, fontWeight: '700' }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, chip: { paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: '#CBD7E7', borderRadius: 20, backgroundColor: '#fff' }, chipSelected: { borderColor: AppColors.blue, backgroundColor: AppColors.blue }, chipText: { color: '#5F6F85', fontSize: 11, fontWeight: '800' }, chipTextSelected: { color: '#fff' }, guideText: { color: AppColors.muted, fontSize: 11, lineHeight: 17, fontWeight: '700' } });
+
+function TagList({ values, selected, onPress }: { values: readonly string[]; selected: string[]; onPress: (value: string) => void }) {
+  return <View style={styles.tags}>{values.map((value) => <Pressable key={value} style={[styles.tag, selected.includes(value) && styles.tagOn]} onPress={() => onPress(value)}><Text style={[styles.tagText, selected.includes(value) && styles.tagTextOn]}>{value}</Text></Pressable>)}</View>;
+}
+
+const styles = StyleSheet.create({
+  lead: { color: '#4A5C76', fontSize: 14, lineHeight: 22 },
+  photo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: { width: 72, height: 72, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 36, backgroundColor: '#E9F0FB' },
+  plus: { color: AppColors.blueDark, fontSize: 28 },
+  link: { flex: 1, color: AppColors.blue, fontSize: 14, fontWeight: '700' },
+  hint: { color: AppColors.muted, fontSize: 12, lineHeight: 18 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tag: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 16, backgroundColor: '#fff' },
+  tagOn: { borderColor: AppColors.blue, backgroundColor: AppColors.paleBlue },
+  tagText: { color: '#5E6F86', fontSize: 12 },
+  tagTextOn: { color: AppColors.blueDark, fontWeight: '800' },
+});

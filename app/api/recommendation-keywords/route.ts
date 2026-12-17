@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireActiveMember } from '@/app/app-auth';
+import { allowsCredentialedWrite } from '@/app/credentialed-write';
 import { parseRecommendationKeywords } from '@/app/recommendation-keywords';
 import { getMemberRecommendationKeywords, setMemberRecommendationKeywords } from '@/db/data';
 
@@ -30,7 +31,7 @@ async function boundedJson(request: Request): Promise<unknown> {
 
 export async function PUT(request: Request) {
   // This settings editor is same-origin only, and never takes a target account ID.
-  if (request.headers.get('origin') !== new URL(request.url).origin) return reply({ error: 'forbidden' }, 403);
+  if (!allowsCredentialedWrite(request)) return reply({ error: 'forbidden' }, 403);
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) return reply({ error: 'invalid_keywords' }, 400);
   const gate = await requireActiveMember();
   if (gate.response) return gate.response;

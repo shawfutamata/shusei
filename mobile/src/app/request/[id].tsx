@@ -1,0 +1,104 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackBar, PrimaryButton, Screen } from '@/components/chrome';
+import { RemoteImage } from '@/components/remote-image';
+import { AppColors } from '@/constants/app';
+import { requestApi } from '@/lib/api';
+import { useBoard } from '@/lib/board-store';
+import { budgetText, isOpenRequest, workIntentLabel } from '@/lib/board-view';
+
+const reasons = [
+  ['external_community', '外部コミュニティへの勧誘'],
+  ['religious_solicitation', '宗教への勧誘'],
+  ['network_marketing', 'ネットワークビジネスへの勧誘'],
+  ['sales_solicitation', '案件と関係のない営業'],
+  ['misleading', '虚偽・誤解を招く内容'],
+  ['inappropriate', '不適切・迷惑な内容'],
+  ['other', 'その他'],
+] as const;
+
+export default function RequestDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const board = useBoard();
+  const item = board.requests.find((request) => request.id === id);
+  const [reporting, setReporting] = useState(false);
+  if (!item) return <Screen><BackBar title="案件" /><Text style={styles.miss}>この案件は見つかりませんでした。一覧を開き直してください。</Text></Screen>;
+  const current = item;
+  const favorite = board.favoriteIds.includes(current.id);
+  const canExtend = (board.stats?.level ?? 1) >= 2 && isOpenRequest(current) && !current.extendedAt;
+  function extend() {
+    requestApi.extend(current.id).then(() => { Alert.alert('延長しました', '期限を2週間延ばしました。'); void board.refresh(); }).catch((error) => Alert.alert('延長できませんでした', error instanceof Error ? error.message : ''));
+  }
+  function confirmRemove() {
+    Alert.alert('この案件を削除しますか', '届いたオファーとやり取りも一緒に消えます。', [
+      { text: 'やめる', style: 'cancel' },
+      { text: '削除する', style: 'destructive', onPress: () => { requestApi.remove(current.id).then(() => { void board.refresh(); router.back(); }).catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : '')); } },
+    ]);
+  }
+  function report(reason: string) {
+    requestApi.report(current.id, reason, '').then(() => { setReporting(false); Alert.alert('受け付けました', '運営が確認します。'); }).catch((error) => Alert.alert('送れませんでした', error instanceof Error ? error.message : ''));
+  }
+  return (
+    <Screen>
+      <BackBar title="案件の詳細" />
+      <View style={styles.row}>
+        <Text style={styles.kind}>{workIntentLabel(current.workIntent)}</Text>
+        <Pressable onPress={() => board.toggleFavorite(current.id)}><Text style={styles.heart}>{favorite ? '♥ 保存済み' : '♡ お気に入り'}</Text></Pressable>
+      </View>
+      <Text style={styles.title}>{current.title}</Text>
+      {!!current.description && <Text style={styles.body}>{current.description}</Text>}
+      {!!current.imageUrls.length && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.images}>{current.imageUrls.map((path) => <RemoteImage key={path} path={path} style={styles.image} alt="" />)}</ScrollView>}
+      <View style={styles.facts}>
+        <Fact label="予算" value={budgetText(item)} />
+        <Fact label="希望エリア" value={current.area || '指定なし'} />
+        <Fact label="期限" value={current.deadline.replace(/-/g, '/')} />
+        <Fact label="状態" value={isOpenRequest(item) ? '募集中' : '募集終了'} />
+      </View>
+      <View style={styles.tags}>{current.industryTags.map((tag) => <Text key={tag} style={styles.tag}>{tag}</Text>)}</View>
+      <View style={styles.person}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.name}>{current.authorName}</Text>
+          <Text style={styles.meta}>{[current.authorPositionTitle, current.authorCompany].filter(Boolean).join('｜')}</Text>
+          <Text style={styles.meta}>{[current.authorBusinessArea, current.authorVenue].filter(Boolean).join('　')}</Text>
+        </View>
+      </View>
+      {!!current.authorFacebookUrl && <Pressable onPress={() => Linking.openURL(current.authorFacebookUrl)}><Text style={styles.link}>Facebookを開く</Text></Pressable>}
+      <Text style={styles.meta}>オファー {current.offerCount}件　リファラル {current.referralCount}件</Text>
+      {!current.mine && <PrimaryButton label="この人にオファーする" onPress={() => router.push({ pathname: '/offer', params: { requestId: current.id } })} />}
+      {current.mine && <>
+        <PrimaryButton label="編集する" onPress={() => router.push({ pathname: '/edit-request', params: { id: current.id } })} />
+        {canExtend && <PrimaryButton label="募集を2週間延長する" onPress={extend} />}
+        <Pressable onPress={confirmRemove}><Text style={styles.danger}>削除する</Text></Pressable>
+      </>}
+      {!current.mine && <Pressable onPress={() => setReporting((value) => !value)}><Text style={styles.link}>この案件に異議申し立て</Text></Pressable>}
+      {reporting && reasons.map(([value, label]) => <Pressable key={value} style={styles.reason} onPress={() => report(value)}><Text>{label}</Text></Pressable>)}
+    </Screen>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return <Text style={styles.fact}><Text style={styles.factLabel}>{label}　</Text>{value}</Text>;
+}
+
+const styles = StyleSheet.create({
+  miss: { color: AppColors.muted, fontSize: 14 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  kind: { paddingHorizontal: 8, paddingVertical: 4, overflow: 'hidden', borderRadius: 6, backgroundColor: '#EAF1FF', color: AppColors.blueDark, fontWeight: '800' },
+  heart: { color: '#EF4F72', fontWeight: '800' },
+  title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
+  body: { color: '#40506A', fontSize: 15, lineHeight: 24 },
+  images: { gap: 8 },
+  image: { width: 220, height: 146, borderRadius: 10, backgroundColor: '#E8EEF6' },
+  facts: { padding: 12, gap: 6, borderRadius: 12, backgroundColor: '#fff' },
+  fact: { color: AppColors.ink, fontSize: 14, fontWeight: '700' },
+  factLabel: { color: '#8190A5', fontWeight: '700' },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tag: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: '#EEF5FF', color: '#315FA4', fontSize: 12, fontWeight: '700' },
+  person: { padding: 12, borderWidth: 1, borderColor: AppColors.line, borderRadius: 12, backgroundColor: '#fff' },
+  name: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
+  meta: { marginTop: 3, color: AppColors.muted, fontSize: 12 },
+  link: { color: AppColors.blue, fontSize: 14, fontWeight: '800' },
+  danger: { color: '#9B3B2F', fontSize: 14, fontWeight: '800' },
+  reason: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 10, backgroundColor: '#fff' },
+});
