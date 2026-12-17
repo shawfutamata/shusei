@@ -90,9 +90,9 @@ export async function registerWithLine(identity: LineIdentity, draftId: string) 
   const authorization = await prepareLineAuthorization(id, identity.sub, identity.accessToken, identity.expiresIn);
   try {
     const results = await env.DB.batch([
-      env.DB.prepare(`INSERT INTO members(id,email,display_name,company,primary_industry,company_pr,business_area,venue,membership_status,membership_source,invited_by,activated_at,created_at,mail_on_message,mail_on_request,mail_on_offer)
-        SELECT ?,email,name,'','','','','','active','line_verified_signup',?,?,?,?,?,? FROM line_signup_drafts
-        WHERE id=? AND verified_at>0 AND consumed_at=0 AND expires_at>? AND consent_version=? AND email=? AND name=? AND invite=? AND mail_consent=?`).bind(id, inviter?.id || '', now, now, draft.mailConsent ? 1 : 0, draft.mailConsent ? 1 : 0, draft.mailConsent ? 1 : 0, draftId, Date.now(), draft.consentVersion, draft.email, draft.name, draft.invite, draft.mailConsent ? 1 : 0),
+      env.DB.prepare(`INSERT INTO members(id,email,display_name,company,primary_industry,company_pr,business_area,venue,membership_status,membership_source,invited_by,activated_at,created_at,mail_on_message,mail_on_request,mail_on_offer,mail_on_newsletter)
+        SELECT ?,email,name,'','','','','','active','line_verified_signup',?,?,?,?,?,?,? FROM line_signup_drafts
+        WHERE id=? AND verified_at>0 AND consumed_at=0 AND expires_at>? AND consent_version=? AND email=? AND name=? AND invite=? AND mail_consent=?`).bind(id, inviter?.id || '', now, now, draft.mailConsent ? 1 : 0, draft.mailConsent ? 1 : 0, draft.mailConsent ? 1 : 0, draft.mailConsent ? 1 : 0, draftId, Date.now(), draft.consentVersion, draft.email, draft.name, draft.invite, draft.mailConsent ? 1 : 0),
       env.DB.prepare(`INSERT INTO line_accounts(member_id,provider_id,line_user_id,display_name,linked_at,consent_version) VALUES(?,?,?,'',?,?)`).bind(id, env.LINE_PROVIDER_ID, identity.sub, now, crypto.randomUUID()),
       env.DB.prepare(`INSERT INTO line_data_origins(member_id,email_from_line,name_from_line,data_consent_version,data_consent_at,email_notice_consent,email_notice_consent_at) VALUES(?,0,0,?,?,?,?)`)
         .bind(id, draft.consentVersion, draft.consentAt, draft.mailConsent ? 1 : 0, draft.mailConsent ? now : ''),
@@ -135,7 +135,7 @@ export async function stopLineEmailNotices(memberId: string) {
   await ensureDatabase();
   await env.DB.batch([
     env.DB.prepare('UPDATE line_data_origins SET email_notice_consent=0,email_notice_consent_at=? WHERE member_id=?').bind(new Date().toISOString(), memberId),
-    env.DB.prepare('UPDATE members SET mail_on_message=0,mail_on_offer=0,mail_on_request=0 WHERE id=?').bind(memberId),
+    env.DB.prepare('UPDATE members SET mail_on_message=0,mail_on_offer=0,mail_on_request=0,mail_on_newsletter=0 WHERE id=?').bind(memberId),
   ]);
 }
 export async function unlinkLineAccount(memberId: string, token: string) {

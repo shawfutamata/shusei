@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { AdminAd, AdminAnalytics, AdminFeedback, AdminMatchingSurvey, AdminMember, AdminRequest, AdminRequestReport, AdminSummary } from '@/db/admin';
 import type { MeetingSummary } from '@/db/meetings';
 import type { BackupEntry } from '@/db/backup';
@@ -270,13 +270,20 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
       <nav className="admin-side-nav" aria-label="管理する対象">
         {([{key:'common',label:''},{key:'tasuki',label:'TASUKI'},{key:'hiru',label:'ひるのめぐろ'}] as const).map(group=><div className="admin-nav-group" key={group.key} role="group" aria-label={group.label||'共通'}>
         {group.label&&<h2 className="admin-nav-group-label">{group.label}</h2>}
-        {tabs.filter(item=>item.group===group.key).map((item) => <button key={item.key} className={tab === item.key ? 'selected' : ''}
-          onClick={() => { goTab(item.key); setMenuOpen(false); }} aria-pressed={tab === item.key}>
-          <SideIcon name={item.key} />
-          <span className="admin-nav-long">{item.label}</span>
-          <span className="admin-nav-short">{'short' in item ? item.short : item.label}</span>
-          {countFor(item.key) > 0 && <em>{countFor(item.key)}</em>}
-        </button>)}
+        {tabs.filter(item=>item.group===group.key).map((item) => <Fragment key={item.key}>
+          <button className={tab === item.key ? 'selected' : ''}
+            onClick={() => { goTab(item.key); setMenuOpen(false); }} aria-pressed={tab === item.key}>
+            <SideIcon name={item.key} />
+            <span className="admin-nav-long">{item.label}</span>
+            <span className="admin-nav-short">{'short' in item ? item.short : item.label}</span>
+            {countFor(item.key) > 0 && <em>{countFor(item.key)}</em>}
+          </button>
+          {item.key === 'members' && <a href="/admin/mail">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></svg>
+            <span className="admin-nav-long">メール配信</span>
+            <span className="admin-nav-short">メール</span>
+          </a>}
+        </Fragment>)}
         </div>)}
       </nav>
       <div className="admin-side-foot"><span>管</span><div><b>{adminName}</b><small>{adminEmail}</small></div></div>

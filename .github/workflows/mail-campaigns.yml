@@ -1,0 +1,41 @@
+# 予約したお知らせ・メルマガと、送信中の続きを送る。
+#
+# GitHub の定期実行は、デフォルトブランチ（このリポジトリでは main）に
+# 置いたワークフローだけが登録される。配信のコードは
+# claude/codex-chat-handoff-dbw0m2 に載せる。定期実行を有効にするときは、
+# main のワークフローだけをこのファイルと同じ内容にすること。
+# main のアプリ本体は古いままなので、アプリのコードは main に入れない。
+#
+# 動かすのに要るもの（リポジトリの Settings → Secrets and variables → Actions）
+#   BACKUP_TOKEN … 本番の BACKUP_TOKEN と同じ文字列（backup.yml と同じ合言葉）
+
+name: Mail campaigns
+
+on:
+  schedule:
+    # 15分ごと。GitHub の定期実行は遅れることがある。
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  send:
+    name: 予約メールを送る
+    runs-on: ubuntu-latest
+    steps:
+      - name: 予約と送信中の続きを送る
+        env:
+          BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+        run: |
+          if [ -z "$BACKUP_TOKEN" ]; then
+            echo "BACKUP_TOKEN が設定されていません。リポジトリのSecretsに入れてください。"
+            exit 1
+          fi
+          curl -fsS --retry 3 --retry-delay 20 --max-time 120 \
+            -X POST \
+            -H "authorization: Bearer $BACKUP_TOKEN" \
+            https://tasuki.club/api/admin/mail-campaigns/process-scheduled | tee result.json
+          echo
+          echo "### 予約メールを確認しました" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat result.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

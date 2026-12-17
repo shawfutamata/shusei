@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { lineStatements } from './line-schema';
+import { ensureMailSchema } from './mail-schema';
 import { sendLineNotice } from './line-notifications';
 import { lineEmailNoticeAllowed } from './line-email-consent';
 import { buildPushPayload, type PushSubscription } from '@block65/webcrypto-web-push';
@@ -714,6 +715,9 @@ export async function ensureDatabase() {
     // mail_on_message（会話が進んだときのメール）とは別に持つ。こちらは
     // 「新しいオファーが来た」という最初の知らせで、性質が違う。
     ['mail_on_offer', 'ALTER TABLE members ADD COLUMN mail_on_offer INTEGER NOT NULL DEFAULT 1'],
+    // 運営からのお知らせ・メルマガ。**既定は受け取る。**
+    // メッセージ・案件・オファーのメールとは別に持つ。配信停止リンクはこれだけを切る。
+    ['mail_on_newsletter', 'ALTER TABLE members ADD COLUMN mail_on_newsletter INTEGER NOT NULL DEFAULT 1'],
     // その日、いちばん最初のオファーをすでにメールで知らせた日（JST）。
     // 空なら「まだ今日は知らせていない」。1日1件目だけをすぐ知らせ、
     // 2件目以降はその日の夜にまとめて送るための目印（sendOfferNotification）。
@@ -870,6 +874,7 @@ export async function ensureDatabase() {
          OR (earlier.created_at = members.created_at AND earlier.id <= members.id)
     ) WHERE member_no = 0`).run();
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_members_no ON members(member_no) WHERE member_no > 0').run();
+  await ensureMailSchema();
   await seedDemoData();
   initialized = true;
 }
@@ -1193,6 +1198,7 @@ export async function deleteMobileAccount(user: SessionUser) {
     'DELETE FROM request_comments WHERE member_id = ?1',
     'DELETE FROM requests WHERE author_id = ?1',
     'DELETE FROM feedback WHERE member_id = ?1',
+    'DELETE FROM mail_campaign_recipients WHERE member_id = ?1',
     'DELETE FROM mobile_auth_codes WHERE email = (SELECT email FROM members WHERE id = ?1)',
     'DELETE FROM members WHERE id = ?1',
   ];
@@ -2270,9 +2276,7 @@ function requestImageUrl(id: string, version: number, size: 'thumb' | 'full', in
  * **保存したメッセージごとに送る。** 相手がまだ会話を開いていなくても、
  * 新しいメッセージを見落とさないようにする。
  *
- * 止めたい人は、届いたメールに返信してもらう（`mail_on_message` を運営が0にする）。
- * **会員が自分で切る画面はまだ無い。** メールの文面にもそう書いてある。
- * 通数がそのまま送信の費用になるので、増えてきたら切る道を先に用意すること。
+ * 止めたい人は、メール配信設定（/settings/mail）で切る。
  *
  * 送れなくてもやり取りは残る。**失敗しても止めない。**
  */
@@ -2297,9 +2301,9 @@ async function sendMessageMail(recipientId: string, senderName: string, about: s
         + (line ? `<p>${line}</p>` : '')
         + `<div style="margin:20px 0;padding:16px 18px;border:1px solid #dbe5f3;border-radius:12px;background:#f6f9fd;color:#15213a;white-space:normal">${safeMessage}</div>`
         + `<p><a href="${serviceUrl}/?intro=1" style="display:inline-block;padding:12px 22px;border-radius:10px;background:#0f5fc4;color:#fff;text-decoration:none;font-weight:700">メッセージを開く</a></p>`
-        + `<p style="color:#6b7d95;font-size:12px">このお知らせが不要なときは、このメールにご返信いただければ止めます。</p>`
+        + `<p style="color:#6b7d95;font-size:12px">このお知らせが不要なときは、<a href="${serviceUrl}/settings/mail">メール配信設定</a>から止められます。設定を開けないときは、このメールにご返信ください。</p>`
         + `</div>`,
-      text: `${senderName}さんからメッセージが届きました\n\n${about ? `「${about}」でのやり取りです。\n\n` : ''}${message}\n\nメッセージを開く: ${serviceUrl}/?intro=1`,
+      text: `${senderName}さんからメッセージが届きました\n\n${about ? `「${about}」でのやり取りです。\n\n` : ''}${message}\n\nメッセージを開く: ${serviceUrl}/?intro=1\nメール配信設定: ${serviceUrl}/settings/mail`,
     }),
   });
 }
@@ -2355,9 +2359,9 @@ async function sendOfferMail(recipientId: string, senderName: string, title: str
         + `<h2 style="font-size:18px">${safeSenderName}さんからオファーが届きました</h2>`
         + `<p>「${safeTitle}」に届いたオファーです。同じ日にもう1件届いた場合は、まとめて夜にお知らせします。</p>`
         + `<p><a href="${serviceUrl}/" style="display:inline-block;padding:12px 22px;border-radius:10px;background:#0f5fc4;color:#fff;text-decoration:none;font-weight:700">オファーを見る</a></p>`
-        + `<p style="color:#6b7d95;font-size:12px">このお知らせが不要なときは、このメールにご返信いただければ止めます。</p>`
+        + `<p style="color:#6b7d95;font-size:12px">このお知らせが不要なときは、<a href="${serviceUrl}/settings/mail">メール配信設定</a>から止められます。設定を開けないときは、このメールにご返信ください。</p>`
         + `</div>`,
-      text: `${senderName}さんからオファーが届きました\n\n「${title}」に届いたオファーです。同じ日にもう1件届いた場合は、まとめて夜にお知らせします。\n\nオファーを見る: ${serviceUrl}/`,
+      text: `${senderName}さんからオファーが届きました\n\n「${title}」に届いたオファーです。同じ日にもう1件届いた場合は、まとめて夜にお知らせします。\n\nオファーを見る: ${serviceUrl}/\nメール配信設定: ${serviceUrl}/settings/mail`,
     }),
   });
 }
@@ -2438,9 +2442,9 @@ async function sendOfferDigestMail(email: string, count: number) {
         + `<h2 style="font-size:18px">本日、あわせて${count}件のオファーが届いています</h2>`
         + `<p>1件目は届いた時点でお知らせ済みです。それ以降のぶんをまとめてお伝えしています。</p>`
         + `<p><a href="${serviceUrl}/" style="display:inline-block;padding:12px 22px;border-radius:10px;background:#0f5fc4;color:#fff;text-decoration:none;font-weight:700">オファーを見る</a></p>`
-        + `<p style="color:#6b7d95;font-size:12px">このお知らせが不要なときは、このメールにご返信いただければ止めます。</p>`
+        + `<p style="color:#6b7d95;font-size:12px">このお知らせが不要なときは、<a href="${serviceUrl}/settings/mail">メール配信設定</a>から止められます。設定を開けないときは、このメールにご返信ください。</p>`
         + `</div>`,
-      text: `本日、あわせて${count}件のオファーが届いています\n\n1件目は届いた時点でお知らせ済みです。それ以降のぶんをまとめてお伝えしています。\n\nオファーを見る: ${serviceUrl}/`,
+      text: `本日、あわせて${count}件のオファーが届いています\n\n1件目は届いた時点でお知らせ済みです。それ以降のぶんをまとめてお伝えしています。\n\nオファーを見る: ${serviceUrl}/\nメール配信設定: ${serviceUrl}/settings/mail`,
     }),
   });
 }
@@ -2584,9 +2588,9 @@ async function sendMatchingRequestMails(authorId: string, request: {
         + `<p style="margin:8px 0 0;color:#5f7088;font-size:13px">${safeAuthor}さん｜${safeTags}</p></div>`
         + `<p><a href="${link}" style="display:inline-block;padding:12px 22px;border-radius:10px;background:#0f5fc4;color:#fff;text-decoration:none;font-weight:700">案件を見る</a></p>`
         + `<p style="color:#6b7d95;font-size:12px">心当たりのある方をご存じでしたら、ぜひ繋いでください。`
-        + `このお知らせが不要なときは、このメールにご返信いただければ止めます。</p>`
+        + `このお知らせが不要なときは、<a href="${serviceUrl}/settings/mail">メール配信設定</a>から止められます。</p>`
         + `</div>`,
-      text: `おすすめに出したい業種の案件が投稿されました\n\n${request.title}\n${request.authorName}さん｜${request.industryTags.join('・')}\n\n案件を見る: ${link}`,
+      text: `おすすめに出したい業種の案件が投稿されました\n\n${request.title}\n${request.authorName}さん｜${request.industryTags.join('・')}\n\n案件を見る: ${link}\nメール配信設定: ${serviceUrl}/settings/mail`,
     }),
   }); }));
 }

@@ -94,15 +94,15 @@ try {
   const newMember = await db.prepare("SELECT * FROM members WHERE email='new@example.com'").first(); assert.equal(newMember.company, '', 'deferred onboarding preserved'); assert.equal(newMember.membership_source, 'line_verified_signup'); assert.equal(newMember.display_name, '本人が入力した名前');
   const origin = await db.prepare('SELECT email_from_line,name_from_line FROM line_data_origins WHERE member_id=?').bind(newMember.id).first(); assert.deepEqual(origin, { email_from_line: 0, name_from_line: 0 });
   assert.equal((await good('status', { member: newMember.id })).notifyMessage, false);
-  for (const field of ['mail_on_message','mail_on_offer','mail_on_request']) assert.equal(newMember[field], 0, 'email defaults OFF');
+  for (const field of ['mail_on_message','mail_on_offer','mail_on_request','mail_on_newsletter']) assert.equal(newMember[field], 0, 'email defaults OFF');
   assert.equal(await good('emailAllowed', { member: newMember.id }), true, 'independently verified email uses its own mail flags, not LINE-derived-email permission');
   const mailDraft = await good('draft', { lineConsent: true, mailConsent: true, email: 'mail-opt-in@example.com' });
   await good('register', { sub: 'U' + 'f'.repeat(32), draft: mailDraft, email: 'mail-opt-in@example.com' });
   const mailMember = await db.prepare("SELECT * FROM members WHERE email='mail-opt-in@example.com'").first();
-  for (const field of ['mail_on_message','mail_on_offer','mail_on_request']) assert.equal(mailMember[field], 1, 'explicit email opt-in');
+  for (const field of ['mail_on_message','mail_on_offer','mail_on_request','mail_on_newsletter']) assert.equal(mailMember[field], 1, 'explicit email opt-in');
   assert.equal(await good('emailAllowed', { member: mailMember.id }), true);
   await good('stopEmail', { member: mailMember.id });
-  const stoppedMail = await db.prepare('SELECT mail_on_message,mail_on_offer,mail_on_request FROM members WHERE id=?').bind(mailMember.id).first(); assert.ok(Object.values(stoppedMail).every(value => value === 0), 'withdrawal disables all optional email types');
+  const stoppedMail = await db.prepare('SELECT mail_on_message,mail_on_offer,mail_on_request,mail_on_newsletter FROM members WHERE id=?').bind(mailMember.id).first(); assert.ok(Object.values(stoppedMail).every(value => value === 0), 'withdrawal disables all optional email types');
   assert.equal(await good('emailAllowed', { member: 'member-a' }), true, 'existing independently acquired email unaffected');
   const existingDraft = await good('draft', { lineConsent: true, email: 'member-a@example.com' }); assert.equal((await call('register', { sub: C, draft: existingDraft })).body.error, 'line_existing');
   const unverifiedDraft = await good('draft', { lineConsent: true, email: 'unverified@example.com', verified: false }); assert.equal((await call('register', { sub: C, draft: unverifiedDraft })).body.error, 'line_draft');
