@@ -1,0 +1,15 @@
+.section{border:1px solid var(--line,#dadfe3);border-radius:12px;margin:14px 0;padding:12px;background:var(--panel,#fff)}
+.toggle,.actions button{font:inherit;font-weight:680;background:#fff;color:#17344d;border:1px solid #bdceda;border-radius:8px;padding:8px 12px;cursor:pointer}
+.content{display:grid;gap:10px;padding-top:10px}
+.help,.error{margin:0;line-height:1.55;font-size:.88rem}
+.help{color:#42515e}
+.error,.actions .danger{color:#8e1727}
+.card{border:1px solid #e1e7ec;border-radius:10px;background:#f6f8fa;display:grid;gap:8px;padding:10px;min-width:0}
+.card h3{font-size:1rem;margin:0}
+.preview{background:#e9edf1;max-width:100%;width:min(100%,400px);max-height:200px;object-fit:contain;display:block;border-radius:7px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions button:disabled,.toggle:disabled{opacity:.65;cursor:not-allowed}
+.confirm{padding:8px;border-radius:8px;background:#fff8ef;display:grid;gap:6px}
+.confirm p{margin:0}
+.confirm label{display:grid;gap:6px}
+.confirm input{max-width:100%}

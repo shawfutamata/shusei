@@ -19,6 +19,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: node tests/admin-records-runtime.mjs
+      - run: node tests/admin-billing-history-runtime.mjs
+      - run: node tests/admin-record-media-runtime.mjs
       - run: npm run check:venues
       - run: npm run build
 

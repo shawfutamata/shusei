@@ -18,9 +18,9 @@ export type AppAccess = { user: SessionUser; membership: MembershipAccess };
  * ときに外した。**ヘッダを信じる経路が無くなったので、誰かがヘッダを
  * 詐称してログイン扱いになることもない。**
  */
-export async function getAppAccess(): Promise<AppAccess | null> {
+export async function getAppAccess(options: { readOnly?: boolean } = {}): Promise<AppAccess | null> {
   const token = await getMobileBearerToken() || await getSessionCookieToken();
-  return token ? getMobileSessionAccess(token) : null;
+  return token ? getMobileSessionAccess(token, options) : null;
 }
 
 export async function getSessionCookieToken() {

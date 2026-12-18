@@ -13,6 +13,7 @@ import MeetingConversionPanel from './MeetingConversionPanel';
 import MemberDetail from './MemberDetail';
 import MeetingWorkspace from './meetings/MeetingWorkspace';
 import RecordsDesk, { RecordEditor } from './RecordsDesk';
+import AdminRecordAudit from './AdminRecordAudit';
 import '@/app/meeting/meeting.css';
 import { requestReportReasonLabel } from '@/app/request-policy';
 
@@ -34,6 +35,7 @@ type AdminData = {
 // 切れてしまうので、切るのではなく別の言葉にする。
 const tabs = [
   { key: 'analytics', label: 'ダッシュボード', short: 'ホーム', group: 'common' },
+  { key: 'record-audit', label: '操作履歴', short: '操作履歴', group: 'common' },
   { group: 'tasuki', key: 'members', label: '会員' },
   { group: 'tasuki', key: 'requests', label: '投稿' },
   { group: 'tasuki', key: 'offers', label: 'オファー・紹介', short: 'オファー' },
@@ -324,6 +326,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
       </div>
     </header>
 
+    {tab === 'record-audit' && <AdminRecordAudit />}
     {tab === 'analytics' && <section className="viz-panel">
       <div className="conversion-toolbar"><div><strong>アナリティクス</strong><span>例会からの利用開始とTASUKI全体の動きを確認</span></div>
         <div className="conversion-toolbar-actions"><div className="viz-range" role="group" aria-label="集計する期間">

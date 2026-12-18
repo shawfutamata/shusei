@@ -2,7 +2,7 @@ import {env} from 'cloudflare:workers';
 import {ensureMeetings} from './meetings';
 import {DEFAULT_MEETING_VENUE,type MeetingVenue,type MeetingOperator} from '@/app/meeting/venue-types';
 const select="SELECT id,name,website,legacy_slug AS legacySlug,start_time AS startTime,enabled,created_at AS createdAt FROM meeting_venues";
-export async function listMeetingVenues(email?:string):Promise<MeetingVenue[]>{await ensureMeetings();const rows=await env.DB.prepare(select+(email?' WHERE id IN (SELECT venue_id FROM meeting_operators WHERE email=?)':'')+' ORDER BY created_at,id').bind(...(email?[email.trim().toLowerCase()]:[])).all<MeetingVenue>();return rows.results.map(v=>({...v,enabled:!!v.enabled}));}
+export async function listMeetingVenues(email?:string,readOnly=false):Promise<MeetingVenue[]>{if(!readOnly)await ensureMeetings();const rows=await env.DB.prepare(select+(email?' WHERE id IN (SELECT venue_id FROM meeting_operators WHERE email=?)':'')+' ORDER BY created_at,id').bind(...(email?[email.trim().toLowerCase()]:[])).all<MeetingVenue>();return rows.results.map(v=>({...v,enabled:!!v.enabled}));}
 export async function meetingVenue(id=DEFAULT_MEETING_VENUE){await ensureMeetings();const row=await env.DB.prepare(select+' WHERE id=?').bind(id).first<MeetingVenue>();return row?{...row,enabled:!!row.enabled}:null;}
 export async function meetingOperators(venueId:string):Promise<MeetingOperator[]>{await ensureMeetings();return(await env.DB.prepare('SELECT email,venue_id AS venueId,created_at AS createdAt FROM meeting_operators WHERE venue_id=? ORDER BY email').bind(venueId).all<MeetingOperator>()).results;}
 export function venueInput(body:Record<string,unknown>){

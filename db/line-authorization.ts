@@ -126,16 +126,21 @@ async function suspend(row: AuthorizationRow, status: 'reauth_required' | 'deaut
   ]);
   return result.at(-1)?.meta.changes ? { ...row, status, revision } : null;
 }
-export async function checkLineAuthorization(memberId: string): Promise<'valid' | 'invalid' | 'unavailable'> {
+export async function checkLineAuthorization(memberId: string, options: { readOnly?: boolean } = {}): Promise<'valid' | 'invalid' | 'unavailable'> {
   const row = await read(memberId);
   if (!row || row.status !== 'active') return 'invalid';
-  if (row.expires_at <= Date.now()) { await suspend(row, 'reauth_required'); return 'invalid'; }
+  if (row.expires_at <= Date.now()) { if (!options.readOnly) await suspend(row, 'reauth_required'); return 'invalid'; }
   let token: string;
   try { token = await decryptLineToken(sealed(row), binding(row)); } catch { return 'unavailable'; }
   const result = await verifyLineUserToken(token, row.channel_id, row.subject);
-  if (result === 'invalid') await suspend(row, 'reauth_required');
+  if (result === 'invalid' && !options.readOnly) await suspend(row, 'reauth_required');
   if (result !== 'valid') return result;
   // 外部検証中の解除/再認証で古くなった結果を利用させない。
+  if (options.readOnly) {
+    const current = await read(memberId);
+    return current?.revision === row.revision && current.status === 'active'
+      && current.expires_at > Date.now() ? 'valid' : 'invalid';
+  }
   const current = await env.DB.prepare("UPDATE line_authorizations SET checked_at=? WHERE member_id=? AND revision=? AND status='active' RETURNING member_id")
     .bind(Date.now(), memberId, row.revision).first();
   return current ? 'valid' : 'invalid';

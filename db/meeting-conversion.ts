@@ -21,9 +21,8 @@ type LinkRow = {
   openedAt: string | null; profileUpdatedAt: string | null; usedAt: number;
 };
 
-export async function meetingConversion(days: number, includeTests: boolean): Promise<MeetingConversion> {
-  await ensureDatabase();
-  await ensureMeetings();
+export async function meetingConversion(days: number, includeTests: boolean, readOnly = false): Promise<MeetingConversion> {
+  if (!readOnly) { await ensureDatabase(); await ensureMeetings(); }
   const sinceMs = Date.now() - (days - 1) * 86400_000;
   const events = (await env.DB.prepare(`SELECT e.id,e.title,e.venue,e.closes_at AS closesAt
     FROM meeting_events e WHERE e.closes_at>=? AND e.state NOT IN ('trashed','deleting')

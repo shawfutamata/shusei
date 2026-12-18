@@ -14,6 +14,7 @@ await build({
   platform: 'node',
   external: ['cloudflare:workers'],
   tsconfig: resolve('tsconfig.json'),
+  loader: { '.sql': 'text' },
   define: { 'import.meta.env.DEV': 'false' },
   plugins: [{
     name: 'admin-records-fixtures',
@@ -36,7 +37,7 @@ const mf = new Miniflare({
   compatibilityFlags: ['nodejs_compat'],
   d1Databases: { DB: 'admin-records-test' },
   r2Buckets: ['AVATARS'],
-  bindings: { ADMIN_EMAILS: 'platform@example.com' },
+  bindings: { ADMIN_EMAILS: 'platform@example.com', AUTH_CODE_PEPPER: 'fixture-only-not-a-real-secret' },
 });
 
 try {

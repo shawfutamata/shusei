@@ -5,6 +5,13 @@ import { GET as catalogGet } from '../app/api/admin/records/route';
 import { GET as listGet } from '../app/api/admin/records/[kind]/route';
 import { DELETE, GET as readGet, PATCH, POST } from '../app/api/admin/records/[kind]/[id]/route';
 import { recordKinds } from '../db/admin-record-catalog';
+import { getMobileSessionAccess, hashMobileSecret } from '../db/data';
+import { GET as auditGet } from '../app/api/admin/record-audit/route';
+import { withAdminRecordAudit } from '../db/admin-record-audit';
+import { seedAdminRecordSchema } from './fixtures/admin-record-schema';
+// @ts-expect-error bundled as fixture text by the test runner
+import auditSchema from '../db/migrations/0011_admin_record_audit.sql';
+import { checkRecordConfiguration } from './admin-record-config-checks';
 
 const secrets = {
   pushKey: 'PUSH-P256-SECRET',
@@ -50,10 +57,24 @@ export default { async fetch() {
   ok(kinds.some((kind) => kind.key === 'business-cards'), 'business cards are listed');
   ok(kinds.some((kind) => kind.key === 'mobile-sessions' && kind.access === 'session'), 'sessions stay view and revoke');
 
+  const emptyList = await json(await call('platform@example.com', 'members'));
+  ok(emptyList.status === 200 && emptyList.body.missing === true, 'missing table is reported without initializing it');
+  ok(!(await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE name='members'").first()), 'catalog and list GET never create schema');
+  const unavailable = await call('platform@example.com', 'members/example', 'PATCH', { fields: { company: 'new' } });
+  ok(unavailable.status === 503, 'mutations fail closed without the audit schema');
+
+  await seedAdminRecordSchema();
+
   const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all<{ name: string }>();
   const known = new Set(recordKinds.map((kind) => kind.table));
-  const missing = tables.results.map((row) => row.name).filter((name) => !known.has(name));
+  const internal = new Set(['admin_media_refs', 'admin_media_cleanup', 'admin_record_audit']);
+  const missing = tables.results.map((row) => row.name).filter((name) => !known.has(name) && !internal.has(name));
+  ok([...internal].every(name => !known.has(name)), 'internal audit and media bookkeeping are not exposed as editable records');
   ok(missing.length === 0, `every table is in the ledger: ${missing.join(',')}`);
+
+  for (const sql of String(auditSchema).split(';').map((sql) => sql.trim()).filter(Boolean)) {
+    await env.DB.prepare(sql).run();
+  }
 
   const now = new Date().toISOString();
   await env.DB.batch([
@@ -77,6 +98,14 @@ export default { async fetch() {
       VALUES ('desk-member', 'fixture', 'channel', 'LINE-USER', ?, 'iv-secret', 'v1', 1, 'active', 'rev', 1)`).bind(secrets.lineCipher),
   ]);
 
+  const sessionToken = 'fixture-token-for-read-only-session-check';
+  const sessionHash = await hashMobileSecret(sessionToken);
+  const untouchedTime = '2026-05-01T00:00:00.000Z';
+  await env.DB.prepare(`INSERT INTO mobile_sessions (token_hash, member_id, expires_at, created_at, last_seen_at)
+    VALUES (?, 'test-platform@example.com', '2099-01-01T00:00:00.000Z', ?, ?)`).bind(sessionHash, now, untouchedTime).run();
+  ok((await getMobileSessionAccess(sessionToken, { readOnly: true }))?.user.userId === 'test-platform@example.com', 'read-only path accepts a valid real fixture session');
+  ok((await env.DB.prepare('SELECT last_seen_at AS value FROM mobile_sessions WHERE token_hash=?').bind(sessionHash).first<{ value: string }>())?.value === untouchedTime, 'read-only auth does not touch last_seen_at');
+
   const messageList = await json(await call('platform@example.com', 'introduction-messages?q=オファー本文'));
   ok(messageList.status === 200 && messageList.text.includes('オファー本文SECRET-BODY'), 'message body is visible');
   const pushList = await json(await call('platform@example.com', 'push-subscriptions'));
@@ -99,7 +128,7 @@ export default { async fetch() {
   ok((await call('platform@example.com', `line-authorizations/${lineId}`, 'POST', { action: 'invalidate', confirm: false })).status === 400, 'invalidate without confirmation is refused');
 
   const sessions = await json(await call('platform@example.com', 'mobile-sessions'));
-  const sessionId = (sessions.body.rows as { id: string }[])[0]?.id;
+  const sessionId = (sessions.body.rows as { id: string; meta: string[] }[]).find(row => row.meta.some(value => value.includes('desk-member')))?.id;
   ok(Boolean(sessionId) && !sessions.text.includes(secrets.sessionHash), 'session hash is not the row id');
   const revoked = await json(await call('platform@example.com', `mobile-sessions/${sessionId}`, 'POST', { action: 'invalidate', confirm: true }));
   ok(revoked.status === 200 && !revoked.text.includes(secrets.sessionHash) && revoked.text.includes('2000-01-01'), 'session can be expired without showing the token');
@@ -130,5 +159,18 @@ export default { async fetch() {
   ok(!(await env.DB.prepare('SELECT id FROM direct_messages WHERE id = ?').bind('desk-dm').first()), 'their messages are gone');
   ok((await env.DB.prepare('PRAGMA foreign_key_check').all()).results.length === 0, 'foreign keys still hold');
 
+  setTestAccess('operator@example.com');
+  ok((await auditGet()).status === 404, 'venue operators cannot see the audit log');
+  setTestAccess('platform@example.com');
+  await withAdminRecordAudit({ actorId: 'test-platform@example.com', kind: 'requests', recordId: 'sample-pending', operation: 'delete' }, async () => ({ cleanupPending: 1 }));
+  const audit = await json(await auditGet());
+  const rows = audit.body.rows as { operation: string; outcome: string; actorId: string }[];
+  ok(rows.some(r => r.operation === 'update' && r.outcome === 'succeeded' && r.actorId === 'test-platform@example.com'), 'successful patch is audited');
+  ok(rows.some(r => r.operation === 'delete' && r.outcome === 'succeeded'), 'successful deletion is audited');
+  ok(rows.some(r => r.operation === 'delete' && r.outcome === 'cleanup_pending'), 'partial attachment cleanup is not recorded as complete');
+  ok(rows.some(r => r.operation === 'delete' && r.outcome === 'not_confirmed'), 'rejected deletion does not show success');
+  ok(!audit.text.includes('直した本文') && !audit.text.includes(secrets.pushKey) && !audit.text.includes('desk-request'), 'audit excludes content, credentials and raw target IDs');
+
+  await checkRecordConfiguration(call, ok);
   return Response.json({ pass: true, checks });
 } };

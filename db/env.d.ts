@@ -42,6 +42,7 @@ declare namespace Cloudflare {
     GOOGLE_CLIENT_SECRET: string;
     // Stripe。Web専用。アプリからは決済に触れない（App Store 3.1.1）。
     STRIPE_SECRET_KEY: string;
+    STRIPE_ADMIN_READ_KEY?: string; // 管理画面用。Stripeの閲覧権限だけを持つ別キー。
     STRIPE_WEBHOOK_SECRET: string;
     STRIPE_PRICE_STANDARD: string;
     // 年払い。設定していなければ、画面に年払いの選択肢が出ない。

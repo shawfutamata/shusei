@@ -16,12 +16,14 @@ export type RecordKind = {
   /** 削除の前に消す子。? はその行の rowid。 */
   beforeDelete?: string[];
   /** 画像や外部キーの後始末が専用の処理に寄っているもの。 */
-  remove?: 'member' | 'request' | 'ad';
+  remove?: 'member' | 'request' | 'ad' | 'meeting-venue' | 'meeting-automation' | 'meeting-venue-automation' | 'meeting-network-cache' | 'mail-draft';
   invalidateSql?: string;
   invalidateWarning?: string;
   deleteWarning?: string;
   /** 見せるが、書き換えない列。主キーは別に固定で編集不可。 */
   readonly?: string[];
+  /** For narrowly scoped admin configuration edits, only these fields are editable. */
+  editOnly?: readonly string[];
   /** 名前の規則に加えて隠す列。 */
   secret?: string[];
 };
@@ -162,11 +164,10 @@ export const recordKinds: RecordKind[] = [
   { key: 'ad-gifts', table: 'ad_gifts', group: '広告', label: '広告の無料日数', access: 'content', order: 'created_at',
     note: '会員が持っている無料日数の記録です。会員詳細の「無料券を取り消す」も残しています。',
     deleteWarning: `この無料日数の記録を消します。${gone}` },
-  { key: 'gacha-days', table: 'gacha_days', group: '広告', label: '抽選の記録', access: 'view-delete', order: 'drawn_at',
-    note: '誰がいつ抽選したかの記録です。広告の画面には新しい券の呼び方を出していません。',
-    deleteWarning: `この抽選の記録を消します。${gone}` },
-  { key: 'gacha-draws', table: 'gacha_draws', group: '広告', label: '古い抽選の記録', access: 'view-delete', order: 'drawn_at',
-    note: '以前の抽選の記録です。いまの抽選は「抽選の記録」を見てください。', deleteWarning: `この古い記録を消します。${gone}` },
+  { key: 'gacha-days', table: 'gacha_days', group: '広告', label: '抽選の記録', access: 'view', order: 'drawn_at',
+    note: '誰がいつ抽選したかの記録です。削除すると同日の再抽選が可能になるため、編集・削除はできません。' },
+  { key: 'gacha-draws', table: 'gacha_draws', group: '広告', label: '古い抽選の記録', access: 'view', order: 'drawn_at',
+    note: '以前の抽選結果です。過去の結果として保護します。いまの抽選は「抽選の記録」を見てください。' },
 
   { key: 'feedback', table: 'feedback', group: 'ご意見', label: 'ご意見', access: 'content', order: 'created_at',
     note: '届いたご意見の本文を直し、消せます。読んだ印はご意見一覧のボタンもそのままです。',
@@ -179,13 +180,12 @@ export const recordKinds: RecordKind[] = [
   { key: 'mail-templates', table: 'mail_templates', group: 'メール', label: 'メールの文面テンプレート', access: 'content', order: 'updated_at',
     note: 'お知らせメールの下書き文面です。送信そのものはメール配信の画面で行います。',
     deleteWarning: `このテンプレートを消します。${gone}` },
-  { key: 'mail-campaigns', table: 'mail_campaigns', group: 'メール', label: 'メール配信の履歴', access: 'content', order: 'created_at',
-    note: '件名と本文を直せます。状態や送信数は、二重に送らないようここからは変えません。送信操作はメール配信の画面です。',
-    beforeDelete: ['DELETE FROM mail_campaign_recipients WHERE campaign_id IN (SELECT id FROM mail_campaigns WHERE rowid = ?)'],
-    deleteWarning: `この配信の履歴を消します。相手の受信箱からは消えません。${gone}`,
-    readonly: ['status', 'scheduled_at', 'sent_at', 'target_count', 'success_count', 'failure_count', 'skipped_count', 'created_by', 'error_message', 'audience'] },
-  { key: 'mail-recipients', table: 'mail_campaign_recipients', group: 'メール', label: 'メールの宛先ごと', access: 'view-delete', order: 'sent_at',
-    note: '誰に送ったか、届いたかです。宛先の書き換えはしません。', deleteWarning: `この宛先の記録を消します。送ったメール自体は消えません。${gone}` },
+  { key: 'mail-campaigns', table: 'mail_campaigns', group: 'メール', label: 'メール配信の履歴', access: 'content', order: 'created_at', remove: 'mail-draft',
+    editOnly: ['subject', 'body'],
+    note: '未送信かつ宛先未確定の下書きだけ編集・削除できます。予約や送信状況の操作はメール配信の専用画面で行い、宛先と送信結果はここでは変えません。',
+    deleteWarning: `宛先未確定の下書きだけ削除します。${gone}` },
+  { key: 'mail-recipients', table: 'mail_campaign_recipients', group: 'メール', label: 'メールの宛先ごと', access: 'view', order: 'sent_at',
+    note: '誰に送ったか、届いたかです。送信済みの証跡と二重送信防止に使うので編集・削除はできません。' },
 
   { key: 'line-accounts', table: 'line_accounts', group: '連携', label: 'LINE連携', access: 'content', order: 'linked_at',
     note: '連携の有無、表示名、LINEで知らせるかどうかです。利用者IDは識別子なので表示します。トークンはここにはありません。',
@@ -289,23 +289,27 @@ export const recordKinds: RecordKind[] = [
     note: 'どの会員が、どの例会の誰に対応するかです。', deleteWarning: `この紐付けを消します。${gone}` },
   { key: 'meeting-wish-shares', table: 'meeting_wish_shares', group: '例会', label: '例会で希望を共有したか', access: 'content',
     note: '回答を他の参加者に共有したかどうかです。', deleteWarning: `この共有の記録を消します。${gone}` },
-  { key: 'meeting-venues', table: 'meeting_venues', group: '例会', label: '例会の会場', access: 'view', order: 'created_at',
-    note: '会場の名前とサイトです。追加や担当者の変更は、例会アンケートの会場設定で行います。権限の範囲は広げていません。' },
+  { key: 'meeting-venues', table: 'meeting_venues', group: '例会', label: '例会の会場', access: 'content', order: 'created_at',
+    editOnly: ['name', 'website', 'start_time'], remove: 'meeting-venue',
+    note: '会場名、開始時刻と、自動連携に使わないホームページを直せます。既定会場の接続先・会場識別子・利用権限はこの台帳では変えません。',
+    deleteWarning: '例会・ゴミ箱・担当者・自動準備が紐付いていない会場だけ削除できます。既定会場は削除できません。' },
   { key: 'meeting-event-venues', table: 'meeting_event_venues', group: '例会', label: '例会と会場の対応', access: 'view',
     note: 'どの例会がどの会場かです。付け替えは例会の画面で行います。' },
-  { key: 'meeting-operators', table: 'meeting_operators', group: '例会', label: '会場担当者', access: 'view', order: 'created_at',
-    note: '例会の会場だけを開ける人です。追加や削除は例会の会場設定で行い、ここでは見ることだけにしています。' },
+  { key: 'meeting-operators', table: 'meeting_operators', group: '例会', label: '会場担当者', access: 'content', order: 'created_at',
+    editOnly: ['email'],
+    note: 'メールアドレスを直すと、この会場の担当権限が旧アドレスから新アドレスへ移ります。担当会場は変更されません。招待メールは送信しません。',
+    deleteWarning: 'この担当者の、この会場だけの担当権限を取り消します。他の会場の担当権限は変わりません。' },
   { key: 'meeting-trash', table: 'meeting_trash', group: '例会', label: '例会のゴミ箱', access: 'view', order: 'deleted_at',
     note: 'ゴミ箱に入った例会です。戻す操作は例会の画面に残しています。' },
   { key: 'meeting-signup-drafts', table: 'meeting_signup_drafts', group: '例会', label: '例会登録の下書き', access: 'content', order: 'expires_at',
     note: '例会から登録する途中の会社情報です。', deleteWarning: `この下書きを消します。${gone}` },
-  { key: 'meeting-limits', table: 'meeting_submit_limits', group: '例会', label: '例会の送信回数', access: 'view-delete', order: 'expires',
-    note: '短時間に何回送ったかの制限です。', deleteWarning: 'この制限の記録を消します。すぐに再送できるようになります。元に戻せません。' },
-  { key: 'meeting-roster-claims', table: 'meeting_roster_claims', group: '例会', label: '名簿と回答の対応', access: 'view-delete',
-    note: '名簿の誰が、どの回答かです。', deleteWarning: `この対応を消します。${gone}` },
-  { key: 'meeting-guest-claims', table: 'meeting_guest_claims', group: '例会', label: 'ゲストと回答の対応', access: 'view-delete',
-    note: 'ゲストの回答が誰に付いたかです。照合の値は識別に使うので、そのままは出しません。',
-    secret: ['identity_key'], deleteWarning: `この対応を消します。${gone}` },
+  { key: 'meeting-limits', table: 'meeting_submit_limits', group: '例会', label: '例会の送信回数', access: 'view', order: 'expires',
+    note: '短時間に何回送ったかの制限です。制限の回避や回答重複を防ぐため編集・削除はできません。' },
+  { key: 'meeting-roster-claims', table: 'meeting_roster_claims', group: '例会', label: '名簿と回答の対応', access: 'view',
+    note: '同じ名簿の人が重複回答しないための対応です。対応だけを編集・削除せず、必要なときは回答の管理機能を使います。' },
+  { key: 'meeting-guest-claims', table: 'meeting_guest_claims', group: '例会', label: 'ゲストと回答の対応', access: 'view',
+    note: '重複回答を防ぐ対応です。回答の管理機能と切り離して編集・削除はできません。照合の値も表示しません。',
+    secret: ['identity_key'] },
   { key: 'meeting-preanalysis-jobs', table: 'meeting_preanalysis_jobs', group: '例会', label: '例会の下準備', access: 'view-delete', order: 'dispatch_at',
     note: 'マッチングの下準備の進み具合です。作業用の識別子は出しません。', secret: ['lease_id'],
     deleteWarning: `この下準備の仕事を消します。${gone}` },
@@ -318,18 +322,27 @@ export const recordKinds: RecordKind[] = [
     note: '分析が同じ計算を繰り返さないための控えです。', deleteWarning: `この控えを消します。次の分析で作り直します。${gone}` },
   { key: 'meeting-analysis-archives', table: 'meeting_analysis_archives', group: '例会', label: '例会分析の過去結果', access: 'view-delete', order: 'started_at',
     note: '以前の分析結果です。', deleteWarning: `この過去結果を消します。${gone}` },
-  { key: 'meeting-network-cache', table: 'meeting_network_cache', group: '例会', label: '例会ネットワークの控え', access: 'view-delete', order: 'expires_at',
-    note: '会員どうしの関係を短時間覚えておく控えです。', secret: ['fingerprint'],
-    deleteWarning: `この控えを消します。${gone}` },
+  { key: 'meeting-network-cache', table: 'meeting_network_cache', group: '例会', label: '例会ネットワークの控え', access: 'content', order: 'expires_at',
+    editOnly: ['expires_at'], remove: 'meeting-network-cache',
+    note: '完了した一時データの有効期限だけ短くできます（UNIXミリ秒、0は即時失効）。結果の本文・照合値は改変せず、実行中の処理には触れません。', secret: ['fingerprint'],
+    deleteWarning: `処理中でない控えを消します。次に使うと再計算します。${gone}` },
   { key: 'meeting-preparations', table: 'meeting_preparations', group: '例会', label: '例会の自動準備', access: 'view', order: 'source_key',
-    note: '開催日の自動準備です。実行は例会の自動準備の画面で行います。接続情報はこの表にはありません。' },
-  { key: 'meeting-automation', table: 'meeting_automation_settings', group: '例会', label: '自動準備の設定', access: 'view',
-    note: '自動準備を使うか、締切、テーブル数です。接続情報（ログインURLの暗号）は出しません。変更は例会の画面で行います。',
+    note: '取込元の日程・実行履歴は上書きしません。例会未作成かつ未実行の予定だけ取り消せます。取り消し済みの印を残して自動取込時の再作成を防ぎます。',
+    invalidateSql: "UPDATE meeting_preparations SET status='cancelled' WHERE rowid=? AND meeting_id IS NULL AND status IN ('scheduled','schedule_changed') AND lock_until < (julianday('now') - 2440587.5) * 86400000",
+    invalidateWarning: 'まだ例会を作っていない準備を取り消します。自動取込でこの予定が復活しないよう、取り消した印は残ります。' },
+  { key: 'meeting-automation', table: 'meeting_automation_settings', group: '例会', label: '自動準備の設定', access: 'content',
+    editOnly: ['enabled', 'minutes', 'tables'], remove: 'meeting-automation',
+    note: '自動準備の有効・無効、締切、テーブル数を変更できます。接続情報は表示も編集もできません。削除では、自動準備を停止し、設定と接続情報を初期化します。',
+    deleteWarning: '自動準備を停止し、締切・テーブル数を既定に戻し、接続情報を削除します。作成済みの例会は削除しません。',
     secret: ['connection'] },
-  { key: 'meeting-venue-automation', table: 'meeting_venue_automation', group: '例会', label: '会場ごとの自動準備', access: 'view',
-    note: '会場ごとの自動準備です。接続情報は出しません。', secret: ['connection'] },
-  { key: 'meeting-qr', table: 'meeting_qr_settings', group: '例会', label: '例会QRのテーブル数', access: 'view',
-    note: 'QRに載せるテーブル数です。変更は例会の画面で行います。' },
+  { key: 'meeting-venue-automation', table: 'meeting_venue_automation', group: '例会', label: '会場ごとの自動準備', access: 'content',
+    editOnly: ['tables'], remove: 'meeting-venue-automation',
+    note: '手動運用の会場では既定のQRテーブル数だけ変更できます。自動接続は有効にできません。接続情報は出しません。',
+    deleteWarning: '無効になっている会場別設定だけを削除し、既定値に戻します。既存のQR個別設定と例会は残ります。', secret: ['connection'] },
+  { key: 'meeting-qr', table: 'meeting_qr_settings', group: '例会', label: '例会QRのテーブル数', access: 'content',
+    editOnly: ['tables'],
+    note: 'QRに載せるテーブル数の個別設定です。削除すると会場の既定値に戻ります。',
+    deleteWarning: 'この例会のテーブル数の個別設定を消します。例会や登録された回答は削除しません。' },
 ];
 
 export function recordKind(key: string) {

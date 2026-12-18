@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import AdminRecordMedia from './AdminRecordMedia';
 
 type KindInfo = {
   key: string; group: string; label: string; note: string; access: string;
@@ -54,6 +55,7 @@ export function RecordEditor({ kind, id, onClose, onSaved, allowDelete = true, e
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const [cleanupPending, setCleanupPending] = useState(false);
   const [confirming, setConfirming] = useState<'delete' | 'invalidate' | ''>('');
 
   useEffect(() => {
@@ -78,6 +80,8 @@ export function RecordEditor({ kind, id, onClose, onSaved, allowDelete = true, e
       if ((draft[field.name] ?? '') !== field.value) fields[field.name] = draft[field.name] ?? '';
     }
     if (!Object.keys(fields).length) return setError('変更はありません。');
+    if (kind === 'meeting-operators' && fields.email
+      && !window.confirm('この会場の担当権限を新しいメールアドレスに移します。よろしいですか？')) return;
     setBusy('save');
     setError('');
     const response = await fetch(`/api/admin/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, {
@@ -102,6 +106,12 @@ export function RecordEditor({ kind, id, onClose, onSaved, allowDelete = true, e
       setConfirming('');
       return setError(payload?.error ?? '削除できませんでした。');
     }
+    const result = await response.json().catch(() => null) as { cleanupPending?: number } | null;
+    if (result?.cleanupPending) {
+      setConfirming('');
+      setCleanupPending(true);
+      return;
+    }
     onSaved();
   }
 
@@ -124,14 +134,19 @@ export function RecordEditor({ kind, id, onClose, onSaved, allowDelete = true, e
   const body = <div className="admin-record-sheet">
     <div className="admin-record-sheet-head">
       <h2>{detail?.label ?? '記録'}</h2>
-      <button type="button" onClick={onClose}>閉じる</button>
+      <button type="button" onClick={cleanupPending ? onSaved : onClose}>閉じる</button>
     </div>
     {error && <p className="admin-record-error" role="alert">{error}</p>}
     {!detail && !error && <p className="admin-record-note">読み込んでいます…</p>}
-    {detail && <>
+    {cleanupPending && <div role="status" className="admin-record-confirm">
+      <p>記録は削除しました。一部の添付ファイルは消去待ちです。削除操作は繰り返さず、運用担当に確認してください。</p>
+      <button type="button" onClick={onSaved}>一覧へ戻る</button>
+    </div>}
+    {detail && !cleanupPending && <>
       <p className="admin-record-note">{detail.note}</p>
       <p className="admin-record-note">{detail.abilities}</p>
       {!!detail.secretsNote && <p className="admin-record-note">{detail.secretsNote}</p>}
+      <AdminRecordMedia key={`${kind}:${id}`} kind={kind} id={id} />
       <div className="admin-record-form">
         {detail.fields.map((field) => {
           const choices = field.editable ? choicesFor(kind, field.name, field.value) : null;
