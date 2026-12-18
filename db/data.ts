@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { adImageObjectKey, deleteMediaRefs, mediaRefsInstalled, newMediaVersion, refWrite, removeMediaObjects, requestMediaObjectKeys, requestPhotoKeys, requestVideoObjectKey } from './admin-media-storage';
 import { lineStatements } from './line-schema';
 import { ensureMailSchema } from './mail-schema';
 import { sendLineNotice } from './line-notifications';
@@ -236,7 +237,7 @@ function toMessages(rows: MessageRow[], userId: string): IntroductionMessage[] {
       ...row,
       senderAvatarUrl: avatarUrl(senderId, senderAvatarKey, senderAvatarVersion),
       mine: senderId === userId,
-      imageUrl: imageKey && !expired ? `/api/messages/${encodeURIComponent(row.id)}/image` : '',
+      imageUrl: imageKey && !expired ? `/api/messages/${encodeURIComponent(row.id)}/image${imageKey.includes('/admin-') ? `?v=${encodeURIComponent(imageKey.split('/').at(-1) ?? '')}` : ''}` : '',
       imageExpired: expired,
     };
   });
@@ -1082,8 +1083,8 @@ async function startSessionFor(memberId: string, now: string) {
   return { token, expiresAt };
 }
 
-export async function getMobileSessionAccess(token: string, options: { skipLineAuthorization?: boolean } = {}): Promise<{ user: SessionUser; membership: MembershipAccess } | null> {
-  await ensureDatabase();
+export async function getMobileSessionAccess(token: string, options: { skipLineAuthorization?: boolean; readOnly?: boolean } = {}): Promise<{ user: SessionUser; membership: MembershipAccess } | null> {
+  if (!options.readOnly) await ensureDatabase();
   if (token.length < 32 || token.length > 256) return null;
   const tokenHash = await hashMobileSecret(token);
   const now = new Date().toISOString();
@@ -1102,13 +1103,17 @@ export async function getMobileSessionAccess(token: string, options: { skipLineA
     if (!options.skipLineAuthorization) {
       try {
         const { checkLineAuthorization } = await import('./line-authorization');
-        if (await checkLineAuthorization(row.userId) !== 'valid') return null;
+        if (await checkLineAuthorization(row.userId, { readOnly: options.readOnly }) !== 'valid') return null;
       } catch { return null; }
     }
   }
   // 外部確認の途中でログアウト/解除されたsessionを、古いSELECT結果から復活させない。
-  const touched = await env.DB.prepare('UPDATE mobile_sessions SET last_seen_at=? WHERE token_hash=? AND member_id=? AND expires_at>? RETURNING token_hash')
-    .bind(new Date().toISOString(), tokenHash, row.userId, new Date().toISOString()).first();
+  const currentTime = new Date().toISOString();
+  const touched = options.readOnly
+    ? await env.DB.prepare('SELECT 1 FROM mobile_sessions WHERE token_hash=? AND member_id=? AND expires_at>?')
+      .bind(tokenHash, row.userId, currentTime).first()
+    : await env.DB.prepare('UPDATE mobile_sessions SET last_seen_at=? WHERE token_hash=? AND member_id=? AND expires_at>? RETURNING token_hash')
+      .bind(currentTime, tokenHash, row.userId, currentTime).first();
   if (!touched) return null;
   const status = normalizeMembershipStatus(row.membershipStatus);
   return {
@@ -1271,8 +1276,9 @@ export async function deleteMobileAccount(user: SessionUser) {
   const blockedMessage = '共有のやり取り・紹介特典・広告・課金・例会の記録があるため、自動退会は完了していません。データは削除していません。運営に退会手続きをお問い合わせください。';
   if (!eligible) throw new Error(blockedMessage);
 
-  const requestIds = await env.DB.prepare('SELECT id, image_count AS imageCount FROM requests WHERE author_id = ?')
-    .bind(user.userId).all<{ id: string; imageCount: number }>();
+  const requestIds = await env.DB.prepare('SELECT id, image_count AS imageCount, image_version AS imageVersion, video_version AS videoVersion FROM requests WHERE author_id = ?')
+    .bind(user.userId).all<{ id: string; imageCount: number; imageVersion: number; videoVersion: number }>();
+  const requestKeys = (await Promise.all(requestIds.results.map(requestMediaObjectKeys))).flat();
   const deletes = [
     'DELETE FROM push_subscriptions WHERE member_id = ?1',
     'DELETE FROM mobile_push_tokens WHERE member_id = ?1',
@@ -1298,6 +1304,9 @@ export async function deleteMobileAccount(user: SessionUser) {
     'DELETE FROM request_reports WHERE reporter_id = ?1',
     'DELETE FROM matching_surveys WHERE member_id = ?1',
     'DELETE FROM request_comments WHERE member_id = ?1',
+    ...(await mediaRefsInstalled() ? [
+    "DELETE FROM admin_media_refs WHERE slot_group IN ('request-photos','request-video') AND record_id IN (SELECT id FROM requests WHERE author_id = ?1)",
+    ] : []),
     'DELETE FROM requests WHERE author_id = ?1',
     'DELETE FROM feedback WHERE member_id = ?1',
     'DELETE FROM mail_campaign_recipients WHERE member_id = ?1',
@@ -1325,10 +1334,7 @@ export async function deleteMobileAccount(user: SessionUser) {
   if (!results.at(-1)?.meta.changes) throw new Error(blockedMessage);
 
   // 2枚目以降の写真と動画も対象。DBの削除が成立するまではR2に触らない。
-  const objectKeys = [member.avatarKey, ...requestIds.results.flatMap(({ id, imageCount }) => [
-    requestVideoKey(id),
-    ...Array.from({ length: Math.max(1, imageCount || 0) }, (_, index) => [requestImageKey(id, 'thumb', index), requestImageKey(id, 'full', index)]).flat(),
-  ])].filter(Boolean);
+  const objectKeys = [member.avatarKey, ...requestKeys].filter(Boolean);
   const imageResults = await Promise.allSettled(objectKeys.map((key) => env.AVATARS.delete(key)));
   if (imageResults.some((result) => result.status === 'rejected')) {
     // R2とD1は同じトランザクションにできない。完全消去と偽って成功を返さない。
@@ -1545,29 +1551,36 @@ export async function updateMemberProfile(user: SessionUser, input: { displayNam
   await upsertMember(user);
   const existing = await env.DB.prepare('SELECT avatar_key AS avatarKey, avatar_version AS avatarVersion FROM members WHERE id = ?')
     .bind(user.userId).first<{ avatarKey: string; avatarVersion: number }>();
-  let avatarKey = existing?.avatarKey ?? '';
-  let avatarVersion = existing?.avatarVersion ?? 0;
+  if (!existing) throw new Error('会員情報が見つかりませんでした。');
+  const avatarKey = input.avatar ? `member-photos/${user.userId}/update-${crypto.randomUUID()}` : existing.avatarKey;
+  const avatarVersion = input.avatar ? newMediaVersion(existing.avatarVersion) : existing.avatarVersion;
   if (input.avatar) {
-    avatarKey = `member-photos/${user.userId}`;
-    avatarVersion = Date.now();
     await env.AVATARS.put(avatarKey, input.avatar.bytes, {
       httpMetadata: { contentType: input.avatar.contentType },
       customMetadata: { ownerId: user.userId },
     });
   }
-  // display_name もここで書き替える。upsertMember はセッションが持っている名前を
-  // 書き戻すが、その名前は毎回このテーブルから読んだものなので、上書き合戦にならない。
-  // 呼ぶ順番も upsertMember → UPDATE なので、新しい名前が最後に残る。
-  await env.DB.prepare(`UPDATE members SET display_name = ?, name_kana = ?,
+  // 写真を選び直したときだけ世代を変える。運営や別端末の更新が先なら上書きしない。
+  const avatarSet = input.avatar ? ', avatar_key = ?, avatar_version = ?' : '';
+  const avatarGuard = input.avatar ? ' AND avatar_key = ? AND avatar_version = ?' : '';
+  const result = await env.DB.prepare(`UPDATE members SET display_name = ?, name_kana = ?,
     company = ?, company_kana = ?, venue = ?, position_title = ?,
     business_area = ?, primary_industry = ?, industries_json = ?, notify_industries = ?, annual_revenue_band = ?,
-    facebook_url = ?, company_pr = ?, avatar_key = ?, avatar_version = ? WHERE id = ?`)
+    facebook_url = ?, company_pr = ?${avatarSet} WHERE id = ?${avatarGuard}`)
     .bind(input.displayName, input.nameKana,
       input.company, input.companyKana, input.venue, input.positionTitle, input.businessArea,
       input.industries[0] ?? '', JSON.stringify(input.industries), JSON.stringify(input.notifyIndustries), input.annualRevenueBand,
-      cleanFacebookUrl(input.facebookUrl), input.companyPr, avatarKey, avatarVersion, user.userId).run();
+      cleanFacebookUrl(input.facebookUrl), input.companyPr, ...(input.avatar ? [avatarKey, avatarVersion] : []), user.userId,
+      ...(input.avatar ? [existing.avatarKey, existing.avatarVersion] : [])).run();
+  if (!result.meta.changes) {
+    if (input.avatar) await removeMediaObjects([avatarKey]);
+    throw new Error('写真が別の画面で変更されました。開き直してお試しください。');
+  }
+  if (input.avatar) await removeMediaObjects([existing.avatarKey]);
   await env.DB.prepare('UPDATE line_data_origins SET name_from_line=0 WHERE member_id=?').bind(user.userId).run();
-  return avatarUrl(user.userId, avatarKey, avatarVersion);
+  const current = input.avatar ? { avatarKey, avatarVersion } : await env.DB.prepare('SELECT avatar_key AS avatarKey, avatar_version AS avatarVersion FROM members WHERE id = ?')
+    .bind(user.userId).first<{ avatarKey: string; avatarVersion: number }>();
+  return avatarUrl(user.userId, current?.avatarKey ?? '', current?.avatarVersion ?? 0);
 }
 
 export type RequestImageUpload = { thumb: { bytes: ArrayBuffer; contentType: string }; full: { bytes: ArrayBuffer; contentType: string } };
@@ -1682,45 +1695,47 @@ export async function updateRequest(user: SessionUser, id: string, input: {
   industryTags: string[]; deadline: string; status: string; images?: RequestImageUpload[];
 }) {
   await upsertMember(user);
-  const own = await env.DB.prepare('SELECT image_count AS imageCount FROM requests WHERE id = ? AND author_id = ?')
-    .bind(id, user.userId).first<{ imageCount: number }>();
+  const own = await env.DB.prepare('SELECT image_count AS imageCount, image_version AS imageVersion FROM requests WHERE id = ? AND author_id = ?')
+    .bind(id, user.userId).first<{ imageCount: number; imageVersion: number }>();
   if (!own) throw new Error('この案件は編集できません。');
 
   const { level } = await getMemberRank(user.userId);
-  let imageSet = '';
-  const imageBinds: (string | number)[] = [];
-  const images = input.images ?? [];
-  if (images.length) {
-    // 選び直したぶんで全部入れ替える。前より枚数が減ったときに、古い写真が
-    // 残って見えてしまわないよう、余ったキーはあとで消す。
-    const kept = images.slice(0, photoLimit(level));
-    const version = Date.now();
-    await Promise.all(kept.flatMap((image, index) => [
-      env.AVATARS.put(requestImageKey(id, 'thumb', index), image.thumb.bytes, {
-        httpMetadata: { contentType: image.thumb.contentType },
-        customMetadata: { ownerId: user.userId, requestId: id },
-      }),
-      env.AVATARS.put(requestImageKey(id, 'full', index), image.full.bytes, {
-        httpMetadata: { contentType: image.full.contentType },
-        customMetadata: { ownerId: user.userId, requestId: id },
-      }),
-    ]));
-    for (let index = kept.length; index < (own.imageCount ?? 0); index += 1) {
-      await Promise.allSettled([
-        env.AVATARS.delete(requestImageKey(id, 'thumb', index)),
-        env.AVATARS.delete(requestImageKey(id, 'full', index)),
-      ]);
-    }
-    imageSet = ', image_version = ?, image_count = ?';
-    imageBinds.push(version, kept.length);
+  const images = (input.images ?? []).slice(0, photoLimit(level));
+  const immutable = Boolean(images.length) && await mediaRefsInstalled();
+  const version = immutable ? newMediaVersion(own.imageVersion) : Date.now();
+  const uuid = crypto.randomUUID();
+  const previous = images.length ? await requestPhotoKeys(id, own.imageVersion, own.imageCount) : [];
+  const keys = images.map((_, i) => ({
+    full: immutable ? `request-images/${id}/update-${uuid}/${i}` : requestImageKey(id, 'full', i),
+    thumb: immutable ? `request-thumbs/${id}/update-${uuid}/${i}` : requestImageKey(id, 'thumb', i),
+  }));
+  // 新しい世代だけを作り、従来の画像を上書きしない。複数の更新が重なっても、勝った版を消さない。
+  const writes = await Promise.allSettled(images.flatMap((image, i) => [
+    env.AVATARS.put(keys[i].thumb, image.thumb.bytes, {
+      httpMetadata: { contentType: image.thumb.contentType }, customMetadata: { ownerId: user.userId, requestId: id },
+    }),
+    env.AVATARS.put(keys[i].full, image.full.bytes, {
+      httpMetadata: { contentType: image.full.contentType }, customMetadata: { ownerId: user.userId, requestId: id },
+    }),
+  ]));
+  const keyList = (set: typeof keys) => set.flatMap((p) => [p.full, p.thumb]);
+  if (writes.some((write) => write.status === 'rejected')) {
+    if (immutable) await removeMediaObjects(keyList(keys));
+    throw new Error('写真を保存できませんでした。');
   }
-
-  await env.DB.prepare(`UPDATE requests SET category = CASE WHEN ? IS NULL THEN ? ELSE category END, work_intent = COALESCE(?, work_intent), title = ?, description = ?,
-    budget_label = ?, budget_band = ?, area = ?, industry_tags = ?, deadline = ?, status = ?${imageSet}
-    WHERE id = ? AND author_id = ?`)
+  const updated = env.DB.prepare(`UPDATE requests SET category = CASE WHEN ? IS NULL THEN ? ELSE category END, work_intent = COALESCE(?, work_intent), title = ?, description = ?,
+    budget_label = ?, budget_band = ?, area = ?, industry_tags = ?, deadline = ?, status = ?${images.length ? ', image_version = ?, image_count = ?' : ''}
+    WHERE id = ? AND author_id = ?${immutable ? ' AND image_version = ?' : ''}`)
     .bind(input.intent ?? null, input.category, input.intent ?? null, input.title, input.description.slice(0, descriptionLimit(level)),
       input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), input.deadline,
-      input.status === 'closed' ? 'closed' : 'open', ...imageBinds, id, user.userId).run();
+      input.status === 'closed' ? 'closed' : 'open', ...(images.length ? [version, images.length] : []), id, user.userId,
+      ...(immutable ? [own.imageVersion] : []));
+  const [result] = immutable ? await env.DB.batch([updated, refWrite(id, 'request-photos', version, keys)]) : [await updated.run()];
+  if (!result.meta.changes) {
+    if (immutable) await removeMediaObjects(keyList(keys));
+    throw new Error('案件が別の画面で変更されました。開き直してお試しください。');
+  }
+  await removeMediaObjects(keyList(previous).filter((old) => !keyList(keys).includes(old)));
 }
 
 /**
@@ -1731,9 +1746,11 @@ export async function updateRequest(user: SessionUser, id: string, input: {
  */
 export async function deleteRequest(user: SessionUser, id: string) {
   await upsertMember(user);
-  const own = await env.DB.prepare('SELECT image_count AS imageCount, video_version AS videoVersion FROM requests WHERE id = ? AND author_id = ?')
-    .bind(id, user.userId).first<{ imageCount: number; videoVersion: number }>();
+  const own = await env.DB.prepare('SELECT id, image_count AS imageCount, image_version AS imageVersion, video_version AS videoVersion FROM requests WHERE id = ? AND author_id = ?')
+    .bind(id, user.userId).first<{ id: string; imageCount: number; imageVersion: number; videoVersion: number }>();
   if (!own) throw new Error('この案件は削除できません。');
+  const related = await env.DB.prepare("SELECT n.image_key AS key FROM introduction_messages n JOIN introductions i ON i.id = n.introduction_id WHERE i.request_id = ? AND n.image_key <> ''").bind(id).all<{ key: string }>();
+  const keys = [...await requestMediaObjectKeys(own), ...related.results.map((row) => row.key)];
 
   await env.DB.batch([
     env.DB.prepare('DELETE FROM request_reports WHERE request_id = ?').bind(id),
@@ -1742,14 +1759,11 @@ export async function deleteRequest(user: SessionUser, id: string) {
     env.DB.prepare('DELETE FROM introduction_messages WHERE introduction_id IN (SELECT id FROM introductions WHERE request_id = ?)').bind(id),
     env.DB.prepare('DELETE FROM introductions WHERE request_id = ?').bind(id),
     env.DB.prepare('DELETE FROM requests WHERE id = ? AND author_id = ?').bind(id, user.userId),
+    ...await deleteMediaRefs(id, 'request'),
   ]);
 
   // R2の後片づけ。ここが失敗しても投稿は消えているので、握りつぶしてよい。
-  const keys = [requestVideoKey(id)];
-  for (let index = 0; index < Math.max(1, own.imageCount ?? 0); index += 1) {
-    keys.push(requestImageKey(id, 'thumb', index), requestImageKey(id, 'full', index));
-  }
-  await Promise.allSettled(keys.map((key) => env.AVATARS.delete(key)));
+  await removeMediaObjects(keys);
 }
 
 export async function savePushSubscription(user: SessionUser, subscription: PushSubscription) {
@@ -2332,7 +2346,9 @@ function requestVideoKey(id: string) {
 /** 保存した動画を読み出す。 */
 export async function getRequestVideo(id: string) {
   await ensureDatabase();
-  return env.AVATARS.get(requestVideoKey(id));
+  const row = await env.DB.prepare('SELECT video_version AS version FROM requests WHERE id = ?').bind(id).first<{ version: number }>();
+  const key = row && await requestVideoObjectKey(id, row.version);
+  return key ? env.AVATARS.get(key) : null;
 }
 
 /** 動画のURL。版番号つきなので1年キャッシュできる。 */
@@ -2351,7 +2367,8 @@ export async function getRequestImage(id: string, size: 'thumb' | 'full', index 
   const row = await env.DB.prepare('SELECT image_version AS imageVersion, image_count AS imageCount FROM requests WHERE id = ?')
     .bind(id).first<{ imageVersion: number; imageCount: number }>();
   if (!row?.imageVersion || index >= Math.max(1, row.imageCount)) return null;
-  return env.AVATARS.get(requestImageKey(id, size, index));
+  const photo = (await requestPhotoKeys(id, row.imageVersion, row.imageCount))[index];
+  return photo ? env.AVATARS.get(photo[size]) : null;
 }
 
 /**
@@ -3075,9 +3092,23 @@ export async function updateAdSlot(memberId: string, id: string, input: AdConten
     .bind(id, memberId).first<{ imageVersion: number }>();
   if (!owned) throw new Error('この枠は編集できません。');
 
-  const imageVersion = input.image ? await putAdImage(id, memberId, input.image) : owned.imageVersion;
-  await env.DB.prepare('UPDATE ad_slots SET title = ?, description = ?, link_url = ?, image_version = ? WHERE id = ?')
-    .bind(cleanAdTitle(input.title), cleanAdDescription(input.description), cleanAdLink(input.linkUrl), imageVersion, id).run();
+  const previousImage = input.image ? await adImageObjectKey(id, owned.imageVersion) : '';
+  const immutable = Boolean(input.image) && await mediaRefsInstalled();
+  const key = immutable ? `ad-images/${id}/update-${crypto.randomUUID()}` : '';
+  const imageVersion = input.image ? (immutable ? newMediaVersion(owned.imageVersion) : await putAdImage(id, memberId, input.image)) : owned.imageVersion;
+  if (input.image && immutable) await env.AVATARS.put(key, input.image.bytes, {
+    httpMetadata: { contentType: input.image.contentType }, customMetadata: { ownerId: memberId, adSlotId: id },
+  });
+  const update = env.DB.prepare(`UPDATE ad_slots SET title = ?, description = ?, link_url = ?${input.image ? ', image_version = ?' : ''}
+     WHERE id = ? AND member_id = ? AND status IN ('reserved', 'active')${immutable ? ' AND image_version = ?' : ''}`)
+    .bind(cleanAdTitle(input.title), cleanAdDescription(input.description), cleanAdLink(input.linkUrl),
+      ...(input.image ? [imageVersion] : []), id, memberId, ...(immutable ? [owned.imageVersion] : []));
+  const [result] = immutable ? await env.DB.batch([update, refWrite(id, 'ad-image', imageVersion, key)]) : [await update.run()];
+  if (!result.meta.changes) {
+    await removeMediaObjects([key]);
+    throw new Error('広告が別の画面で変更されました。開き直してお試しください。');
+  }
+  if (immutable) await removeMediaObjects([previousImage]);
 }
 
 /** バナーの画像を置く。版番号を返す（URLに入れて1年キャッシュするため）。 */
@@ -3103,7 +3134,8 @@ export async function getAdImage(id: string) {
   const row = await env.DB.prepare('SELECT image_version AS imageVersion FROM ad_slots WHERE id = ?')
     .bind(id).first<{ imageVersion: number }>();
   if (!row?.imageVersion) return null;
-  return env.AVATARS.get(adImageKey(id));
+  const key = await adImageObjectKey(id, row.imageVersion);
+  return key ? env.AVATARS.get(key) : null;
 }
 
 /**
@@ -3567,8 +3599,8 @@ export async function listAdGifts(memberId: string) {
 }
 
 /** 管理画面に出す、配った結果のまとめ。**「今月」と「通算」の両方を出す。** */
-export async function gachaSummary() {
-  await ensureDatabase();
+export async function gachaSummary(readOnly = false) {
+  if (!readOnly) await ensureDatabase();
   const month = `${jstMonth()}%`;
   const bySeason = await env.DB.prepare(`SELECT season, COUNT(*) AS draws, COALESCE(SUM(days), 0) AS days
     FROM gacha_days WHERE day LIKE ? GROUP BY season`)

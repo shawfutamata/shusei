@@ -1,18 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import AdminRecordMedia from './AdminRecordMedia';
+import AdminRecordHistory from './AdminRecordHistory';
 
 type KindInfo = {
   key: string; group: string; label: string; note: string; access: string;
-  abilities: string; canEdit: boolean; canDelete: boolean; canInvalidate: boolean;
+  abilities: string; canEdit: boolean; canDelete: boolean; canInvalidate: boolean; supportsHistory?: boolean;
 };
 
-type RecordRow = { id: string; title: string; body: string; meta: string[] };
+type RecordRow = { id: string; title: string; body: string; meta: string[]; history?: { hidden: boolean; corrected: boolean } | null };
 
 type Field = { name: string; label: string; value: string; input: 'text' | 'long' | 'number' | 'bool'; editable: boolean };
 
 type RecordDetail = KindInfo & {
-  id: string; deleteWarning: string; invalidateWarning: string; secretsNote: string; fields: Field[];
+  id: string; deleteWarning: string; invalidateWarning: string; secretsNote: string; fields: Field[]; historyEligible?: boolean;
 };
 
 const CHOICES: Record<string, { value: string; label: string }[]> = {
@@ -47,13 +49,14 @@ function boolText(name: string, value: string) {
   return on ? 'はい' : 'いいえ';
 }
 
-export function RecordEditor({ kind, id, onClose, onSaved, allowDelete = true, embedded = false }: {
-  kind: string; id: string; onClose: () => void; onSaved: () => void; allowDelete?: boolean; embedded?: boolean;
+export function RecordEditor({ kind, id, onClose, onSaved, onHistoryChange, allowDelete = true, embedded = false }: {
+  kind: string; id: string; onClose: () => void; onSaved: () => void; onHistoryChange?: () => void; allowDelete?: boolean; embedded?: boolean;
 }) {
   const [detail, setDetail] = useState<RecordDetail | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const [cleanupPending, setCleanupPending] = useState(false);
   const [confirming, setConfirming] = useState<'delete' | 'invalidate' | ''>('');
 
   useEffect(() => {
@@ -78,6 +81,8 @@ export function RecordEditor({ kind, id, onClose, onSaved, allowDelete = true, e
       if ((draft[field.name] ?? '') !== field.value) fields[field.name] = draft[field.name] ?? '';
     }
     if (!Object.keys(fields).length) return setError('変更はありません。');
+    if (kind === 'meeting-operators' && fields.email
+      && !window.confirm('この会場の担当権限を新しいメールアドレスに移します。よろしいですか？')) return;
     setBusy('save');
     setError('');
     const response = await fetch(`/api/admin/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, {
@@ -102,6 +107,12 @@ export function RecordEditor({ kind, id, onClose, onSaved, allowDelete = true, e
       setConfirming('');
       return setError(payload?.error ?? '削除できませんでした。');
     }
+    const result = await response.json().catch(() => null) as { cleanupPending?: number } | null;
+    if (result?.cleanupPending) {
+      setConfirming('');
+      setCleanupPending(true);
+      return;
+    }
     onSaved();
   }
 
@@ -124,14 +135,20 @@ export function RecordEditor({ kind, id, onClose, onSaved, allowDelete = true, e
   const body = <div className="admin-record-sheet">
     <div className="admin-record-sheet-head">
       <h2>{detail?.label ?? '記録'}</h2>
-      <button type="button" onClick={onClose}>閉じる</button>
+      <button type="button" onClick={cleanupPending ? onSaved : onClose}>閉じる</button>
     </div>
     {error && <p className="admin-record-error" role="alert">{error}</p>}
     {!detail && !error && <p className="admin-record-note">読み込んでいます…</p>}
-    {detail && <>
+    {cleanupPending && <div role="status" className="admin-record-confirm">
+      <p>記録は削除しました。一部の添付ファイルは消去待ちです。削除操作は繰り返さず、運用担当に確認してください。</p>
+      <button type="button" onClick={onSaved}>一覧へ戻る</button>
+    </div>}
+    {detail && !cleanupPending && <>
       <p className="admin-record-note">{detail.note}</p>
       <p className="admin-record-note">{detail.abilities}</p>
       {!!detail.secretsNote && <p className="admin-record-note">{detail.secretsNote}</p>}
+      <AdminRecordMedia key={`${kind}:${id}`} kind={kind} id={id} />
+      {detail.historyEligible && <AdminRecordHistory key={`${kind}:${id}:history`} kind={kind} id={id} onChange={onHistoryChange} />}
       <div className="admin-record-form">
         {detail.fields.map((field) => {
           const choices = field.editable ? choicesFor(kind, field.name, field.value) : null;
@@ -186,6 +203,8 @@ export default function RecordsDesk({ groupsKey = '' }: { groupsKey?: string }) 
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [showHidden, setShowHidden] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -205,7 +224,7 @@ export default function RecordsDesk({ groupsKey = '' }: { groupsKey?: string }) 
     if (!kind) return;
     let alive = true;
     const timer = window.setTimeout(() => {
-      fetch(`/api/admin/records/${encodeURIComponent(kind)}?q=${encodeURIComponent(term)}`)
+      fetch(`/api/admin/records/${encodeURIComponent(kind)}?q=${encodeURIComponent(term)}&offset=${offset}`)
         .then((response) => response.ok ? response.json() : Promise.reject(new Error('読み込めませんでした')))
         .then((data) => {
           if (!alive) return;
@@ -219,25 +238,35 @@ export default function RecordsDesk({ groupsKey = '' }: { groupsKey?: string }) 
         .catch(() => { if (alive) setError('読み込めませんでした。'); });
     }, term ? 200 : 0);
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [kind, term, reloadKey]);
+  }, [kind, term, offset, reloadKey]);
+
+  const visibleRows = showHidden ? rows : rows.filter(row => !row.history?.hidden);
+  const hiddenCount = rows.length - rows.filter(row => !row.history?.hidden).length;
 
   return <section className="admin-records">
     <label className="admin-record-pick">見たい記録
-      <select value={kind} onChange={(event) => { setKind(event.target.value); setOpenId(''); setTerm(''); }}>
+      <select value={kind} onChange={(event) => { setKind(event.target.value); setOpenId(''); setTerm(''); setOffset(0); setShowHidden(false); setRows([]); setInfo(null); }}>
         {(kinds ?? []).map((item) => <option key={item.key} value={item.key}>{item.group}：{item.label}</option>)}
       </select>
     </label>
     {info && <p className="admin-record-note">{info.note}{info.abilities}</p>}
     <form className="admin-search" onSubmit={(event) => event.preventDefault()}>
-      <input value={term} onChange={(event) => setTerm(event.target.value)} placeholder="名前・本文・メールで探す" />
+      <input value={term} onChange={(event) => { setTerm(event.target.value); setOffset(0); }} placeholder="名前・本文・メールで探す" />
     </form>
     {error && <p className="admin-record-error" role="alert">{error}</p>}
     {missing && <p className="admin-record-note">この記録の表は、まだこの環境にありません。</p>}
-    {!missing && <p className="admin-record-count">{total.toLocaleString('ja-JP')}件</p>}
+    {!missing && <p className="admin-record-count">{total.toLocaleString('ja-JP')}件{info?.supportsHistory ? '（原本）' : ''}</p>}
+    {info?.supportsHistory && <label className="admin-record-note">
+      <input type="checkbox" checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />
+      台帳で非表示の記録も表示（このページ：{hiddenCount}件）
+    </label>}
     <ul className="admin-list">
-      {!rows.length && !missing && <li className="admin-empty">該当する記録はありません。</li>}
-      {rows.map((row) => <li key={row.id}>
-        <div className="admin-row-top"><b>{row.title}</b></div>
+      {!visibleRows.length && !missing && <li className="admin-empty">{hiddenCount ? 'このページの記録は非表示です。' : '該当する記録はありません。'}</li>}
+      {visibleRows.map((row) => <li key={row.id}>
+        <div className="admin-row-top"><b>{row.title}</b>
+          {row.history?.hidden && <small>台帳で非表示</small>}
+          {row.history?.corrected && <small>訂正あり</small>}
+        </div>
         {!!row.body && <p className="admin-body">{row.body}</p>}
         {!!row.meta.length && <p className="admin-meta">{row.meta.map((item) => <span key={item}>{item}</span>)}</p>}
         <div className="admin-actions">
@@ -245,6 +274,12 @@ export default function RecordsDesk({ groupsKey = '' }: { groupsKey?: string }) 
         </div>
       </li>)}
     </ul>
-    {!!openId && <RecordEditor kind={kind} id={openId} onClose={() => setOpenId('')} onSaved={() => { setOpenId(''); setReloadKey((value) => value + 1); }} />}
+    {!missing && total > 50 && <nav className="admin-actions" aria-label="記録のページ">
+      <button type="button" disabled={!offset} onClick={() => setOffset(value => Math.max(0, value - 50))}>前のページ</button>
+      <button type="button" disabled={offset + 50 >= total || offset >= 10000} onClick={() => setOffset(value => value + 50)}>次のページ</button>
+    </nav>}
+    {!!openId && <RecordEditor kind={kind} id={openId} onClose={() => setOpenId('')}
+      onHistoryChange={() => setReloadKey(value => value + 1)}
+      onSaved={() => { setOpenId(''); setReloadKey(value => value + 1); }} />}
   </section>;
 }

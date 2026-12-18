@@ -11,6 +11,8 @@ import {deleteMeeting,meetingTrash} from '../db/meeting-management';
 import {managementTest} from '../scripts/meeting-tests/management';
 import {matchAttendee} from '../app/meeting/matching';
 import {person} from '../scripts/meeting-tests/fixtures';
+// @ts-expect-error loaded as fixture text by esbuild
+import auditSchema from '../db/migrations/0011_admin_record_audit.sql';
 export default {async fetch(){try{
  const checks:string[]=[];const ok=(v:unknown,name:string)=>{if(!v)throw new Error(name);checks.push(name);};
  async function request(kind:'meetings'|'venues'|'automation',email:string|null,body?:Record<string,unknown>,query='',origin='https://test.example.com'){setTestAccess(email);const r=new Request('https://test.example.com/api'+query,{method:body?'POST':'GET',headers:body?{origin,'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined});return body?({meetings:POST,venues:venuePost,automation:autoPost}[kind])(r):({meetings:GET,venues:venueGet,automation:autoGet}[kind])(r);}
@@ -27,7 +29,12 @@ export default {async fetch(){try{
  ok((await request('meetings','operator@example.com',undefined,'?venue=hirunomeguro')).status===403,'foreign venue list denied');
  for(const action of ['update','delete','deadline','qr-tables','import','attendance','analyze','remove','publish'])ok((await request('meetings','operator@example.com',{action,id:own,confirmation:'Hiru fixture',title:'Changed',venue:'Changed',closesAt:Date.now()+600000,tables:2,people:[person('x')],consent:true,personId:'x',present:true,candidateId:'x'})).status===403,'foreign mutation denied: '+action);
  ok((await request('meetings','operator@example.com',{action:'create',venueId:'hirunomeguro',title:'x',venue:'x',closesAt:Date.now()+600000})).status===403,'foreign event creation denied');
- ok((await request('meetings','operator@example.com',{action:'update',id:other,title:'更新',venue:'別会場'})).status===200,'assigned event editable');
+ const change={action:'update',id:other,title:'更新',venue:'別会場'};
+ ok((await request('meetings','operator@example.com',change)).status===503&&(await meeting(other))?.title==='Other fixture','old meeting mutation fails closed when audit storage is unprepared');
+ for (const sql of String(auditSchema).split(';').map((part)=>part.trim()).filter(Boolean)) await env.DB.prepare(sql).run();
+ ok((await request('meetings','operator@example.com',change)).status===200,'assigned event editable');
+ const logged=await env.DB.prepare('SELECT record_kind, actor_member_id, outcome, target_ref FROM admin_record_audit').first<{record_kind:string;actor_member_id:string;outcome:string;target_ref:string}>();
+ ok(logged?.record_kind==='meeting-events'&&logged.actor_member_id==='test-operator@example.com'&&logged.outcome==='succeeded'&&logged.target_ref!==other,'legacy meeting update records the scoped human actor without raw target or edited title');
  ok((await meeting(own))?.title==='Hiru fixture','foreign event unchanged');
  ok((await request('meetings','operator@example.com',{action:'update',id:other,title:'不正',venue:'別会場'},'', 'https://evil.example.com')).status===403,'cross origin rejected');
  ok((await request('venues','operator@example.com',{action:'save',name:'unauthorized'})).status===403,'operator cannot provision or grant access');
@@ -71,6 +78,10 @@ export default {async fetch(){try{
  for(let i=0;i<600;i++)ok(await checkSubmissionLimit(own,'shared-wifi','read'),'shared Wi-Fi read '+i);
  const candidates=Array.from({length:200},(_,i)=>person('large-'+i,{industry:i===199?'印刷':'建築',services:i===199?'チラシ印刷':'内装工事'}));const matches=await matchAttendee({async run(){return {response:{matches:[]}};}},person('requester',{need:'印刷'}),candidates);ok(matches.some(c=>c.id==='large-199'),'matching can reach the last person of a 200 attendee list');
  await env.DB.prepare('UPDATE meeting_submit_limits SET count=12000').run();ok(await checkSubmissionLimit(own,'shared-wifi','read'),'200 attendees polling every 15 seconds retain Wi-Fi headroom');await env.DB.prepare('UPDATE meeting_submit_limits SET count=18000').run();ok(!await checkSubmissionLimit(own,'shared-wifi','read'),'Wi-Fi read limit remains bounded');await setQrTableCount(other,40);ok(await qrTableCount(other)===40,'large venue supports more than 26 QR tables');
+ const audit=(await env.DB.prepare('SELECT record_kind, operation, outcome FROM admin_record_audit').all<{record_kind:string;operation:string;outcome:string}>()).results;
+ ok(audit.some(r=>r.record_kind==='meeting-roster'&&r.operation==='import'&&r.outcome==='succeeded'),'roster import audit');
+ ok(audit.some(r=>r.record_kind==='meeting-trash'&&r.operation==='restore'&&r.outcome==='succeeded'),'restore audit');
+ ok(audit.some(r=>r.record_kind==='meeting-trash'&&r.operation==='delete'&&r.outcome==='succeeded'),'purge audit');
  const management=await managementTest();checks.push(...management.checks);
  return Response.json({pass:true,checks:checks.filter(c=>!c.startsWith('shared Wi-Fi read')),wifiReads:600});
  }catch(e){return Response.json({error:String(e),stack:e instanceof Error?e.stack:''},{status:500});}}};

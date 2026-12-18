@@ -1,10 +1,12 @@
 // 管理画面の台帳。getAdmin() を通ったAPIからだけ呼ぶ。
 // 秘密の列は SELECT しない。無効化で消すときも、値をレスポンスに載せない。
 import { env } from 'cloudflare:workers';
+import { annotationStates } from './admin-history-annotations';
+import { adminHistoryRef, adminHistorySourceValues, supportsAdminHistory } from './admin-history-refs';
+import { adImageObjectKey, mediaRefsInstalled, removeMediaObjects, requestMediaObjectKeys } from './admin-media-storage';
 import { columnIsSecret, columnLabels, recordKind, recordKinds, type RecordKind } from './admin-record-catalog';
 import { adminDeleteAd, adminDeleteRequest } from './admin';
-import { ensureDatabase } from './data';
-import { ensureMeetings } from './meetings';
+import { deleteRecordConfig, recordConfigCanDelete, recordConfigCanEdit, recordConfigUpdateGuard, validateRecordConfig } from './admin-record-config';
 
 export class RecordError extends Error {}
 
@@ -32,41 +34,6 @@ function inputOf(name: string, type: string): 'text' | 'long' | 'number' | 'bool
   return 'text';
 }
 
-/** 台帳を開いたときに、まだ作っていない表で一覧が落ちないようにする。中身は元の定義と同じ。 */
-export async function ensureRecordTables() {
-  await ensureDatabase();
-  await ensureMeetings();
-  await env.DB.batch([
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS meeting_registration_codes (
-      email TEXT PRIMARY KEY, event_id TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL,
-      requested_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, draft_id TEXT NOT NULL DEFAULT '')`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS meeting_signup_drafts(
-      id TEXT PRIMARY KEY, event_id TEXT NOT NULL, roster_id TEXT NOT NULL, profile TEXT NOT NULL,
-      walk_in INTEGER NOT NULL, expires_at TEXT NOT NULL)`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS meeting_analysis_archives(
-      event_id TEXT NOT NULL, started_at INTEGER NOT NULL, answer_id TEXT NOT NULL, candidates TEXT NOT NULL,
-      PRIMARY KEY(event_id, started_at, answer_id))`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS meeting_automation_settings(
-      id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 1, minutes INTEGER NOT NULL DEFAULT 15,
-      tables INTEGER NOT NULL DEFAULT 8, connection TEXT NOT NULL DEFAULT '', checked_at INTEGER NOT NULL DEFAULT 0,
-      error TEXT NOT NULL DEFAULT '')`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS meeting_preparations(
-      source_key TEXT PRIMARY KEY, schedule TEXT NOT NULL, meeting_id TEXT, tables INTEGER NOT NULL DEFAULT 8,
-      status TEXT NOT NULL DEFAULT 'scheduled', error TEXT NOT NULL DEFAULT '', lock_until INTEGER NOT NULL DEFAULT 0)`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS meeting_venue_automation(
-      venue_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, minutes INTEGER NOT NULL DEFAULT 15,
-      tables INTEGER NOT NULL DEFAULT 8, connection TEXT NOT NULL DEFAULT '', checked_at INTEGER NOT NULL DEFAULT 0,
-      error TEXT NOT NULL DEFAULT '')`),
-    env.DB.prepare('CREATE TABLE IF NOT EXISTS meeting_qr_settings(meeting_id TEXT PRIMARY KEY, tables INTEGER NOT NULL)'),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS meeting_network_cache (
-      event_id TEXT NOT NULL, member_id TEXT NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL,
-      matches TEXT NOT NULL DEFAULT '[]', locked_until INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY(event_id, member_id))`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_owner_mail_test (
-      id TEXT PRIMARY KEY, state TEXT NOT NULL CHECK(state IN ('attempting','accepted','rejected','unknown')))`),
-  ]);
-}
-
 async function columnsOf(table: string): Promise<Column[]> {
   const info = await env.DB.prepare(`PRAGMA table_info(${ident(table)})`).all<{ name: string; type: string; pk: number }>();
   return info.results.map((column) => ({ name: column.name, type: column.type || '', pk: Number(column.pk) }));
@@ -86,15 +53,26 @@ function canEdit(kind: RecordKind, column: Column, pkName: string | null) {
   if (column.name === pkName) return false;
   if (columnIsSecret(column.name, kind)) return false;
   if (kind.readonly?.includes(column.name)) return false;
+  if (kind.editOnly && !kind.editOnly.includes(column.name)) return false;
   return true;
 }
 
-function publicId(kind: RecordKind, pkName: string | null, pkValue: unknown, rowid: number) {
+function publicId(kind: RecordKind, pkName: string | null, pkValue: unknown, rowid: number, createdAt?: unknown) {
+  if (kind.key === 'meeting-operators') return `op:${rowid}:${Number(createdAt)}`;
   if (!pkName || columnIsSecret(pkName, kind)) return `row:${rowid}`;
   return String(pkValue ?? '');
 }
 
-async function locate(kind: RecordKind, id: string, columns: Column[]) {
+async function locate(kind: RecordKind, id: string, columns: Column[]): Promise<{rowid: number; pk: string | null; operatorCreatedAt?: number} | null> {
+  if (kind.key === 'meeting-operators') {
+    // A new assignment can reuse a deleted SQLite rowid. Cannot target it with an old action.
+    const parts = /^op:([1-9]\d*):(\d+)$/.exec(id);
+    if (!parts) return null;
+    const [rowid, operatorCreatedAt] = parts.slice(1).map(Number);
+    if (!Number.isSafeInteger(rowid) || !Number.isSafeInteger(operatorCreatedAt)) return null;
+    const found = await env.DB.prepare('SELECT 1 FROM meeting_operators WHERE rowid=? AND created_at=?').bind(rowid, operatorCreatedAt).first();
+    return found ? {rowid, pk: null, operatorCreatedAt} : null;
+  }
   const pkName = pkColumn(columns);
   const table = ident(kind.table);
   if (id.startsWith('row:')) {
@@ -118,7 +96,8 @@ function abilityText(kind: RecordKind) {
       : '状態を見て、無効化として削除できます。秘密の値は出しません。';
   }
   if (kind.access === 'view-delete') return '一覧と中身を見て、削除できます。中身の書き換えはしません。';
-  return '一覧と中身を見られます。書き換えと削除は専用の画面に任せています。';
+  if (kind.invalidateSql) return '一覧と中身を見られます。条件を満たす場合は取り消せます。';
+  return '一覧と中身を見られます。書き換えと削除はできません。';
 }
 
 function kindMeta(kind: RecordKind) {
@@ -128,11 +107,11 @@ function kindMeta(kind: RecordKind) {
     canEdit: kind.access === 'content',
     canDelete: kind.access !== 'view',
     canInvalidate: Boolean(kind.invalidateSql),
+    supportsHistory: supportsAdminHistory(kind.key),
   };
 }
 
 export async function listRecordCatalog() {
-  await ensureRecordTables();
   return recordKinds.map(kindMeta);
 }
 
@@ -152,7 +131,6 @@ function searchClause(columns: Column[], term: string) {
 }
 
 export async function listRecords(key: string, term = '', offset = 0) {
-  await ensureRecordTables();
   const kind = recordKind(key);
   if (!kind) throw new RecordError('その記録はありません。');
   const columns = await columnsOf(kind.table);
@@ -161,7 +139,7 @@ export async function listRecords(key: string, term = '', offset = 0) {
   }
   const visible = visibleColumns(kind, columns);
   const where = searchClause(visible, term.trim());
-  const start = Math.min(10_000, Math.max(0, Math.floor(offset)));
+  const start = Math.min(10_000, Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0)));
   const pkName = pkColumn(columns);
   const selected = ['rowid AS admin_row_id', ...visible.map((column) => LONG.has(column.name) ? `substr(${ident(column.name)}, 1, 180) AS ${ident(column.name)}` : ident(column.name))];
   const table = ident(kind.table);
@@ -170,9 +148,12 @@ export async function listRecords(key: string, term = '', offset = 0) {
     env.DB.prepare(`SELECT ${selected.join(', ')} FROM ${table} ${where.sql} ORDER BY ${orderBy(kind, columns)} LIMIT 50 OFFSET ?`)
       .bind(...where.binds, start).all<Record<string, unknown>>(),
   ]);
+  const summaries = rows.results.map((row) => summarize(kind, visible, pkName, row));
+  const refs = supportsAdminHistory(kind.key) ? await Promise.all(rows.results.map((row) => adminHistoryRef(kind.key, row))) : [];
+  const states = await annotationStates(kind.key, refs.flatMap((ref) => ref ? [ref] : []));
   return {
     ...kindMeta(kind), missing: false, total: Number(count?.count ?? 0), offset: start,
-    rows: rows.results.map((row) => summarize(kind, visible, pkName, row)),
+    rows: summaries.map((row, index) => ({ ...row, history: states.get(refs[index] ?? '') ?? null })),
   };
 }
 
@@ -189,7 +170,7 @@ function summarize(kind: RecordKind, columns: Column[], pkName: string | null, r
     .map((item) => `${item.label} ${item.value}`);
   const body = bodyName ? show(row[bodyName]) : '';
   return {
-    id: publicId(kind, pkName, pkName ? row[pkName] : null, Number(row.admin_row_id)),
+    id: publicId(kind, pkName, pkName ? row[pkName] : null, Number(row.admin_row_id), row.created_at),
     title: titleName && show(row[titleName]) !== '—' ? show(row[titleName]) : kind.label,
     body: body === '—' ? '' : body,
     meta,
@@ -202,7 +183,6 @@ function show(value: unknown) {
 }
 
 export async function readRecord(key: string, id: string) {
-  await ensureRecordTables();
   const kind = recordKind(key);
   if (!kind) throw new RecordError('その記録はありません。');
   const columns = await columnsOf(kind.table);
@@ -223,9 +203,15 @@ async function detail(kind: RecordKind, columns: Column[], rowid: number) {
   if (!row) throw new RecordError('見つかりませんでした。');
   const pkName = pkColumn(columns);
   const hidden = Number(row.admin_secret_present) > 0;
+  const editField = (column: Column) => canEdit(kind, column, pkName) && recordConfigCanEdit(kind.key, column.name, row);
+  const meta = kindMeta(kind);
   return {
-    ...kindMeta(kind),
-    id: publicId(kind, pkName, pkName ? row[pkName] : null, rowid),
+    ...meta,
+    canEdit: meta.canEdit && visible.some(editField),
+    canDelete: meta.canDelete && (recordConfigCanDelete(kind.key, row) ?? true),
+    historyEligible: !!adminHistorySourceValues(kind.key, row),
+    canInvalidate: meta.canInvalidate && (kind.key !== 'line-notifications' || row.status === 'pending'),
+    id: publicId(kind, pkName, pkName ? row[pkName] : null, rowid, row.created_at),
     deleteWarning: kind.deleteWarning ?? 'この記録を削除します。元に戻せません。',
     invalidateWarning: kind.invalidateWarning ?? '',
     secretsNote: secret.length
@@ -236,7 +222,7 @@ async function detail(kind: RecordKind, columns: Column[], rowid: number) {
       label: labelOf(column.name),
       value: row[column.name] == null ? '' : String(row[column.name]),
       input: inputOf(column.name, column.type),
-      editable: canEdit(kind, column, pkName),
+      editable: editField(column),
     })),
   };
 }
@@ -291,11 +277,11 @@ async function checkBusiness(table: string, pk: string | null, fields: Record<st
 }
 
 export async function updateRecord(key: string, id: string, input: unknown, actor: RecordActor) {
-  await ensureRecordTables();
   const kind = recordKind(key);
   if (!kind) throw new RecordError('その記録はありません。');
   if (kind.access !== 'content') throw new RecordError('この記録は書き換えできません。見るか、無効化するか、削除するだけです。');
   const columns = await columnsOf(kind.table);
+  if (!columns.length) throw new RecordError('この記録はまだありません。');
   const found = await locate(kind, id, columns);
   if (!found) throw new RecordError('見つかりませんでした。');
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new RecordError('直す内容がありません。');
@@ -309,33 +295,45 @@ export async function updateRecord(key: string, id: string, input: unknown, acto
     values[name] = normalize(column, raw);
   }
   await checkBusiness(kind.table, found.pk, values, actor);
+  validateRecordConfig(kind.key, found.pk, values);
   const names = Object.keys(values);
-  await env.DB.prepare(`UPDATE ${ident(kind.table)} SET ${names.map((name) => `${ident(name)} = ?`).join(', ')} WHERE rowid = ?`)
-    .bind(...names.map((name) => values[name]), found.rowid).run();
+  const guard = found.operatorCreatedAt === undefined ? recordConfigUpdateGuard(kind, values) : {
+    sql: 'created_at = ?', args: [found.operatorCreatedAt], error: '担当者の記録が変更されました。開き直してください。',
+  };
+  // Email correction is a transfer: advance the assignment timestamp so old dialogs
+  // can no longer edit or revoke the new assignee using the preceding row reference.
+  const transferringOperator = found.operatorCreatedAt !== undefined;
+  const changes = names.map((name) => `${ident(name)} = ?`).join(', ');
+  const transfer = transferringOperator ? ', created_at = max(created_at + 1, ?)' : '';
+  const result = await env.DB.prepare(`UPDATE ${ident(kind.table)} SET ${changes}${transfer} WHERE rowid = ?${guard ? ` AND (${guard.sql})` : ''}`)
+    .bind(...names.map((name) => values[name]), ...(transferringOperator ? [Date.now()] : []), found.rowid, ...(guard?.args ?? [])).run();
+  if (guard && !result.meta.changes) throw new RecordError(guard.error);
   return detail(kind, columns, found.rowid);
-}
-
-async function removeStoredImages(keys: string[]) {
-  const unique = [...new Set(keys.filter(Boolean))];
-  if (!unique.length) return;
-  try {
-    await Promise.allSettled(unique.map((key) => env.AVATARS.delete(key)));
-  } catch { /* 画像が置けない環境では、記録の削除だけ通す */ }
 }
 
 async function removeMember(memberId: string) {
   const member = await env.DB.prepare('SELECT avatar_key AS avatarKey FROM members WHERE id = ?').bind(memberId).first<{ avatarKey: string }>();
   if (!member) throw new RecordError('見つかりませんでした。');
   const [requests, ads, cards, messages] = await Promise.all([
-    env.DB.prepare('SELECT id, image_count AS imageCount FROM requests WHERE author_id = ?').bind(memberId).all<{ id: string; imageCount: number }>(),
+    env.DB.prepare('SELECT id, image_count AS imageCount, image_version AS imageVersion, video_version AS videoVersion FROM requests WHERE author_id = ?').bind(memberId).all<{ id: string; imageCount: number; imageVersion: number; videoVersion: number }>(),
     env.DB.prepare('SELECT id, image_version AS imageVersion FROM ad_slots WHERE member_id = ?').bind(memberId).all<{ id: string; imageVersion: number }>(),
     env.DB.prepare('SELECT image_key AS imageKey FROM business_cards WHERE owner_id = ?').bind(memberId).all<{ imageKey: string }>(),
     env.DB.prepare(`SELECT image_key AS imageKey FROM direct_messages WHERE (sender_id = ?1 OR recipient_id = ?1) AND image_key <> ''
-      UNION ALL SELECT image_key FROM introduction_messages WHERE sender_id = ?1 AND image_key <> ''
-      UNION ALL SELECT image_key FROM ad_introduction_messages WHERE sender_id = ?1 AND image_key <> ''`)
+      UNION ALL SELECT image_key FROM introduction_messages WHERE image_key <> '' AND (sender_id = ?1 OR introduction_id IN (SELECT id FROM introductions WHERE introducer_id = ?1 OR request_id IN (SELECT id FROM requests WHERE author_id = ?1)))
+      UNION ALL SELECT image_key FROM ad_introduction_messages WHERE image_key <> '' AND (sender_id = ?1 OR ad_introduction_id IN (SELECT id FROM ad_introductions WHERE introducer_id = ?1 OR ad_id IN (SELECT id FROM ad_slots WHERE member_id = ?1)))`)
       .bind(memberId).all<{ imageKey: string }>(),
   ]);
+  const keys = [
+    member.avatarKey,
+    ...cards.results.map((row) => row.imageKey),
+    ...messages.results.map((row) => row.imageKey),
+    ...(await Promise.all(ads.results.map(async (row) => [`ad-images/${row.id}`, await adImageObjectKey(row.id, row.imageVersion)]))).flat(),
+    ...(await Promise.all(requests.results.map(requestMediaObjectKeys))).flat(),
+  ];
   const statements = [
+    ...(await mediaRefsInstalled() ? [
+    `DELETE FROM admin_media_refs WHERE (slot_group = 'ad-image' AND record_id IN (SELECT id FROM ad_slots WHERE member_id = ?1)) OR (slot_group IN ('request-photos','request-video') AND record_id IN (SELECT id FROM requests WHERE author_id = ?1))`,
+    ] : []),
     `DELETE FROM introduction_messages WHERE sender_id = ?1 OR introduction_id IN (SELECT id FROM introductions WHERE introducer_id = ?1 OR request_id IN (SELECT id FROM requests WHERE author_id = ?1))`,
     `DELETE FROM introductions WHERE introducer_id = ?1 OR request_id IN (SELECT id FROM requests WHERE author_id = ?1)`,
     `DELETE FROM ad_introduction_messages WHERE sender_id = ?1 OR ad_introduction_id IN (SELECT id FROM ad_introductions WHERE introducer_id = ?1 OR ad_id IN (SELECT id FROM ad_slots WHERE member_id = ?1))`,
@@ -380,65 +378,54 @@ async function removeMember(memberId: string) {
     `DELETE FROM members WHERE id = ?1`,
   ];
   await env.DB.batch(statements.map((sql) => env.DB.prepare(sql).bind(memberId)));
-  const keys = [
-    member.avatarKey,
-    ...cards.results.map((row) => row.imageKey),
-    ...messages.results.map((row) => row.imageKey),
-    ...ads.results.filter((row) => row.imageVersion).map((row) => `ad-images/${row.id}`),
-    ...requests.results.flatMap((row) => {
-      const images = [`request-videos/${row.id}`];
-      for (let index = 0; index < Math.max(1, row.imageCount || 0); index += 1) {
-        images.push(index === 0 ? `request-thumbs/${row.id}` : `request-thumbs/${row.id}/${index}`);
-        images.push(index === 0 ? `request-images/${row.id}` : `request-images/${row.id}/${index}`);
-      }
-      return images;
-    }),
-  ];
-  await removeStoredImages(keys);
-}
-
-async function imageKey(table: string, rowid: number, columns: Column[]) {
-  if (!columns.some((column) => column.name === 'image_key')) return [];
-  const row = await env.DB.prepare(`SELECT image_key AS imageKey FROM ${ident(table)} WHERE rowid = ?`).bind(rowid).first<{ imageKey: string }>();
-  return row?.imageKey ? [row.imageKey] : [];
+  return { cleanupPending: await removeMediaObjects(keys) };
 }
 
 export async function deleteRecord(key: string, id: string, confirm: boolean, actor: RecordActor) {
-  await ensureRecordTables();
   const kind = recordKind(key);
   if (!kind) throw new RecordError('その記録はありません。');
   if (kind.access === 'view') throw new RecordError('この記録はここでは削除できません。');
   if (confirm !== true) throw new RecordError('削除する前に確認が必要です。');
   const columns = await columnsOf(kind.table);
+  if (!columns.length) throw new RecordError('この記録はまだありません。');
   const found = await locate(kind, id, columns);
   if (!found) throw new RecordError('見つかりませんでした。');
   if (kind.remove === 'member') {
     if (found.pk === actor.userId) throw new RecordError('ご自身の会員記録は削除できません。');
-    await removeMember(found.pk ?? '');
+    return removeMember(found.pk ?? '');
+  }
+  if (found.operatorCreatedAt !== undefined) {
+    const result = await env.DB.prepare('DELETE FROM meeting_operators WHERE rowid=? AND created_at=?').bind(found.rowid, found.operatorCreatedAt).run();
+    if (!result.meta.changes) throw new RecordError('担当者の記録が変更されました。開き直してください。');
     return;
   }
-  if (kind.remove === 'request') {
-    await adminDeleteRequest(found.pk ?? '');
-    return;
+  if (await deleteRecordConfig(kind, found.rowid)) return;
+  if (kind.remove === 'request') return adminDeleteRequest(found.pk ?? '');
+  if (kind.remove === 'ad') return adminDeleteAd(found.pk ?? '');
+  // Return keys from the rows actually deleted in the D1 batch, not a stale pre-read
+  // that could miss an attachment replaced by a concurrent (successful) edit.
+  let before = (kind.beforeDelete ?? []).map((sql) => env.DB.prepare(sql).bind(found.rowid));
+  if (kind.table === 'introductions' || kind.table === 'ad_introductions') {
+    const [children, reference] = kind.table === 'introductions'
+      ? ['introduction_messages', 'introduction_id'] : ['ad_introduction_messages', 'ad_introduction_id'];
+    before = [env.DB.prepare(`DELETE FROM ${children} WHERE ${reference} IN
+      (SELECT id FROM ${ident(kind.table)} WHERE rowid = ?) RETURNING image_key AS key`).bind(found.rowid)];
   }
-  if (kind.remove === 'ad') {
-    await adminDeleteAd(found.pk ?? '');
-    return;
-  }
-  const images = await imageKey(kind.table, found.rowid, columns);
-  if (kind.beforeDelete?.length) {
-    await env.DB.batch(kind.beforeDelete.map((sql) => env.DB.prepare(sql).bind(found.rowid)));
-  }
-  await env.DB.prepare(`DELETE FROM ${ident(kind.table)} WHERE rowid = ?`).bind(found.rowid).run();
-  await removeStoredImages(images);
+  const returning = columns.some((column) => column.name === 'image_key') ? ' RETURNING image_key AS key' : '';
+  const results = await env.DB.batch<{ key?: string }>([
+    ...before,
+    env.DB.prepare(`DELETE FROM ${ident(kind.table)} WHERE rowid = ?${returning}`).bind(found.rowid),
+  ]);
+  const images = results.flatMap((result) => result.results.map((row) => row.key ?? ''));
+  return { cleanupPending: await removeMediaObjects(images) };
 }
 
 export async function invalidateRecord(key: string, id: string, confirm: boolean) {
-  await ensureRecordTables();
   const kind = recordKind(key);
   if (!kind?.invalidateSql) throw new RecordError('この記録は無効化できません。');
   if (confirm !== true) throw new RecordError('無効にする前に確認が必要です。');
   const columns = await columnsOf(kind.table);
+  if (!columns.length) throw new RecordError('この記録はまだありません。');
   const found = await locate(kind, id, columns);
   if (!found) throw new RecordError('見つかりませんでした。');
   const result = await env.DB.prepare(kind.invalidateSql).bind(found.rowid).run();
