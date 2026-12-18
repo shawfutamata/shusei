@@ -1,6 +1,5 @@
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChoicePicker, Field, PrimaryButton, TextField } from '@/components/chrome';
@@ -10,6 +9,7 @@ import { budgetBands } from '@/constants/budget-options';
 import { industryCatalog } from '@/constants/industries';
 import { rankNames } from '@/constants/rank-perks';
 import { boardApi, requestApi } from '@/lib/api';
+import { useAdSheet } from '@/lib/ad-sheet';
 import { canPostVideo, descriptionLimit, PHOTO_LIMIT_TOP, workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
 
 const postingRule = '皆さまが安心して利用できる場を守るため、宗教・ネットワークビジネスへの勧誘、外部コミュニティへの誘導、ほかの会員を不安・不快にさせる行為は禁止です。';
@@ -39,6 +39,7 @@ export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone 
   const videoOk = canPostVideo(level);
   const [group, setGroup] = useState<string>(industryCatalog[0].name);
   const [busy, setBusy] = useState(false);
+  const { openAdSheet } = useAdSheet();
   function patch(partial: Partial<RequestDraft>) { setDraft((current) => ({ ...current, ...partial })); }
 
   async function addPhoto() {
@@ -75,9 +76,13 @@ export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone 
         if (requestId) await requestApi.update(requestId, body); else await boardApi.create(body);
       } else if (requestId) await requestApi.update(requestId, fields);
       else await boardApi.create(fields);
+      if (!requestId && postAsAd) {
+        openAdSheet({ title: draft.title.trim(), description: draft.description.trim() });
+        onDone();
+        return;
+      }
       Alert.alert(requestId ? '保存しました' : '投稿しました', requestId ? '案件を更新しました。' : '掲示板に掲載しました。');
-      if (!requestId && postAsAd) router.push({ pathname: '/(tabs)/ads', params: { apply: '1' } });
-      else onDone();
+      onDone();
     } catch (error) {
       Alert.alert('保存できませんでした', error instanceof Error ? error.message : '入力を確認してください。');
     } finally { setBusy(false); }

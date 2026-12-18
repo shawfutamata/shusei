@@ -3,13 +3,13 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { AdOfferSheet } from '@/components/ad-sheet';
 import { AdBannerView, HomeRequestCard } from '@/components/cards';
 import { Avatar, EmptyState, PrimaryButton, Screen } from '@/components/chrome';
 import { RequestCard } from '@/components/request-card';
 import { AppColors, industryGroups } from '@/constants/app';
 import { industryCatalog, matchesIndustry } from '@/constants/industries';
 import { adApi, apiBaseUrl, memberApi, type AdSlot } from '@/lib/api';
+import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { campaignUntilLabel, orderBannerAds, recommendBoard } from '@/lib/board-view';
 import * as SecureStore from 'expo-secure-store';
@@ -25,7 +25,7 @@ type Panel = (typeof panels)[number]['id'];
 export default function HomeScreen() {
   const board = useBoard();
   const [panel, setPanel] = useState<Panel>('home');
-  const [adOpen, setAdOpen] = useState(false);
+  const { openAdSheet } = useAdSheet();
   const [detail, setDetail] = useState<AdSlot | null>(null);
   const [members, setMembers] = useState<{ id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string; avatarUrl?: string }[] | null>(null);
   const [membersError, setMembersError] = useState(false);
@@ -71,9 +71,9 @@ export default function HomeScreen() {
             <Text style={styles.alertGo}>{offers.length === 1 ? '見る' : `${offers.length}件`}</Text>
           </Pressable>
         )}
-        <BannerCarousel ads={banners} onAd={(ad) => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); setDetail(ad); }} onPromo={() => setAdOpen(true)} />
+        <BannerCarousel ads={banners} onAd={(ad) => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); setDetail(ad); }} onPromo={() => openAdSheet()} />
         {campaign && (
-          <Pressable style={styles.freeCta} onPress={() => setAdOpen(true)}>
+          <Pressable style={styles.freeCta} onPress={() => openAdSheet()}>
             <View style={{ flex: 1 }}>
               <Text style={styles.freeTitle}>広告掲載は完全無料（0円）</Text>
               <Text style={styles.freeNote}>{until}まで。カード登録・お支払い不要</Text>
@@ -152,7 +152,6 @@ export default function HomeScreen() {
 
       {!!board.error && <Text style={styles.error}>{board.error}</Text>}
       {detail && <AdDetail ad={detail} onClose={() => setDetail(null)} />}
-      <AdOfferSheet visible={adOpen} onClose={() => setAdOpen(false)} campaign={campaign} campaignUntil={board.stats?.campaignUntil || '2027-02-28'} by={board.stats?.company || board.stats?.displayName || ''} onChanged={() => { void board.refresh(); }} />
     </Screen>
   );
 }

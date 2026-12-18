@@ -185,6 +185,7 @@ export type AdCalendarDay = { date: string; remaining: number };
 export type AdPlacementInfo = { key: string; name: string; where: string; detail: string; fit: string; slots: number };
 export type AdOfferInfo = {
   ready: boolean; eligible: boolean; titleMax: number; descriptionMax: number; maxDays: number; daysAhead: number;
+  rank?: string; discountRate?: number;
   placements: AdPlacementInfo[]; calendars: Record<string, AdCalendarDay[]>; slots: AdSlot[];
 };
 
