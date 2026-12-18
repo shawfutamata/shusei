@@ -559,6 +559,31 @@ const statements = [
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   )`,
+  // 名刺。drizzle の定義だけが先にあり、起動時には作っていなかった。
+  // 管理画面から読むには、ここでも用意する。既にある表は作り直さない。
+  `CREATE TABLE IF NOT EXISTS business_cards (
+    id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL REFERENCES members(id),
+    name TEXT NOT NULL DEFAULT '',
+    company TEXT NOT NULL DEFAULT '',
+    position_title TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    mobile TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    postal_code TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    website TEXT NOT NULL DEFAULT '',
+    memo TEXT NOT NULL DEFAULT '',
+    group_name TEXT NOT NULL DEFAULT '',
+    exchange_date TEXT NOT NULL,
+    image_key TEXT NOT NULL,
+    image_content_type TEXT NOT NULL,
+    image_version INTEGER NOT NULL DEFAULT 0,
+    is_favorite INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   // どのやり取りを、どこまで読んだか。**未読の数はここから引き算で出す。**
   // 1通ずつ既読の印を持つと行が増え続けるので、「いつまで読んだか」だけ持つ。
   // 一覧から隠したやり取り。**消すのは自分の一覧からだけ。**
@@ -668,6 +693,8 @@ const statements = [
   'CREATE INDEX IF NOT EXISTS idx_attendance_events_owner_date ON attendance_events(owner_id, meeting_date)',
   'CREATE INDEX IF NOT EXISTS idx_attendance_people_event_id ON attendance_people(event_id)',
   'CREATE INDEX IF NOT EXISTS idx_attendance_people_owner_important ON attendance_people(owner_id, is_important)',
+  'CREATE INDEX IF NOT EXISTS idx_business_cards_owner_date ON business_cards(owner_id, exchange_date)',
+  'CREATE INDEX IF NOT EXISTS idx_business_cards_owner_favorite ON business_cards(owner_id, is_favorite)',
   'CREATE INDEX IF NOT EXISTS idx_thread_reads_member ON thread_reads(member_id)',
 ];
 

@@ -597,8 +597,8 @@ export async function adminAnalytics(days = 90, includeTests = false): Promise<A
 //   - 「この人は場に何を返したか」…… 投稿・オファー・紹介
 //   - 「この人はお金を払っているか」…… プランの出どころ、広告のお支払い
 //
-// **出さないもの**: メッセージの中身、オファーの本文。数だけを出す。
-// 運営が読めるようにすると、会員に「読まれている」と伝えなければならなくなる。
+// 本文も出す。運営が読めることは、会員への説明が必要になる。
+// 画面の注記で、そのことを運営に見えるようにしてある。
 
 export type AdminMemberDetail = {
   id: string; memberNo: number; email: string; displayName: string; nameKana: string;
@@ -612,6 +612,13 @@ export type AdminMemberDetail = {
   plan: string; planSource: AdminMember['planSource']; adminPlan: boolean;
   planPeriodEnd: string; bonusPeriodEnd: string; planInterval: string;
   hasStripeCustomer: boolean;
+  /** Stripeの顧客番号と契約番号。無いときは空。秘密の鍵ではない。 */
+  stripeCustomerId: string; stripeSubscriptionId: string;
+  storedPlan: string; companyPr: string;
+  mailOnMessage: boolean; mailOnRequest: boolean; mailOnOffer: boolean; mailOnNewsletter: boolean;
+  line: { displayName: string; linkedAt: string; notifyMessage: boolean; notifyOffer: boolean; lineUserId: string } | null;
+  recentMessages: { kind: string; body: string; createdAt: string }[];
+  sessionCount: number; cardCount: number; pushCount: number;
   /** ランク（招待して参加した人数で決まる）。 */
   rank: string; level: number; inviteCount: number;
   inviteCode: string;
@@ -665,7 +672,11 @@ export async function adminMemberDetail(memberId: string): Promise<AdminMemberDe
       membership_status AS status, created_at AS createdAt, activated_at AS activatedAt,
       plan AS storedPlan, plan_period_end AS planPeriodEnd, plan_interval AS planInterval,
       bonus_plan AS bonusPlan, bonus_period_end AS bonusPeriodEnd,
-      stripe_customer_id AS stripeCustomerId, invite_code AS inviteCode, invited_by AS invitedBy
+      stripe_customer_id AS stripeCustomerId, stripe_subscription_id AS stripeSubscriptionId,
+      plan_source AS planSourceColumn, company_pr AS companyPr,
+      mail_on_message AS mailOnMessage, mail_on_request AS mailOnRequest,
+      mail_on_offer AS mailOnOffer, mail_on_newsletter AS mailOnNewsletter,
+      invite_code AS inviteCode, invited_by AS invitedBy
     FROM members WHERE id = ?`).bind(memberId).first<Record<string, string | number>>();
   if (!row) return null;
 
@@ -743,6 +754,23 @@ export async function adminMemberDetail(memberId: string): Promise<AdminMemberDe
 
   // ガチャの券をどれだけ使ったか。ad_slots に積まれた無料日数で数える。
   const usedDays = adRows.reduce((sum, ad) => sum + Number(ad.giftDays ?? 0), 0);
+  const [lineRow, messageRows, extraRow] = await Promise.all([
+    env.DB.prepare(`SELECT display_name AS displayName, linked_at AS linkedAt, notify_message AS notifyMessage,
+        notify_offer AS notifyOffer, line_user_id AS lineUserId FROM line_accounts WHERE member_id = ?`)
+      .bind(memberId).first<{ displayName: string; linkedAt: string; notifyMessage: number; notifyOffer: number; lineUserId: string }>(),
+    env.DB.prepare(`SELECT kind, body, createdAt FROM (
+        SELECT '会員どうしのメッセージ' AS kind, substr(body, 1, 280) AS body, created_at AS createdAt
+          FROM direct_messages WHERE sender_id = ?1 OR recipient_id = ?1
+        UNION ALL SELECT 'オファーのやり取り', substr(body, 1, 280), created_at FROM introduction_messages WHERE sender_id = ?1
+        UNION ALL SELECT 'コメント', substr(body, 1, 280), created_at FROM request_comments WHERE member_id = ?1
+      ) ORDER BY createdAt DESC LIMIT 8`).bind(memberId).all<{ kind: string; body: string; createdAt: string }>(),
+    env.DB.prepare(`SELECT
+        (SELECT COUNT(*) FROM mobile_sessions WHERE member_id = ?1) AS sessions,
+        (SELECT COUNT(*) FROM business_cards WHERE owner_id = ?1) AS cards,
+        (SELECT COUNT(*) FROM push_subscriptions WHERE member_id = ?1)
+          + (SELECT COUNT(*) FROM mobile_push_tokens WHERE member_id = ?1) AS pushes`).bind(memberId)
+      .first<{ sessions: number; cards: number; pushes: number }>(),
+  ]);
 
   return {
     id: String(row.id), memberNo: Number(row.memberNo ?? 0), email,
@@ -763,6 +791,22 @@ export async function adminMemberDetail(memberId: string): Promise<AdminMemberDe
     planPeriodEnd: state.planPeriodEnd, bonusPeriodEnd: state.bonusPeriodEnd,
     planInterval: String(row.planInterval ?? 'month'),
     hasStripeCustomer: Boolean(String(row.stripeCustomerId ?? '')),
+    stripeCustomerId: String(row.stripeCustomerId ?? ''),
+    stripeSubscriptionId: String(row.stripeSubscriptionId ?? ''),
+    storedPlan: String(row.storedPlan ?? 'free'),
+    companyPr: String(row.companyPr ?? ''),
+    mailOnMessage: Number(row.mailOnMessage ?? 1) !== 0,
+    mailOnRequest: Number(row.mailOnRequest ?? 1) !== 0,
+    mailOnOffer: Number(row.mailOnOffer ?? 1) !== 0,
+    mailOnNewsletter: Number(row.mailOnNewsletter ?? 1) !== 0,
+    line: lineRow ? {
+      displayName: lineRow.displayName, linkedAt: lineRow.linkedAt, lineUserId: lineRow.lineUserId,
+      notifyMessage: Number(lineRow.notifyMessage) !== 0, notifyOffer: Number(lineRow.notifyOffer) !== 0,
+    } : null,
+    recentMessages: messageRows.results,
+    sessionCount: Number(extraRow?.sessions ?? 0),
+    cardCount: Number(extraRow?.cards ?? 0),
+    pushCount: Number(extraRow?.pushes ?? 0),
     rank: rankNames[Math.min(levelFor(inviteeRows.length), MAX_LEVEL) - 1] ?? rankNames[0],
     level: levelFor(inviteeRows.length),
     inviteCount: inviteeRows.length,

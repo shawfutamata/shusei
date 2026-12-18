@@ -5,6 +5,7 @@ import type { AdminMemberDetail } from '@/db/admin';
 import { placementName } from '@/app/ad-options';
 import { memberNoLabel } from '@/app/brand';
 import { revenueBands } from '@/app/profile-options';
+import { RecordEditor } from './RecordsDesk';
 
 /**
  * 会員1人ぶんの詳細。一覧の名前を押すと、この板がかぶさって出る。
@@ -15,10 +16,10 @@ import { revenueBands } from '@/app/profile-options';
  *   3. お金（プランの出どころ・広告）
  * の順で、下へ行くほど細かくなる。
  *
- * **出さないもの**: メッセージとオファーの中身。数だけを出す。
- * 運営が読める作りにすると、会員にそう伝えなければならなくなる。
+ * メッセージの本文も、下の方に出す。運営が読めることは会員への説明が必要で、
+ * その注記を本文の直前に置いてある。
  */
-export default function MemberDetail({ memberId, onClose }: { memberId: string; onClose: () => void }) {
+export default function MemberDetail({ memberId, isSelf = false, onClose }: { memberId: string; isSelf?: boolean; onClose: () => void }) {
   // 読み込みの結果は**1つの状態にまとめる。** 中身と失敗を別々に持つと、
   // 会員を切り替えたときに前の人の中身と新しい人の失敗が同時に画面に出る。
   const [state, setState] = useState<{ id: string; detail: AdminMemberDetail | null; error: string }>(
@@ -32,6 +33,8 @@ export default function MemberDetail({ memberId, onClose }: { memberId: string; 
    */
   const [clearing, setClearing] = useState('');
   const [clearBusy, setClearBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -40,7 +43,7 @@ export default function MemberDetail({ memberId, onClose }: { memberId: string; 
       .then((data) => { if (alive) setState({ id: memberId, detail: data as AdminMemberDetail, error: '' }); })
       .catch(() => { if (alive) setState({ id: memberId, detail: null, error: '読み込めませんでした。画面を開き直してください。' }); });
     return () => { alive = false; };
-  }, [memberId]);
+  }, [memberId, reloadKey]);
 
   // 別の会員に切り替わった直後は、前の人の中身をそのまま出さない。
   // **描いている最中に判断する**ので、effect で消すより1描画ぶん早い。
@@ -170,8 +173,45 @@ export default function MemberDetail({ memberId, onClose }: { memberId: string; 
                 ? `${detail.planInterval === 'year' ? '年払い' : '月払い'}・${dayLabel(detail.planPeriodEnd) || '期限なし'}まで`
                 : detail.planSource === 'bonus' ? `${dayLabel(detail.bonusPeriodEnd)}まで` : ''} />
             <Tile label="Stripeの顧客" text={detail.hasStripeCustomer ? 'あり' : 'なし'}
-              note={detail.hasStripeCustomer ? 'カードが登録されています' : 'まだお支払いなし'} />
+              note={detail.stripeCustomerId || 'まだお支払いなし'} />
           </ul>
+          <ul className="mdetail-list">
+            <li><div className="mdetail-row-top"><b>Stripeの顧客番号</b></div><p className="admin-meta"><span>{detail.stripeCustomerId || 'なし'}</span></p></li>
+            <li><div className="mdetail-row-top"><b>Stripeの契約番号</b></div><p className="admin-meta"><span>{detail.stripeSubscriptionId || 'なし'}</span></p></li>
+            <li><div className="mdetail-row-top"><b>記録しているプラン</b></div><p className="admin-meta"><span>{detail.storedPlan === 'standard' ? 'スタンダード' : detail.storedPlan === 'premium' ? 'プレミアム' : '無料'}</span><span>{detail.planInterval === 'year' ? '年払い' : '月払い'}</span></p></li>
+          </ul>
+        </section>
+
+        <section className="mdetail-block">
+          <h3>メールとLINE</h3>
+          <ul className="mdetail-tiles is-thin">
+            <Tile label="メッセージのメール" text={detail.mailOnMessage ? '受け取る' : '受け取らない'} />
+            <Tile label="案件のメール" text={detail.mailOnRequest ? '受け取る' : '受け取らない'} />
+            <Tile label="オファーのメール" text={detail.mailOnOffer ? '受け取る' : '受け取らない'} />
+            <Tile label="お知らせのメール" text={detail.mailOnNewsletter ? '受け取る' : '受け取らない'} />
+          </ul>
+          <p className="mdetail-note">
+            {detail.line
+              ? <>LINE連携済みです。{detail.line.displayName ? <>表示名は <b>{detail.line.displayName}</b>。</> : null}利用者IDは {detail.line.lineUserId}。メッセージの通知は {detail.line.notifyMessage ? '受け取る' : '受け取らない'}、オファーの通知は {detail.line.notifyOffer ? '受け取る' : '受け取らない'} です。</>
+              : <>LINEはまだ連携していません。</>}
+            名刺は {detail.cardCount}枚、アプリのセッションは {detail.sessionCount}件、プッシュ通知の登録は {detail.pushCount}件です。セッションと通知の秘密の値は、連携と通知の画面でも出しません。
+          </p>
+          {detail.companyPr && <p className="admin-body">{detail.companyPr}</p>}
+          <div className="mdetail-act">
+            <button type="button" onClick={() => setEditing(true)}>プロフィールとプランを直す</button>
+          </div>
+          {editing && <RecordEditor embedded kind="members" id={detail.id} allowDelete={!isSelf} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setReloadKey((value) => value + 1); }} />}
+        </section>
+
+        <section className="mdetail-block">
+          <h3>最近の本文</h3>
+          <p className="mdetail-note">会員どうしの本文です。運営が読めることは、会員への説明が必要です。</p>
+          {detail.recentMessages.length
+            ? <ul className="mdetail-list">{detail.recentMessages.map((item, index) => <li key={`${item.createdAt}-${index}`}>
+              <div className="mdetail-row-top"><b>{item.kind}</b><span>{item.createdAt.slice(0, 16).replace('T', ' ')}</span></div>
+              <p className="admin-body">{item.body}</p>
+            </li>)}</ul>
+            : <p className="mdetail-empty">この方が書いたメッセージは、まだありません。</p>}
         </section>
 
         {/* 投稿した案件 ------------------------------------------------------ */}

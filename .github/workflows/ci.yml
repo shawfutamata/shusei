@@ -18,6 +18,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: node tests/admin-records-runtime.mjs
       - run: npm run check:venues
       - run: npm run build
 
