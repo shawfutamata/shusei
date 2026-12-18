@@ -18,6 +18,14 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: node tests/admin-records-runtime.mjs
+      - run: node tests/admin-billing-history-runtime.mjs
+      - run: node tests/admin-billing-simulation-runtime.mjs
+      - run: node tests/admin-record-media-runtime.mjs
+      - run: node tests/admin-media-retry-runtime.mjs
+      - run: node tests/member-request-preferences-runtime.mjs
+      - run: node tests/admin-legacy-audit-runtime.mjs
+      - run: node tests/meeting-platform-runtime.mjs
       - run: npm run check:venues
       - run: npm run build
 

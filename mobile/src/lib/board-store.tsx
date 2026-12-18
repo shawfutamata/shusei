@@ -1,8 +1,9 @@
-import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { boardApi, keywordApi, messageApi, type AdSlot, type BoardRequest, type MemberStats, type MessageThread, type RecommendationKeywords } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { emptyRecommendationKeywords } from '@/lib/board-view';
-import { getRequestPreferences, recordViewedRequest, toggleFavoriteRequest } from '@/lib/request-preferences';
+import { AppState } from 'react-native';
+import { changePreferenceSync, editPreference, loadPreferenceState, type PreferenceState } from '@/lib/request-preference-sync';
 
 type BoardValue = {
   loading: boolean;
@@ -16,6 +17,9 @@ type BoardValue = {
   keywords: RecommendationKeywords;
   viewedIds: string[];
   favoriteIds: string[];
+  preferences: PreferenceState | null;
+  preferenceError: string;
+  setPreferenceSync: (enabled: boolean) => Promise<void>;
   refresh: () => Promise<void>;
   rememberView: (id: string) => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
@@ -36,17 +40,35 @@ export function BoardProvider({ children }: PropsWithChildren) {
   const [threads, setThreads] = useState<MessageThread[]>([]);
   const [unread, setUnread] = useState(0);
   const [keywords, setKeywords] = useState<RecommendationKeywords>(emptyRecommendationKeywords);
-  const [viewedIds, setViewedIds] = useState<string[]>([]);
-  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const owner = user?.userId;
+  const [preferenceResult, setPreferenceResult] = useState<{ owner: string; value: PreferenceState | null; error: string } | null>(null);
+  const latestPreferences = useRef<typeof preferenceResult>(null);
+  const preferenceQueue = useRef<Promise<void>>(Promise.resolve());
+  const preferences = preferenceResult?.owner === owner ? preferenceResult?.value ?? null : null;
+  const preferenceError = preferenceResult?.owner === owner ? preferenceResult?.error ?? '' : '';
+
+  const runPreference = useCallback((action: (id: string, current: PreferenceState | null) => Promise<PreferenceState>) => {
+    if (!owner) return Promise.resolve();
+    const next = preferenceQueue.current.then(async () => {
+      const current = latestPreferences.current?.owner === owner ? latestPreferences.current.value : null;
+      let result: NonNullable<typeof preferenceResult>;
+      try { result = { owner, value: await action(owner, current), error: '' }; }
+      catch (cause) { result = { owner, value: current, error: cause instanceof Error ? cause.message : '案件の同期を確認できません。' }; }
+      latestPreferences.current = result;
+      setPreferenceResult(result);
+    });
+    preferenceQueue.current = next;
+    return next;
+  }, [owner]);
 
   const refresh = useCallback(async () => {
     if (!user) return;
     try {
-      const [board, messages, words, preferences] = await Promise.all([
+      const [board, messages, words] = await Promise.all([
         boardApi.load(),
         messageApi.list().catch(() => ({ threads: [] as MessageThread[], unread: 0 })),
         keywordApi.load().catch(() => ({ keywords: emptyRecommendationKeywords })),
-        getRequestPreferences(user.userId),
+        runPreference(loadPreferenceState),
       ]);
       setRequests(board.requests);
       setStats(board.stats);
@@ -55,15 +77,13 @@ export function BoardProvider({ children }: PropsWithChildren) {
       setThreads(messages.threads);
       setUnread(messages.unread);
       setKeywords(words.keywords ?? emptyRecommendationKeywords);
-      setViewedIds(preferences.viewedIds);
-      setFavoriteIds(preferences.favoriteIds);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '通信に失敗しました。');
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [runPreference, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -71,30 +91,39 @@ export function BoardProvider({ children }: PropsWithChildren) {
     return () => clearTimeout(timer);
   }, [refresh, user]);
 
-  const rememberView = useCallback(async (id: string) => {
-    if (!user) return;
-    setViewedIds(await recordViewedRequest(user.userId, id));
-  }, [user]);
+  useEffect(() => {
+    if (!owner) return;
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void runPreference(loadPreferenceState);
+    });
+    return () => listener.remove();
+  }, [owner, runPreference]);
 
-  const toggleFavorite = useCallback(async (id: string) => {
-    if (!user) return;
-    setFavoriteIds(await toggleFavoriteRequest(user.userId, id));
-  }, [user]);
+  const rememberView = useCallback((id: string) => runPreference(async (ownerId, current) =>
+    editPreference(ownerId, current ?? await loadPreferenceState(ownerId), { action: 'view', requestId: id })), [runPreference]);
+
+  const toggleFavorite = useCallback((id: string) => runPreference(async (ownerId, current) => {
+    const prefs = current ?? await loadPreferenceState(ownerId);
+    return editPreference(ownerId, prefs, { action: 'favorite', requestId: id, saved: !prefs.favoriteIds.includes(id) });
+  }), [runPreference]);
+
+  const setPreferenceSync = useCallback((enabled: boolean) => runPreference(async (ownerId, current) =>
+    changePreferenceSync(ownerId, current ?? await loadPreferenceState(ownerId), enabled)), [runPreference]);
 
   const value = useMemo<BoardValue>(() => {
     if (!user) {
       return {
         loading: false, error: '', requests: [], stats: null, ads: [], dashboardHref: '', threads: [], unread: 0,
-        keywords: emptyRecommendationKeywords, viewedIds: [], favoriteIds: [], refresh, rememberView, toggleFavorite,
+        keywords: emptyRecommendationKeywords, viewedIds: [], favoriteIds: [], preferences: null, preferenceError: '', setPreferenceSync, refresh, rememberView, toggleFavorite,
         replaceThreads: () => undefined, replaceKeywords: () => undefined,
       };
     }
     return {
-      loading, error, requests, stats, ads, dashboardHref, threads, unread, keywords, viewedIds, favoriteIds, refresh, rememberView, toggleFavorite,
+      loading, error, requests, stats, ads, dashboardHref, threads, unread, keywords, viewedIds: preferences?.viewedIds ?? [], favoriteIds: preferences?.favoriteIds ?? [], preferences, preferenceError, setPreferenceSync, refresh, rememberView, toggleFavorite,
       replaceThreads: (next, nextUnread) => { setThreads(next); setUnread(nextUnread); },
       replaceKeywords: setKeywords,
     };
-  }, [ads, dashboardHref, error, favoriteIds, keywords, loading, refresh, rememberView, requests, stats, threads, toggleFavorite, unread, user, viewedIds]);
+  }, [ads, dashboardHref, error, keywords, loading, preferences, preferenceError, refresh, rememberView, requests, setPreferenceSync, stats, threads, toggleFavorite, unread, user]);
 
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
 }

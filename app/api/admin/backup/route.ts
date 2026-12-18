@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { headers } from 'next/headers';
 import { getAdmin } from '@/app/admin-auth';
+import { runAdminManualTask } from '@/app/admin-manual-run';
 import { dumpDatabase, getBackup, isBackupToken, listBackups, runBackup } from '@/db/backup';
 
 /**
@@ -54,8 +55,11 @@ export async function GET(request: Request) {
 }
 
 /** POST … 控えを取ってR2へ置く。毎日の自動実行と、管理画面の「いますぐ取る」。 */
-export async function POST() {
-  if (!await allowed()) return new Response('Not found', { status: 404 });
+export async function POST(request: Request) {
+  const authorization = request.headers.get('authorization') ?? '';
+  if (!authorization.startsWith('Bearer ') || !isBackupToken(authorization.slice(7).trim())) {
+    return runAdminManualTask(request, 'backup', runBackup);
+  }
   try {
     return NextResponse.json(await runBackup());
   } catch (error) {

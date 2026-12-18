@@ -15,12 +15,12 @@ export async function updateMeeting(id:string,body:Record<string,unknown>) {
 
 
 export type TrashedMeeting={id:string;title:string;venue:string;venueId:string;closesAt:number;deletedAt:number;previousState:string;rosterCount:number;answerCount:number};
-export async function meetingTrash(venueId:string):Promise<TrashedMeeting[]>{
- await ensureMeetings();return(await env.DB.prepare(`SELECT e.id,e.title,e.venue,t.venue_id AS venueId,e.closes_at AS closesAt,t.deleted_at AS deletedAt,t.previous_state AS previousState,
+export async function meetingTrash(venueId:string,readOnly=false):Promise<TrashedMeeting[]>{
+ if(!readOnly)await ensureMeetings();return(await env.DB.prepare(`SELECT e.id,e.title,e.venue,t.venue_id AS venueId,e.closes_at AS closesAt,t.deleted_at AS deletedAt,t.previous_state AS previousState,
  (SELECT COUNT(*) FROM meeting_roster WHERE event_id=e.id) AS rosterCount,(SELECT COUNT(*) FROM meeting_answers WHERE event_id=e.id) AS answerCount
  FROM meeting_trash t JOIN meeting_events e ON e.id=t.event_id WHERE t.venue_id=? AND e.state='trashed' ORDER BY t.deleted_at DESC,e.id`).bind(venueId).all<TrashedMeeting>()).results;
 }
-export async function trashedMeeting(id:string){await ensureMeetings();const row=await env.DB.prepare('SELECT venue_id FROM meeting_trash WHERE event_id=?').bind(id).first<{venue_id:string}>();return row?(await meetingTrash(row.venue_id)).find(e=>e.id===id)??null:null;}
+export async function trashedMeeting(id:string,readOnly=false){if(!readOnly)await ensureMeetings();const row=await env.DB.prepare('SELECT venue_id FROM meeting_trash WHERE event_id=?').bind(id).first<{venue_id:string}>();return row?(await meetingTrash(row.venue_id,readOnly)).find(e=>e.id===id)??null:null;}
 export async function deleteMeeting(id:string,confirmation:unknown) {
  await ensureMeetingAutomation();const event=await meeting(id);if(!event)throw new Error('イベントが見つかりません。');if(confirmation!==event.title)throw new Error('削除するイベント名を確認してください。');
  const now=Date.now(),guard="EXISTS(SELECT 1 FROM meeting_events WHERE id=? AND state='trashed')";

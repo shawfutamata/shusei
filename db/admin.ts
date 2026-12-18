@@ -4,6 +4,7 @@
 // 管理者かどうかを見ていない。API側で一度だけ確かめる作りにしてある。
 import { env } from 'cloudflare:workers';
 import { ensureDatabase } from './data';
+import { adImageObjectKey, deleteMediaRefs, removeMediaObjects, requestMediaObjectKeys } from './admin-media-storage';
 import { campaignPlan } from '../app/campaign';
 import { effectivePlan, isPlanOverridden } from '../app/effective-plan';
 import { bonusPlan, contractedPlan, type Plan } from '../app/entitlements';
@@ -97,8 +98,8 @@ export type AdminMatchingSurvey = {
 };
 
 /** アンケート回答と、同じ会場で業種が近い紹介候補。 */
-export async function adminMatchingSurveys(limit = 200): Promise<AdminMatchingSurvey[]> {
-  await ensureDatabase();
+export async function adminMatchingSurveys(limit = 200, readOnly = false): Promise<AdminMatchingSurvey[]> {
+  if (!readOnly) await ensureDatabase();
   const surveys = await env.DB.prepare(`SELECT s.id, s.member_id AS memberId, s.title, s.details,
       s.industry_tags AS industryTagsJson, s.status, s.created_at AS createdAt,
       m.display_name AS memberName, m.company AS memberCompany, m.email AS memberEmail, m.venue
@@ -162,8 +163,8 @@ export async function adminIntroduceSurveyMember(surveyId: string, memberId: str
 }
 
 /** 上に出す数字。1画面ぶんの様子が分かればよいので、細かくは出さない。 */
-export async function adminSummary(): Promise<AdminSummary> {
-  await ensureDatabase();
+export async function adminSummary(readOnly = false): Promise<AdminSummary> {
+  if (!readOnly) await ensureDatabase();
   const today = new Date().toISOString().slice(0, 10);
   const one = async (sql: string, ...binds: unknown[]) => {
     const row = await env.DB.prepare(sql).bind(...binds).first<{ count: number }>();
@@ -218,8 +219,8 @@ export async function adminSummary(): Promise<AdminSummary> {
  * 会員の一覧。`keyword` は名前・会社・メールのどれかに当たれば拾う。
  * LIKE に渡す前に `%` と `_` を無害化する。入れられると全件一致になるため。
  */
-export async function adminMembers(keyword = '', limit = 200): Promise<AdminMember[]> {
-  await ensureDatabase();
+export async function adminMembers(keyword = '', limit = 200, readOnly = false): Promise<AdminMember[]> {
+  if (!readOnly) await ensureDatabase();
   const term = keyword.trim();
   const like = `%${term.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
   const where = term
@@ -286,8 +287,8 @@ export async function adminSetMemberActive(memberId: string, active: boolean) {
 }
 
 /** 投稿の一覧。会員をまたいで全部見る。期限切れも募集終了も出す。 */
-export async function adminRequests(keyword = '', limit = 200): Promise<AdminRequest[]> {
-  await ensureDatabase();
+export async function adminRequests(keyword = '', limit = 200, readOnly = false): Promise<AdminRequest[]> {
+  if (!readOnly) await ensureDatabase();
   const term = keyword.trim();
   const like = `%${term.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
   const where = term
@@ -313,28 +314,28 @@ export async function adminRequests(keyword = '', limit = 200): Promise<AdminReq
  */
 export async function adminDeleteRequest(requestId: string) {
   await ensureDatabase();
-  const row = await env.DB.prepare('SELECT image_count AS imageCount FROM requests WHERE id = ?')
-    .bind(requestId).first<{ imageCount: number }>();
+  const row = await env.DB.prepare('SELECT id, image_count AS imageCount, image_version AS imageVersion, video_version AS videoVersion FROM requests WHERE id = ?')
+    .bind(requestId).first<{ id: string; imageCount: number; imageVersion: number; videoVersion: number }>();
   if (!row) throw new Error('その案件は見つかりませんでした。');
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM request_reports WHERE request_id = ?').bind(requestId),
-    env.DB.prepare('DELETE FROM request_comments WHERE request_id = ?').bind(requestId),
-    // やり取りは紹介にぶら下がっている。**紹介より先に消す。**
-    env.DB.prepare('DELETE FROM introduction_messages WHERE introduction_id IN (SELECT id FROM introductions WHERE request_id = ?)').bind(requestId),
-    env.DB.prepare('DELETE FROM introductions WHERE request_id = ?').bind(requestId),
-    env.DB.prepare('DELETE FROM requests WHERE id = ?').bind(requestId),
+  const keys = await requestMediaObjectKeys(row);
+  const guard = 'EXISTS (SELECT 1 FROM requests WHERE id = ?1 AND image_version = ?2 AND video_version = ?3)';
+  const args = [requestId, row.imageVersion, row.videoVersion] as const;
+  const [, , childMessages, , parent] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM request_reports WHERE request_id = ?1 AND ${guard}`).bind(...args),
+    env.DB.prepare(`DELETE FROM request_comments WHERE request_id = ?1 AND ${guard}`).bind(...args),
+    env.DB.prepare(`DELETE FROM introduction_messages WHERE introduction_id IN (SELECT id FROM introductions WHERE request_id = ?1) AND ${guard} RETURNING image_key AS key`).bind(...args),
+    env.DB.prepare(`DELETE FROM introductions WHERE request_id = ?1 AND ${guard}`).bind(...args),
+    env.DB.prepare('DELETE FROM requests WHERE id = ? AND image_version = ? AND video_version = ?').bind(...args),
+    ...await deleteMediaRefs(requestId, 'request'),
   ]);
-  const keys = [`request-videos/${requestId}`];
-  for (let index = 0; index < Math.max(1, row.imageCount ?? 0); index += 1) {
-    keys.push(index === 0 ? `request-thumbs/${requestId}` : `request-thumbs/${requestId}/${index}`);
-    keys.push(index === 0 ? `request-images/${requestId}` : `request-images/${requestId}/${index}`);
-  }
-  await Promise.allSettled(keys.map((key) => env.AVATARS.delete(key)));
+  if (!parent.meta.changes) throw new Error('案件が別の画面で変更されました。開き直してお試しください。');
+  const related = childMessages.results as { key: string }[];
+  return { cleanupPending: await removeMediaObjects([...keys, ...related.map((row) => row.key)]) };
 }
 
 /** 案件への異議申し立て。未対応を先に、新しい順で返す。 */
-export async function adminRequestReports(limit = 200): Promise<AdminRequestReport[]> {
-  await ensureDatabase();
+export async function adminRequestReports(limit = 200, readOnly = false): Promise<AdminRequestReport[]> {
+  if (!readOnly) await ensureDatabase();
   const rows = await env.DB.prepare(`SELECT rr.id, rr.request_id AS requestId,
     r.title AS requestTitle, rr.reason, rr.details, rr.status, rr.created_at AS createdAt,
     reporter.display_name AS reporterName, reporter.email AS reporterEmail,
@@ -355,8 +356,8 @@ export async function adminSetRequestReportDone(reportId: string, done: boolean)
 }
 
 /** 広告枠の一覧。新しい掲載から順に出す。 */
-export async function adminAds(limit = 100): Promise<AdminAd[]> {
-  await ensureDatabase();
+export async function adminAds(limit = 100, readOnly = false): Promise<AdminAd[]> {
+  if (!readOnly) await ensureDatabase();
   const rows = await env.DB.prepare(`SELECT a.id, a.title, a.placement, a.status,
     a.start_date AS startDate, a.end_date AS endDate, a.view_count AS viewCount,
     a.click_count AS clickCount, a.link_url AS linkUrl,
@@ -415,20 +416,24 @@ export async function adminDeleteAd(adId: string) {
     .bind(adId).first<{ id: string; imageVersion: number }>();
   if (!ad) throw new Error('掲載中の広告は削除できません。先に停止してください。');
 
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM ad_introduction_messages WHERE ad_introduction_id IN (SELECT id FROM ad_introductions WHERE ad_id = ?)').bind(adId),
-    env.DB.prepare('DELETE FROM ad_introductions WHERE ad_id = ?').bind(adId),
-    env.DB.prepare('DELETE FROM ad_daily WHERE ad_id = ?').bind(adId),
-    env.DB.prepare('DELETE FROM ad_slots WHERE id = ?').bind(adId),
+  const keys = [await adImageObjectKey(adId, ad.imageVersion), `ad-images/${adId}`];
+  const guard = "EXISTS (SELECT 1 FROM ad_slots WHERE id = ?1 AND image_version = ?2 AND status = 'stopped')";
+  const args = [adId, ad.imageVersion] as const;
+  const [childMessages, , , parent] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM ad_introduction_messages WHERE ad_introduction_id IN (SELECT id FROM ad_introductions WHERE ad_id = ?1) AND ${guard} RETURNING image_key AS key`).bind(...args),
+    env.DB.prepare(`DELETE FROM ad_introductions WHERE ad_id = ?1 AND ${guard}`).bind(...args),
+    env.DB.prepare(`DELETE FROM ad_daily WHERE ad_id = ?1 AND ${guard}`).bind(...args),
+    env.DB.prepare("DELETE FROM ad_slots WHERE id = ? AND image_version = ? AND status = 'stopped'").bind(...args),
+    ...await deleteMediaRefs(adId, 'ad'),
   ]);
-
-  // R2の後片づけ。ここが失敗しても枠は消えているので、握りつぶしてよい。
-  if (ad.imageVersion) await env.AVATARS.delete(`ad-images/${adId}`).catch(() => undefined);
+  if (!parent.meta.changes) throw new Error('広告が別の画面で変更されました。開き直してお試しください。');
+  const related = childMessages.results as { key: string }[];
+  return { cleanupPending: await removeMediaObjects([...keys, ...related.map((row) => row.key)]) };
 }
 
 /** 届いたご意見。新しいものから、未対応を先に出す。 */
-export async function adminFeedback(limit = 100): Promise<AdminFeedback[]> {
-  await ensureDatabase();
+export async function adminFeedback(limit = 100, readOnly = false): Promise<AdminFeedback[]> {
+  if (!readOnly) await ensureDatabase();
   const rows = await env.DB.prepare(`SELECT f.id, f.category, f.body, f.status,
     f.created_at AS createdAt, m.display_name AS memberName, m.email AS memberEmail
     FROM feedback f JOIN members m ON m.id = f.member_id
@@ -470,8 +475,8 @@ export type AdminAnalytics = {
   paidMembers: number;
 };
 
-export async function adminAnalytics(days = 90, includeTests = false): Promise<AdminAnalytics> {
-  await ensureDatabase();
+export async function adminAnalytics(days = 90, includeTests = false, readOnly = false): Promise<AdminAnalytics> {
+  if (!readOnly) await ensureDatabase();
   const span = Math.min(365, Math.max(7, Math.round(days)));
   const from = new Date(Date.now() - (span - 1) * 86400_000).toISOString().slice(0, 10);
   const now = Date.now();
@@ -571,7 +576,7 @@ export async function adminAnalytics(days = 90, includeTests = false): Promise<A
 
   return {
     days: span,
-    meetingConversion: await meetingConversion(span, includeTests),
+    meetingConversion: await meetingConversion(span, includeTests, readOnly),
     timeline,
     matching: {
       requests: requestTotal,
@@ -597,8 +602,8 @@ export async function adminAnalytics(days = 90, includeTests = false): Promise<A
 //   - 「この人は場に何を返したか」…… 投稿・オファー・紹介
 //   - 「この人はお金を払っているか」…… プランの出どころ、広告のお支払い
 //
-// **出さないもの**: メッセージの中身、オファーの本文。数だけを出す。
-// 運営が読めるようにすると、会員に「読まれている」と伝えなければならなくなる。
+// 本文も出す。運営が読めることは、会員への説明が必要になる。
+// 画面の注記で、そのことを運営に見えるようにしてある。
 
 export type AdminMemberDetail = {
   id: string; memberNo: number; email: string; displayName: string; nameKana: string;
@@ -612,6 +617,13 @@ export type AdminMemberDetail = {
   plan: string; planSource: AdminMember['planSource']; adminPlan: boolean;
   planPeriodEnd: string; bonusPeriodEnd: string; planInterval: string;
   hasStripeCustomer: boolean;
+  /** Stripeの顧客番号と契約番号。無いときは空。秘密の鍵ではない。 */
+  stripeCustomerId: string; stripeSubscriptionId: string;
+  storedPlan: string; companyPr: string;
+  mailOnMessage: boolean; mailOnRequest: boolean; mailOnOffer: boolean; mailOnNewsletter: boolean;
+  line: { displayName: string; linkedAt: string; notifyMessage: boolean; notifyOffer: boolean; lineUserId: string } | null;
+  recentMessages: { kind: string; body: string; createdAt: string }[];
+  sessionCount: number; cardCount: number; pushCount: number;
   /** ランク（招待して参加した人数で決まる）。 */
   rank: string; level: number; inviteCount: number;
   inviteCode: string;
@@ -655,8 +667,8 @@ export type AdminMemberDetail = {
       viewCount: number; clickCount: number }[] };
 };
 
-export async function adminMemberDetail(memberId: string): Promise<AdminMemberDetail | null> {
-  await ensureDatabase();
+export async function adminMemberDetail(memberId: string, readOnly = false): Promise<AdminMemberDetail | null> {
+  if (!readOnly) await ensureDatabase();
   const row = await env.DB.prepare(`SELECT id, member_no AS memberNo, email, display_name AS displayName, name_kana AS nameKana,
       company, company_kana AS companyKana, position_title AS positionTitle,
       business_area AS businessArea, primary_industry AS primaryIndustry,
@@ -665,7 +677,11 @@ export async function adminMemberDetail(memberId: string): Promise<AdminMemberDe
       membership_status AS status, created_at AS createdAt, activated_at AS activatedAt,
       plan AS storedPlan, plan_period_end AS planPeriodEnd, plan_interval AS planInterval,
       bonus_plan AS bonusPlan, bonus_period_end AS bonusPeriodEnd,
-      stripe_customer_id AS stripeCustomerId, invite_code AS inviteCode, invited_by AS invitedBy
+      stripe_customer_id AS stripeCustomerId, stripe_subscription_id AS stripeSubscriptionId,
+      plan_source AS planSourceColumn, company_pr AS companyPr,
+      mail_on_message AS mailOnMessage, mail_on_request AS mailOnRequest,
+      mail_on_offer AS mailOnOffer, mail_on_newsletter AS mailOnNewsletter,
+      invite_code AS inviteCode, invited_by AS invitedBy
     FROM members WHERE id = ?`).bind(memberId).first<Record<string, string | number>>();
   if (!row) return null;
 
@@ -743,6 +759,23 @@ export async function adminMemberDetail(memberId: string): Promise<AdminMemberDe
 
   // ガチャの券をどれだけ使ったか。ad_slots に積まれた無料日数で数える。
   const usedDays = adRows.reduce((sum, ad) => sum + Number(ad.giftDays ?? 0), 0);
+  const [lineRow, messageRows, extraRow] = await Promise.all([
+    env.DB.prepare(`SELECT display_name AS displayName, linked_at AS linkedAt, notify_message AS notifyMessage,
+        notify_offer AS notifyOffer, line_user_id AS lineUserId FROM line_accounts WHERE member_id = ?`)
+      .bind(memberId).first<{ displayName: string; linkedAt: string; notifyMessage: number; notifyOffer: number; lineUserId: string }>(),
+    env.DB.prepare(`SELECT kind, body, createdAt FROM (
+        SELECT '会員どうしのメッセージ' AS kind, substr(body, 1, 280) AS body, created_at AS createdAt
+          FROM direct_messages WHERE sender_id = ?1 OR recipient_id = ?1
+        UNION ALL SELECT 'オファーのやり取り', substr(body, 1, 280), created_at FROM introduction_messages WHERE sender_id = ?1
+        UNION ALL SELECT 'コメント', substr(body, 1, 280), created_at FROM request_comments WHERE member_id = ?1
+      ) ORDER BY createdAt DESC LIMIT 8`).bind(memberId).all<{ kind: string; body: string; createdAt: string }>(),
+    env.DB.prepare(`SELECT
+        (SELECT COUNT(*) FROM mobile_sessions WHERE member_id = ?1) AS sessions,
+        (SELECT COUNT(*) FROM business_cards WHERE owner_id = ?1) AS cards,
+        (SELECT COUNT(*) FROM push_subscriptions WHERE member_id = ?1)
+          + (SELECT COUNT(*) FROM mobile_push_tokens WHERE member_id = ?1) AS pushes`).bind(memberId)
+      .first<{ sessions: number; cards: number; pushes: number }>(),
+  ]);
 
   return {
     id: String(row.id), memberNo: Number(row.memberNo ?? 0), email,
@@ -763,6 +796,22 @@ export async function adminMemberDetail(memberId: string): Promise<AdminMemberDe
     planPeriodEnd: state.planPeriodEnd, bonusPeriodEnd: state.bonusPeriodEnd,
     planInterval: String(row.planInterval ?? 'month'),
     hasStripeCustomer: Boolean(String(row.stripeCustomerId ?? '')),
+    stripeCustomerId: String(row.stripeCustomerId ?? ''),
+    stripeSubscriptionId: String(row.stripeSubscriptionId ?? ''),
+    storedPlan: String(row.storedPlan ?? 'free'),
+    companyPr: String(row.companyPr ?? ''),
+    mailOnMessage: Number(row.mailOnMessage ?? 1) !== 0,
+    mailOnRequest: Number(row.mailOnRequest ?? 1) !== 0,
+    mailOnOffer: Number(row.mailOnOffer ?? 1) !== 0,
+    mailOnNewsletter: Number(row.mailOnNewsletter ?? 1) !== 0,
+    line: lineRow ? {
+      displayName: lineRow.displayName, linkedAt: lineRow.linkedAt, lineUserId: lineRow.lineUserId,
+      notifyMessage: Number(lineRow.notifyMessage) !== 0, notifyOffer: Number(lineRow.notifyOffer) !== 0,
+    } : null,
+    recentMessages: messageRows.results,
+    sessionCount: Number(extraRow?.sessions ?? 0),
+    cardCount: Number(extraRow?.cards ?? 0),
+    pushCount: Number(extraRow?.pushes ?? 0),
     rank: rankNames[Math.min(levelFor(inviteeRows.length), MAX_LEVEL) - 1] ?? rankNames[0],
     level: levelFor(inviteeRows.length),
     inviteCount: inviteeRows.length,

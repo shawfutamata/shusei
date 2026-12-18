@@ -12,6 +12,8 @@ import { BarList, TrendChart } from './Charts';
 import MeetingConversionPanel from './MeetingConversionPanel';
 import MemberDetail from './MemberDetail';
 import MeetingWorkspace from './meetings/MeetingWorkspace';
+import RecordsDesk, { RecordEditor } from './RecordsDesk';
+import AdminRecordAudit from './AdminRecordAudit';
 import '@/app/meeting/meeting.css';
 import { requestReportReasonLabel } from '@/app/request-policy';
 
@@ -33,12 +35,18 @@ type AdminData = {
 // 切れてしまうので、切るのではなく別の言葉にする。
 const tabs = [
   { key: 'analytics', label: 'ダッシュボード', short: 'ホーム', group: 'common' },
+  { key: 'record-audit', label: '操作履歴', short: '操作履歴', group: 'common' },
   { group: 'tasuki', key: 'members', label: '会員' },
   { group: 'tasuki', key: 'requests', label: '投稿' },
+  { group: 'tasuki', key: 'offers', label: 'オファー・紹介', short: 'オファー' },
+  { group: 'tasuki', key: 'messages', label: 'メッセージ' },
+  { group: 'tasuki', key: 'cards', label: '名刺' },
+  { group: 'tasuki', key: 'links', label: '連携と通知', short: '連携' },
   { group: 'hiru', key: 'surveys', label: '例会アンケート', short: '例会' },
   { group: 'tasuki', key: 'reports', label: '異議申立' },
   { group: 'tasuki', key: 'ads', label: '広告' },
   { group: 'tasuki', key: 'feedback', label: 'ご意見' },
+  { group: 'tasuki', key: 'ledger', label: 'すべての記録', short: '記録' },
   { group: 'tasuki', key: 'backup', label: 'バックアップ', short: '控え' },
 ] as const;
 
@@ -73,6 +81,8 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
    * ふだんの一覧に混ぜておくと、いま動いているものが何件かを数えにくい。
    */
   const [trashOpen, setTrashOpen] = useState(false);
+  /** 台帳で開いている1件。投稿・広告・ご意見なども、ここから中身を直す。 */
+  const [record, setRecord] = useState<{ kind: string; id: string } | null>(null);
 
   // 分析は集計が重いので、そのタブを開いたときだけ読む。
   useEffect(() => {
@@ -189,6 +199,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
       {!!ad.linkUrl && <span>{ad.linkUrl.replace(/^https?:\/\//, '')}</span>}
     </p>
     <div className="admin-actions">
+      <button type="button" onClick={() => setRecord({ kind: 'ad-slots', id: ad.id })}>内容を直す</button>
       <button className={ad.status === 'stopped' ? '' : 'is-danger'} disabled={busy === ad.id}
         onClick={() => act(ad.id, `/api/admin/ads/${ad.id}`, { stopped: ad.status !== 'stopped' }, 'POST',
           ad.status === 'stopped' ? '掲載を戻しました。' : '掲載を止めました。')}>
@@ -315,6 +326,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
       </div>
     </header>
 
+    {tab === 'record-audit' && <AdminRecordAudit />}
     {tab === 'analytics' && <section className="viz-panel">
       <div className="conversion-toolbar"><div><strong>アナリティクス</strong><span>例会からの利用開始とTASUKI全体の動きを確認</span></div>
         <div className="conversion-toolbar-actions"><div className="viz-range" role="group" aria-label="集計する期間">
@@ -504,6 +516,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
           <span>{item.createdAt.slice(0, 10).replace(/-/g, '/')} 投稿</span>
         </p>
         <div className="admin-actions">
+          <button type="button" onClick={() => setRecord({ kind: 'requests', id: item.id })}>内容を直す</button>
           <button className="is-danger" disabled={busy === item.id} onClick={() => setConfirming(item)}>削除する</button>
         </div>
       </li>)}
@@ -519,6 +532,9 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
           </span>
         </div>
         <p className="admin-meta"><span>{survey.memberName}</span><span>{survey.memberCompany || '会社名なし'}</span><span>{survey.venue}</span><span>{survey.memberEmail}</span></p>
+        <div className="admin-actions">
+          <button type="button" onClick={() => setRecord({ kind: 'matching-surveys', id: survey.id })}>内容を直す</button>
+        </div>
         <div className="survey-tags">{survey.industryTags.map((tag) => <span key={tag}>{tag}</span>)}</div>
         {survey.details && <p className="admin-body">{survey.details}</p>}
         <div className="survey-candidates">
@@ -551,6 +567,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
               row.status === 'new' ? '対応済みにしました。' : '未対応に戻しました。')}>
             {busy === row.id ? '…' : row.status === 'new' ? '対応済みにする' : '未対応に戻す'}
           </button>
+          <button type="button" onClick={() => setRecord({ kind: 'request-reports', id: row.id })}>内容を直す</button>
           <button onClick={() => { goTab('requests'); setKeyword(row.requestTitle); window.setTimeout(() => reload(row.requestTitle), 0); }}>対象案件を確認</button>
         </div>
       </li>)}
@@ -593,9 +610,16 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
               row.status === 'new' ? '読んだ印を付けました。' : '未読に戻しました。')}>
             {busy === row.id ? '…' : row.status === 'new' ? '読んだ印を付ける' : '未読に戻す'}
           </button>
+          <button type="button" onClick={() => setRecord({ kind: 'feedback', id: row.id })}>内容を直す</button>
         </div>
       </li>)}
     </ul>}
+
+    {tab === 'offers' && <RecordsDesk groupsKey="オファー" />}
+    {tab === 'messages' && <RecordsDesk groupsKey="メッセージ" />}
+    {tab === 'cards' && <RecordsDesk groupsKey="名刺" />}
+    {tab === 'links' && <RecordsDesk groupsKey="連携,通知,セッション" />}
+    {tab === 'ledger' && <RecordsDesk />}
 
     {tab === 'backup' && <section className="viz-panel">
       <section className="viz-card">
@@ -669,7 +693,8 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
 
     {/* 会員1人ぶんの詳細。一覧の名前を押すと、この板がかぶさる。
         中身は開いたときに読む（一覧と一緒には引かない）。 */}
-    {!!detailId && <MemberDetail memberId={detailId} onClose={() => setDetailId('')} />}
+    {!!detailId && <MemberDetail memberId={detailId} isSelf={data.members.find((member) => member.id === detailId)?.email.toLowerCase() === adminEmail.toLowerCase()} onClose={() => setDetailId('')} />}
+    {record && <RecordEditor kind={record.kind} id={record.id} onClose={() => setRecord(null)} onSaved={() => { setRecord(null); void reload(); }} />}
     </main>
   </div>;
 }
@@ -718,6 +743,11 @@ function SideIcon({ name }: { name: string }) {
     reports: <><path d="M12 3 4.5 6v5.5c0 4.5 3.1 7.7 7.5 9.5 4.4-1.8 7.5-5 7.5-9.5V6z" /><path d="M12 8v5M12 16h.01" /></>,
     // 金庫。控えがしまってある場所、という気持ちで。
     backup: <><rect x="3.5" y="4.5" width="17" height="15" rx="2.2" /><circle cx="12" cy="12" r="3.2" /><path d="M12 7.6v1.2M12 15.2v1.2" /></>,
+    offers: <><path d="M5 6h14v12H5z" /><path d="M8 10h8M8 14h5" /></>,
+    messages: <><path d="M4 5h16v10H8l-4 4z" /></>,
+    cards: <><rect x="4" y="6" width="16" height="12" rx="2" /><path d="M8 10h5M8 13h8" /></>,
+    links: <><path d="M9 12a4 4 0 0 1 0-6l1-1a4 4 0 0 1 6 6l-1 1" /><path d="M15 12a4 4 0 0 1 0 6l-1 1a4 4 0 0 1-6-6l1-1" /></>,
+    ledger: <><path d="M6 4h9l3 3v13H6z" /><path d="M9 10h6M9 14h6" /></>,
   };
   return <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;

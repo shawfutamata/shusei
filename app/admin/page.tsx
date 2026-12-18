@@ -19,10 +19,10 @@ export const dynamic = 'force-dynamic';
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; event?:string; view?:string }> }) {
   // getAdmin() と同じ判定だが、入れなかったときに「誰として来ているか」を
   // 出したいので、ここでは access を手元に残す。
-  const access = await getAppAccess();
+  const access = await getAppAccess({ readOnly: true });
   const admin = access && isAdminEmail(access.user.email) ? access.user : null;
   if (!admin) {
-    const venueAdmin=await getMeetingAdmin();if(venueAdmin){const query=await searchParams;return <VenueDashboard name={venueAdmin.user.displayName} email={venueAdmin.user.email} initialEventId={query.event} initialView={query.view}/>;}
+    const venueAdmin=access ? await getMeetingAdmin(true) : null;if(venueAdmin){const query=await searchParams;return <VenueDashboard name={venueAdmin.user.displayName} email={venueAdmin.user.email} initialEventId={query.event} initialView={query.view}/>;}
     return <main className="admin-locked">
       <div className="admin-locked-card">
         <p>404</p>
@@ -41,7 +41,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   }
 
   const [summary, members, requests, ads, feedback, reports, surveys, gacha, meetings] = await Promise.all([
-    adminSummary(), adminMembers(), adminRequests(), adminAds(), adminFeedback(), adminRequestReports(), adminMatchingSurveys(), gachaSummary(), adminMeetingSummaries(),
+    adminSummary(true), adminMembers('', 200, true), adminRequests('', 200, true), adminAds(100, true), adminFeedback(100, true), adminRequestReports(200, true), adminMatchingSurveys(200, true), gachaSummary(true), adminMeetingSummaries(undefined, true),
   ]);
   return <AdminClient adminName={admin.displayName} adminEmail={admin.email} serviceName={serviceName}
     initialTab={(await searchParams).tab} initialEventId={(await searchParams).event} initialMeetingView={(await searchParams).view} initial={{ summary, members, requests, ads, feedback, reports, surveys, gacha, meetings }} />;
