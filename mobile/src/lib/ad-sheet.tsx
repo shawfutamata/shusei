@@ -1,6 +1,6 @@
 import { useSegments } from 'expo-router';
 import { createContext, PropsWithChildren, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AdOfferSheet } from '@/components/ad-sheet';
 import { appTabBarHeight } from '@/constants/tab-bar';
@@ -48,8 +48,9 @@ export function AdSheetProvider({ children }: PropsWithChildren) {
 function AdSheetOverlay({ seed, onClose }: { seed: AdSeed | null; onClose: () => void }) {
   const segments = useSegments();
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const onTabs = segments[0] === '(tabs)';
-  const bottomGap = onTabs ? appTabBarHeight(insets.bottom) : insets.bottom;
+  const bottomGap = onTabs ? appTabBarHeight(insets.bottom, fontScale) : insets.bottom;
   return (
     <View style={[styles.overlay, { bottom: bottomGap }]} accessibilityViewIsModal>
       <AdOfferSheet seed={seed} onClose={onClose} />
