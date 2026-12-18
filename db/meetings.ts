@@ -83,8 +83,8 @@ export async function importRoster(id:string,raw:unknown,consent:unknown) {
   if(results.some(r=>r.meta.changes!==1))throw new Error('名簿を取り込めませんでした。例会の状態を再読み込みしてください。');
   try{await (await import('./meeting-preanalysis')).synchronizePreanalysis(id);}catch{console.error('Meeting preanalysis will be scheduled by cron');}
 }
-export async function meeting(id: string) {
-  await ensureMeetings();
+export async function meeting(id: string, readOnly = false) {
+  if (!readOnly) await ensureMeetings();
   return env.DB.prepare(`${selectEvent} WHERE id=? AND state NOT IN ('trashed','deleting')`).bind(id).first<Meeting>();
 }
 export async function attendees(id: string): Promise<Attendee[]> {

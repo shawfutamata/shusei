@@ -12,6 +12,7 @@ import { seedAdminRecordSchema } from './fixtures/admin-record-schema';
 // @ts-expect-error bundled as fixture text by the test runner
 import auditSchema from '../db/migrations/0011_admin_record_audit.sql';
 import { checkRecordConfiguration } from './admin-record-config-checks';
+import { checkAdminHistoryAnnotations } from './admin-history-annotations-checks';
 
 const secrets = {
   pushKey: 'PUSH-P256-SECRET',
@@ -67,7 +68,7 @@ export default { async fetch() {
 
   const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all<{ name: string }>();
   const known = new Set(recordKinds.map((kind) => kind.table));
-  const internal = new Set(['admin_media_refs', 'admin_media_cleanup', 'admin_record_audit']);
+  const internal = new Set(['admin_media_refs', 'admin_media_cleanup', 'admin_record_audit', 'admin_history_annotations']);
   const missing = tables.results.map((row) => row.name).filter((name) => !known.has(name) && !internal.has(name));
   ok([...internal].every(name => !known.has(name)), 'internal audit and media bookkeeping are not exposed as editable records');
   ok(missing.length === 0, `every table is in the ledger: ${missing.join(',')}`);
@@ -172,5 +173,6 @@ export default { async fetch() {
   ok(!audit.text.includes('直した本文') && !audit.text.includes(secrets.pushKey) && !audit.text.includes('desk-request'), 'audit excludes content, credentials and raw target IDs');
 
   await checkRecordConfiguration(call, ok);
+  await checkAdminHistoryAnnotations(ok);
   return Response.json({ pass: true, checks });
 } };

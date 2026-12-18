@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { MESSAGE_IMAGE_DAYS } from '@/app/message-options';
 import { VIDEO_MAX_BYTES } from '@/app/compress-video';
-import { adImageObjectKey, mediaRefsInstalled, newMediaVersion, refWrite, removeMediaObjects, requestPhotoKeys, requestVideoObjectKey } from './admin-media-storage';
+import { adImageObjectKey, mediaCleanupIntent, mediaRefsInstalled, newMediaVersion, refWrite, removeMediaObjects, requestPhotoKeys, requestVideoObjectKey } from './admin-media-storage';
 
 export const ADMIN_MEDIA_KINDS = ['members', 'requests', 'ad-slots', 'business-cards', 'introduction-messages', 'ad-introduction-messages', 'direct-messages'] as const;
 type MediaKind = typeof ADMIN_MEDIA_KINDS[number];
@@ -160,6 +160,15 @@ export async function mutateAdminMedia(kind: MediaKind, id: string, slotId: stri
     if (slot.thumbKey) staged.set(`request-thumbs/${id}/admin-${uuid}`, await checkedFile(form.get('thumbnail'), 'image', 400 * 1024));
   }
 
+  const versionColumn = kind === 'requests' ? (slot.thumbKey ? 'image_version' : 'video_version')
+    : kind === 'members' ? 'avatar_version' : kind === 'business-cards' || kind === 'ad-slots' ? 'image_version' : '';
+  const refColumn = kind === 'members' ? 'avatar_key' : (kind === 'business-cards' || kind in messageTables) ? 'image_key' : '';
+  const sourceTable = kind === 'requests' ? 'requests' : kind === 'ad-slots' ? 'ad_slots' : kind === 'members' ? 'members'
+    : kind === 'business-cards' ? 'business_cards' : messageTables[kind];
+  const cleanupIntent = await mediaCleanupIntent(old, {
+    sql: `SELECT 1 FROM ${sourceTable} WHERE id = ?${versionColumn ? ` AND ${versionColumn} = ?` : ''}${refColumn ? ` AND ${refColumn} = ?` : ''}`,
+    args: [id, ...(versionColumn ? [slot.version] : []), ...(refColumn ? [slot.key] : [])],
+  });
   let statements: D1PreparedStatement[];
   if (kind === 'requests' && slot.thumbKey) {
     const photos = [...(found.photos ?? [])];
@@ -204,8 +213,8 @@ export async function mutateAdminMedia(kind: MediaKind, id: string, slotId: stri
   }
   let changed: number;
   try {
-    const results = await env.DB.batch(statements);
-    changed = results[0]?.meta.changes ?? 0;
+    const results = await env.DB.batch(cleanupIntent ? [cleanupIntent.statement, ...statements] : statements);
+    changed = results[cleanupIntent ? 1 : 0]?.meta.changes ?? 0;
   } catch (error) {
     // 応答のみが途切れた場合、D1がコミット済みかもしれない。新しい画像を
     // 片付けるのは、現在の参照から外れていることを確認できた場合だけ。
@@ -221,6 +230,6 @@ export async function mutateAdminMedia(kind: MediaKind, id: string, slotId: stri
     throw new AdminMediaError('別の変更が入りました。詳細を開き直してください。', 409);
   }
   // 参照が外れた後にのみ古い実体を消す。R2 と D1 は別のため部分成功も返す。
-  const cleanupPending = await removeMediaObjects(old);
+  const cleanupPending = await removeMediaObjects(old, cleanupIntent?.id);
   return { ok: true, cleanupPending };
 }

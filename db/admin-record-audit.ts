@@ -1,9 +1,13 @@
 import { env } from 'cloudflare:workers';
 import { recordKind } from './admin-record-catalog';
 
+export type AdminAuditOperation =
+  | 'update' | 'delete' | 'invalidate' | 'media_replace' | 'media_delete'
+  | 'create' | 'restore' | 'publish' | 'import' | 'schedule' | 'cancel_schedule' | 'manual_run';
+
 type AuditInput = {
   actorId: string;
-  operation: 'update' | 'delete' | 'invalidate' | 'media_replace' | 'media_delete';
+  operation: AdminAuditOperation;
   kind: string;
   recordId: string;
 };
@@ -21,7 +25,7 @@ async function targetRef(recordId: string) {
 export async function withAdminRecordAudit<T>(input: AuditInput, action: () => Promise<T>): Promise<T> {
   const id = crypto.randomUUID();
   // Only the metadata of the operation is recorded: no message, URL, field values or raw target IDs.
-  const kind = recordKind(input.kind) ? input.kind : 'unknown';
+  const kind = recordKind(input.kind) || ['offer-digest', 'backup', 'member-request-preferences'].includes(input.kind) ? input.kind : 'unknown';
   try {
     const result = await env.DB.prepare(`INSERT INTO admin_record_audit
       (id, recorded_at, actor_member_id, operation, record_kind, target_ref, outcome)

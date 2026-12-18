@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { isRetryableMediaKey } from './admin-media-key-policy';
 
 export const ADMIN_MEDIA_SCHEMA = `CREATE TABLE IF NOT EXISTS admin_media_refs (
   record_id TEXT NOT NULL, slot_group TEXT NOT NULL, version INTEGER NOT NULL, keys_json TEXT NOT NULL,
@@ -92,13 +93,42 @@ export async function deleteMediaRefs(id: string, kind: 'request' | 'ad') {
     ? [env.DB.prepare(`DELETE FROM admin_media_refs WHERE record_id = ?1 AND slot_group ${group} AND NOT EXISTS (SELECT 1 FROM ${parent} WHERE id = ?1)`).bind(id)] : [];
 }
 
+/**
+ * 管理者が添付1件を外す前に、同じD1 batchへ消去予定を入れる。
+ * 応答断やプロセス停止でR2作業に進めなかった場合も、後から失われない。
+ */
+export async function mediaCleanupIntent(keys: string[], guard: { sql: string; args: (string | number)[] }) {
+  const immutable = [...new Set(keys.filter(isRetryableMediaKey))];
+  if (!immutable.length) return null;
+  const columns = await env.DB.prepare('PRAGMA table_info(admin_media_cleanup)').all<{ name: string }>();
+  if (!columns.results.some((column) => column.name === 'retry_intent_id')) return null;
+  const id = crypto.randomUUID();
+  const statement = env.DB.prepare(`INSERT INTO admin_media_cleanup (object_key, failed_at, retry_intent_id)
+    SELECT value, ?, ? FROM json_each(?) WHERE EXISTS (${guard.sql})
+    ON CONFLICT(object_key) DO NOTHING`)
+    .bind(new Date().toISOString(), id, JSON.stringify(immutable), ...guard.args);
+  return { id, statement };
+}
+
 /** R2 は D1 と同じトランザクションにできない。失敗を消さず件数だけ返す。 */
-export async function removeMediaObjects(keys: string[]) {
+export async function removeMediaObjects(keys: string[], cleanupIntentId?: string) {
   const unique = [...new Set(keys.filter(Boolean))];
   const rejected = await Promise.allSettled(unique.map(async (key) => {
     try { await env.AVATARS.delete(key); }
     catch { await env.AVATARS.delete(key); }
   }));
+  if (cleanupIntentId) {
+    const completed = unique.filter((_, index) => rejected[index]?.status === 'fulfilled');
+    if (completed.length) {
+      try {
+        await env.DB.prepare(`DELETE FROM admin_media_cleanup WHERE retry_intent_id = ? AND retry_status = 'queued'
+          AND object_key IN (SELECT value FROM json_each(?))`).bind(cleanupIntentId, JSON.stringify(completed)).run();
+      } catch {
+        // 実体は消去済み。記録が残った場合はWorkerが「実体なし」として終える。
+        console.error('admin media cleanup intent reconciliation needed');
+      }
+    }
+  }
   const failed = unique.filter((_, index) => rejected[index]?.status === 'rejected');
   if (failed.length) {
     // 失敗した実体は非公開の運用台帳へ控える。URLやキーを管理画面に戻さない。

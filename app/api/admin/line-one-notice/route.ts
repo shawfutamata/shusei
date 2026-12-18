@@ -1,3 +1,4 @@
+import { withAdminRecordAudit } from '@/db/admin-record-audit';
 import { getOneNoticeOwner } from '@/app/line-one-notice';
 import { closeOneNotice, getOneNoticeStatus, sendOneNotice } from '@/db/line-one-notice';
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,10 @@ export async function POST(request: Request) {
     if (raw.length > 500) return reply({ error: 'input' }, 400);
     const body = JSON.parse(raw);
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['action', 'confirm', 'window'].includes(key)) || body.confirm !== true) return reply({ error: 'input' }, 400);
-    if (body.action === 'close') return reply(await closeOneNotice(owner.userId));
+    if (body.action === 'close') {
+      return reply(await withAdminRecordAudit({ actorId: owner.userId, operation: 'cancel_schedule',
+        kind: 'line-one-notice', recordId: 'one-notice' }, () => closeOneNotice(owner.userId)));
+    }
     if (body.action !== 'send' || typeof body.window !== 'string') return reply({ error: 'input' }, 400);
     return reply(await sendOneNotice(owner.userId, body.window));
   } catch { return reply({ error: '結果を確認できません。同じ操作を繰り返さず停止してください。' }, 503); }

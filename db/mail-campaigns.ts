@@ -106,13 +106,15 @@ async function writeCampaign(id: string, draft: MailDraft, createdBy: string, st
   if (existing && existing.status !== 'draft' && existing.status !== 'scheduled') {
     throw new Error('送信を始めたメールは、文面を変更できません。');
   }
-  await env.DB.prepare(`INSERT INTO mail_campaigns (
+  const written = await env.DB.prepare(`INSERT INTO mail_campaigns (
       id, subject, body, cta_label, cta_url, audience, status, scheduled_at, created_by, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET subject = excluded.subject, body = excluded.body, cta_label = excluded.cta_label,
       cta_url = excluded.cta_url, audience = excluded.audience, status = excluded.status,
-      scheduled_at = excluded.scheduled_at, updated_at = excluded.updated_at`)
+      scheduled_at = excluded.scheduled_at, updated_at = excluded.updated_at
+    WHERE mail_campaigns.status IN ('draft', 'scheduled')`)
     .bind(id, draft.subject, draft.body, draft.ctaLabel, draft.ctaUrl, draft.audience, status, scheduledAt, createdBy, now, now).run();
+  if (!written.meta.changes) throw new Error('送信を始めたメールは、文面を変更できません。');
   return id;
 }
 

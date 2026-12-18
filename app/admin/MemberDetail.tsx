@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import type { AdminMemberDetail } from '@/db/admin';
+import AdminRequestPreferences from './AdminRequestPreferences';
 import { placementName } from '@/app/ad-options';
 import { memberNoLabel } from '@/app/brand';
 import { revenueBands } from '@/app/profile-options';
 import { RecordEditor } from './RecordsDesk';
 import AdminBillingHistoryPanel from './AdminBillingHistory';
+import AdminBillingSimulation from './AdminBillingSimulation';
 
 /**
  * 会員1人ぶんの詳細。一覧の名前を押すと、この板がかぶさって出る。
@@ -182,6 +184,7 @@ export default function MemberDetail({ memberId, isSelf = false, onClose }: { me
             <li><div className="mdetail-row-top"><b>記録しているプラン</b></div><p className="admin-meta"><span>{detail.storedPlan === 'standard' ? 'スタンダード' : detail.storedPlan === 'premium' ? 'プレミアム' : '無料'}</span><span>{detail.planInterval === 'year' ? '年払い' : '月払い'}</span></p></li>
           </ul>
           <AdminBillingHistoryPanel key={detail.id} memberId={detail.id} />
+          {import.meta.env.DEV && <AdminBillingSimulation />}
         </section>
 
         <section className="mdetail-block">
@@ -285,6 +288,8 @@ export default function MemberDetail({ memberId, isSelf = false, onClose }: { me
             </ul>
             : <p className="mdetail-empty">まだ誰も招待していません。</p>}
         </section>
+
+        <AdminRequestPreferences key={detail.id} memberId={detail.id} />
 
         {/* プロフィール ------------------------------------------------------- */}
         <section className="mdetail-block">

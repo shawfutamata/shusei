@@ -122,6 +122,18 @@ export default function ProfileScreen() {
           <Text style={styles.tileNote}>{tile.key === 'plan' && stats ? planLabel(stats.plan, stats.campaignPlan) : tile.key === 'offers' && board.threads.some((thread) => thread.offer.mine) ? '出したオファーあり' : ' '}</Text>
         </Pressable>
       ))}</View>
+      {(board.preferences?.available || board.preferences?.enabled || board.preferenceError) && <View style={styles.card}>
+        <Text style={styles.cardTitle}>最近見た案件・お気に入りの同期</Text>
+        <Text style={styles.lead}>オンにすると案件一覧を会員アカウントに保存します。別端末で見られ、運営が問い合わせ対応で確認・訂正・削除できます。初回のみ、この端末の同じアカウントの一覧を取り込みます。</Text>
+        {board.preferenceError ? <Text accessibilityLiveRegion="polite" style={styles.lead}>{board.preferenceError}</Text> : null}
+        {(board.preferences?.available || board.preferences?.enabled) && <Pressable style={styles.lineAction} onPress={() => {
+          const enabled = !board.preferences?.enabled;
+          if (enabled && !board.preferences?.available) return;
+          Alert.alert(enabled ? '案件の一覧を同期しますか？' : '同期をオフにしますか？',
+            enabled ? '案件IDをサーバーに保存し、運営が確認・訂正・削除できるようになります。' : '同期した一覧をサーバーから削除します。古い一覧は端末に戻りません。',
+            [{ text: 'キャンセル', style: 'cancel' }, { text: enabled ? '同意して同期する' : 'オフにする', onPress: () => void board.setPreferenceSync(enabled) }]);
+        }}><Text style={styles.lineActionText}>{board.preferences?.enabled ? '同期をオフにする' : '同期をオンにする'}</Text></Pressable>}
+      </View>}
       <View style={styles.favHead}><Text style={styles.sectionTitle}>お気に入りした案件</Text><Text style={styles.kicker}>{favorites.length ? `${favorites.length}件` : 'まだありません'}</Text></View>
       {favorites.length ? <View style={{ gap: 10 }}>{favorites.map((item) => <HomeRequestCard key={item.id} item={item} favorite onOpen={() => { void board.rememberView(item.id); router.push({ pathname: '/request/[id]', params: { id: item.id } }); }} onFavorite={() => board.toggleFavorite(item.id)} />)}</View> : <Text style={styles.lead}>カードのハートを押すと、ここにまとまります。</Text>}
       <Pressable style={styles.howto} onPress={() => Alert.alert('使い方', 'ホームでおすすめの案件を見ます。右上の「案件を探す」で、仕事を探すか人を探すかを選びます。気になる案件からオファーを送るか、プロフィールからメッセージを送れます。頼みたい仕事や、自社のサービスは「案件を投稿」から出せます。')}><Text style={styles.howtoText}>使い方をもう一度見る</Text></Pressable>

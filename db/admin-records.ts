@@ -1,6 +1,8 @@
 // 管理画面の台帳。getAdmin() を通ったAPIからだけ呼ぶ。
 // 秘密の列は SELECT しない。無効化で消すときも、値をレスポンスに載せない。
 import { env } from 'cloudflare:workers';
+import { annotationStates } from './admin-history-annotations';
+import { adminHistoryRef, adminHistorySourceValues, supportsAdminHistory } from './admin-history-refs';
 import { adImageObjectKey, mediaRefsInstalled, removeMediaObjects, requestMediaObjectKeys } from './admin-media-storage';
 import { columnIsSecret, columnLabels, recordKind, recordKinds, type RecordKind } from './admin-record-catalog';
 import { adminDeleteAd, adminDeleteRequest } from './admin';
@@ -105,6 +107,7 @@ function kindMeta(kind: RecordKind) {
     canEdit: kind.access === 'content',
     canDelete: kind.access !== 'view',
     canInvalidate: Boolean(kind.invalidateSql),
+    supportsHistory: supportsAdminHistory(kind.key),
   };
 }
 
@@ -145,9 +148,12 @@ export async function listRecords(key: string, term = '', offset = 0) {
     env.DB.prepare(`SELECT ${selected.join(', ')} FROM ${table} ${where.sql} ORDER BY ${orderBy(kind, columns)} LIMIT 50 OFFSET ?`)
       .bind(...where.binds, start).all<Record<string, unknown>>(),
   ]);
+  const summaries = rows.results.map((row) => summarize(kind, visible, pkName, row));
+  const refs = supportsAdminHistory(kind.key) ? await Promise.all(rows.results.map((row) => adminHistoryRef(kind.key, row))) : [];
+  const states = await annotationStates(kind.key, refs.flatMap((ref) => ref ? [ref] : []));
   return {
     ...kindMeta(kind), missing: false, total: Number(count?.count ?? 0), offset: start,
-    rows: rows.results.map((row) => summarize(kind, visible, pkName, row)),
+    rows: summaries.map((row, index) => ({ ...row, history: states.get(refs[index] ?? '') ?? null })),
   };
 }
 
@@ -203,6 +209,8 @@ async function detail(kind: RecordKind, columns: Column[], rowid: number) {
     ...meta,
     canEdit: meta.canEdit && visible.some(editField),
     canDelete: meta.canDelete && (recordConfigCanDelete(kind.key, row) ?? true),
+    historyEligible: !!adminHistorySourceValues(kind.key, row),
+    canInvalidate: meta.canInvalidate && (kind.key !== 'line-notifications' || row.status === 'pending'),
     id: publicId(kind, pkName, pkName ? row[pkName] : null, rowid, row.created_at),
     deleteWarning: kind.deleteWarning ?? 'この記録を削除します。元に戻せません。',
     invalidateWarning: kind.invalidateWarning ?? '',

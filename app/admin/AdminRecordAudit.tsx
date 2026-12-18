@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import AdminMediaCleanupStatus from './AdminMediaCleanupStatus';
 
 type Entry = {
   id: string; recordedAt: string; actorId: string; operation: string;
@@ -8,6 +9,8 @@ type Entry = {
 };
 const actions: Record<string, string> = {
   update: '変更', delete: '削除', invalidate: '無効化', media_replace: '添付を差し替え', media_delete: '添付を削除',
+  create: '作成', restore: '復元', publish: '公開状態に変更', import: '取り込み',
+  schedule: '予約・設定の更新', cancel_schedule: '予約・設定の取消', manual_run: '手動で実行',
 };
 const outcomes: Record<string, string> = { started: '結果未記録', succeeded: '完了', not_confirmed: '完了未確認', cleanup_pending: 'ファイル消去待ち' };
 const time = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Tokyo' });
@@ -35,5 +38,6 @@ export default function AdminRecordAudit() {
           <p className="admin-meta"><span>{time.format(new Date(row.recordedAt))} JST</span><span>担当：{row.actorId}</span><span>対象：{row.kind} / {row.targetRef.slice(0, 12)}</span></p>
         </li>)}
       </ul>}
+    <AdminMediaCleanupStatus />
   </section>;
 }

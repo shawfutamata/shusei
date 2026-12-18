@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { headers } from 'next/headers';
-import { getAdmin } from '@/app/admin-auth';
+import { runAdminManualTask } from '@/app/admin-manual-run';
 import { isAutomationToken } from '@/app/automation-auth';
 import { sendPendingOfferDigest } from '@/db/data';
 
@@ -12,14 +11,10 @@ import { sendPendingOfferDigest } from '@/db/data';
  * （GitHub Actions）のためのもの。どちらでもなければ、この道があること
  * 自体を伏せる（401ではなく404を返す）。
  */
-async function allowed() {
-  if (await getAdmin()) return true;
-  const authorization = (await headers()).get('authorization') ?? '';
-  return authorization.startsWith('Bearer ') && isAutomationToken(authorization.slice(7).trim());
-}
-
-export async function POST() {
-  if (!await allowed()) return new Response('Not found', { status: 404 });
-  const result = await sendPendingOfferDigest();
-  return NextResponse.json(result);
+export async function POST(request: Request) {
+  const authorization = request.headers.get('authorization') ?? '';
+  if (authorization.startsWith('Bearer ') && isAutomationToken(authorization.slice(7).trim())) {
+    return NextResponse.json(await sendPendingOfferDigest());
+  }
+  return runAdminManualTask(request, 'offer-digest', sendPendingOfferDigest);
 }
