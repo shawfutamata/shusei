@@ -8,6 +8,7 @@ import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import { serviceUrl } from '@/constants/brand';
 import { apiImageSource, requestApi, type ApiImageSource } from '@/lib/api';
+import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { budgetText, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
 
@@ -24,6 +25,7 @@ const reasons = [
 export default function RequestDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const board = useBoard();
+  const { openAdSheet } = useAdSheet();
   const item = board.requests.find((request) => request.id === id);
   const [reporting, setReporting] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -82,7 +84,7 @@ export default function RequestDetailScreen() {
         <PrimaryButton label="編集する" onPress={() => router.push({ pathname: '/edit-request', params: { id: current.id } })} />
         {canExtend && <PrimaryButton label="期限を14日のばす" onPress={extend} />}
         {current.extendedAt ? <Text style={styles.meta}>延長ずみ</Text> : null}
-        <PrimaryButton label="広告で上位に出す" onPress={() => router.push({ pathname: '/(tabs)/ads', params: { apply: '1' } })} />
+        <PrimaryButton label="広告で上位に出す" onPress={() => { openAdSheet(); router.back(); }} />
         <Pressable onPress={confirmRemove}><Text style={styles.danger}>削除する</Text></Pressable>
       </>}
       {(current.myIntroCount > 0 || (current.mine && current.introCount > 0)) && (

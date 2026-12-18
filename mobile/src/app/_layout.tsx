@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
+import { AdSheetProvider } from '@/lib/ad-sheet';
 import { BoardProvider } from '@/lib/board-store';
 import { AuthProvider, useAuth } from '@/lib/auth';
 
@@ -9,13 +10,15 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <BoardProvider>
-        <StatusBar style="dark" />
-        <NotificationRouter />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F6F8FC' } }}>
-          <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
-          <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
-          <Stack.Screen name="(tabs)" />
-        </Stack>
+        <AdSheetProvider>
+          <StatusBar style="dark" />
+          <NotificationRouter />
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F6F8FC' } }}>
+            <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
+            <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
+            <Stack.Screen name="(tabs)" />
+          </Stack>
+        </AdSheetProvider>
       </BoardProvider>
     </AuthProvider>
   );

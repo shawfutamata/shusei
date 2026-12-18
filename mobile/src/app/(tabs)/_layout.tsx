@@ -1,7 +1,10 @@
 import { Redirect, Tabs } from 'expo-router';
 import { ActivityIndicator, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, ClipPath, Defs, Path, Rect } from 'react-native-svg';
 import { AppColors } from '@/constants/app';
+import { appTabBarHeight } from '@/constants/tab-bar';
+import { useAdSheet } from '@/lib/ad-sheet';
 import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
 
@@ -56,42 +59,52 @@ function PersonIcon({ color }: { color: string }) {
 export default function TabsLayout() {
   const { user, membership, loading } = useAuth();
   const { unread, stats } = useBoard();
+  const { open: adsOpen, openAdSheet, closeAdSheet } = useAdSheet();
+  const insets = useSafeAreaInsets();
   if (loading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }}><ActivityIndicator color={AppColors.blue} /></View>;
   if (!user || membership?.canUseApp === false) return <Redirect href="/" />;
   const adsLabel = !stats || stats.campaignPlan ? '広告掲載（無料）' : '広告を掲載';
+  const quiet = '#8C98AA';
+  const leave = () => { if (adsOpen) closeAdSheet(); };
   return (
     <Tabs screenOptions={{
       headerShown: false,
       tabBarActiveTintColor: AppColors.blue,
-      tabBarInactiveTintColor: '#8C98AA',
-      tabBarStyle: { height: 84, paddingTop: 6, paddingBottom: 14, borderTopColor: AppColors.line, backgroundColor: '#fff' },
+      tabBarInactiveTintColor: quiet,
+      tabBarStyle: {
+        height: appTabBarHeight(insets.bottom),
+        paddingTop: 6,
+        paddingBottom: Math.max(insets.bottom, 14),
+        borderTopColor: AppColors.line,
+        backgroundColor: '#fff',
+      },
     }}>
-      <Tabs.Screen name="index" options={{
+      <Tabs.Screen name="index" listeners={{ tabPress: leave }} options={{
         title: 'ホーム',
-        tabBarIcon: ({ color }) => <HomeIcon color={String(color)} />,
-        tabBarLabel: ({ color }) => <Text style={{ color, fontSize: 10, fontWeight: '900' }}>ホーム</Text>,
+        tabBarIcon: ({ color }) => <HomeIcon color={adsOpen ? quiet : String(color)} />,
+        tabBarLabel: ({ color }) => <Text style={{ color: adsOpen ? quiet : color, fontSize: 10, fontWeight: '900' }}>ホーム</Text>,
       }} />
-      <Tabs.Screen name="ads" options={{
+      <Tabs.Screen name="ads" listeners={{ tabPress: (event) => { event.preventDefault(); openAdSheet(); } }} options={{
         title: adsLabel,
-        tabBarIcon: ({ color }) => <BannerIcon color={String(color)} />,
-        tabBarLabel: ({ color }) => <Text style={{ color, fontSize: 9, fontWeight: '900', letterSpacing: -0.4 }}>{adsLabel}</Text>,
+        tabBarIcon: () => <BannerIcon color={adsOpen ? AppColors.blue : quiet} />,
+        tabBarLabel: () => <Text style={{ color: adsOpen ? AppColors.blue : quiet, fontSize: 9, fontWeight: '900', letterSpacing: -0.4 }}>{adsLabel}</Text>,
       }} />
-      <Tabs.Screen name="create" options={{
+      <Tabs.Screen name="create" listeners={{ tabPress: leave }} options={{
         title: '案件を投稿',
         tabBarIcon: () => <PostIcon />,
         tabBarLabel: () => <Text style={{ color: AppColors.accent, fontSize: 10, fontWeight: '900' }}>案件を投稿</Text>,
       }} />
-      <Tabs.Screen name="messages" options={{
+      <Tabs.Screen name="messages" listeners={{ tabPress: leave }} options={{
         title: 'メッセージ',
         tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined,
         tabBarBadgeStyle: { backgroundColor: AppColors.accent, fontSize: 10 },
-        tabBarIcon: ({ color }) => <MessageIcon color={String(color)} />,
-        tabBarLabel: ({ color }) => <Text style={{ color, fontSize: 10, fontWeight: '900' }}>メッセージ</Text>,
+        tabBarIcon: ({ color }) => <MessageIcon color={adsOpen ? quiet : String(color)} />,
+        tabBarLabel: ({ color }) => <Text style={{ color: adsOpen ? quiet : color, fontSize: 10, fontWeight: '900' }}>メッセージ</Text>,
       }} />
-      <Tabs.Screen name="profile" options={{
+      <Tabs.Screen name="profile" listeners={{ tabPress: leave }} options={{
         title: 'マイページ',
-        tabBarIcon: ({ color }) => <PersonIcon color={String(color)} />,
-        tabBarLabel: ({ color }) => <Text style={{ color, fontSize: 10, fontWeight: '900' }}>マイページ</Text>,
+        tabBarIcon: ({ color }) => <PersonIcon color={adsOpen ? quiet : String(color)} />,
+        tabBarLabel: ({ color }) => <Text style={{ color: adsOpen ? quiet : color, fontSize: 10, fontWeight: '900' }}>マイページ</Text>,
       }} />
     </Tabs>
   );
