@@ -8,7 +8,8 @@ import { LINE_LINK_CONSENT_LABEL } from '@/app/line-data-consent';
 import '@/app/line.css';
 import styles from './LineSettings.module.css';
 type Status = { withdrawalReady: boolean; enabled: boolean; notificationsReady: boolean; linked: boolean; displayName: string; notifyMessage: boolean; notifyOffer: boolean; canUnlink: boolean; canEnable: boolean; friendUrl: string };
-export default function LineSettings({ initialMessage }: { initialMessage: string }) {
+export default function LineSettings({ initialMessage, mobileDraft }: { initialMessage: string; mobileDraft?: { message: boolean; offer: boolean } }) {
+  const draftMessage = mobileDraft?.message, draftOffer = mobileDraft?.offer;
   const [status, setStatus] = useState<Status | null>(null), [error, setError] = useState(''), [message, setMessage] = useState(initialMessage), [busy, setBusy] = useState(false);
   const [notifyMessage, setNotifyMessage] = useState(false), [notifyOffer, setNotifyOffer] = useState(false), [consent, setConsent] = useState(false);
   const [purpose, setPurpose] = useState<'unlink' | 'withdraw' | null>(null), [sent, setSent] = useState(false), [code, setCode] = useState('');
@@ -43,9 +44,15 @@ export default function LineSettings({ initialMessage }: { initialMessage: strin
   function apply(data: Status) { setStatus(data); setNotifyMessage(data.notifyMessage); setNotifyOffer(data.notifyOffer); }
   useEffect(() => { const controller = new AbortController();
     const leave = () => controller.abort(); window.addEventListener('pagehide', leave);
-    void fetch('/api/line/settings', { cache: 'no-store', signal: controller.signal }).then(async r => { const d = await r.json() as Status & { error?: string }; if (!r.ok) throw new Error(d.error || '設定を読み込めませんでした。'); if (!controller.signal.aborted) apply(d); }).catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') setError(e.message); });
+    void fetch('/api/line/settings', { cache: 'no-store', signal: controller.signal }).then(async r => { const d = await r.json() as Status & { error?: string }; if (!r.ok) throw new Error(d.error || '設定を読み込めませんでした。'); if (!controller.signal.aborted) {
+      apply(d);
+      if (d.linked && d.notificationsReady && d.canEnable && draftMessage !== undefined && draftOffer !== undefined) {
+        setNotifyMessage(draftMessage);
+        setNotifyOffer(draftOffer);
+      }
+    } }).catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') setError(e.message); });
     return () => { controller.abort(); window.removeEventListener('pagehide', leave); };
-  }, []);
+  }, [draftMessage, draftOffer]);
   async function stop(email = false) {
     if (submitting.current) return; submitting.current = true; const current = ++operation.current; setBusy(true); setError(''); setMessage('');
     try {

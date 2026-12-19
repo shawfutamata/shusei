@@ -373,3 +373,16 @@ test('settings cancel focus: mouse activation uses the clicked entry even if ano
   await f.respond(f.requests.length - 1, { canceled: true });
   assert.equal(f.focus.at(-1), 'privacy trigger'); assert.ok(!f.focus.includes('different control'));
 });
+
+test('mobile settings prefill stays a draft until explicit LINE authorization', async () => {
+  const f = fixture('settings', { mobileDraft: { message: true, offer: false } });
+  await f.respond(0, linkedStatus);
+  const inputs = f.nodes(node => node.type === 'input' && node.props.type === 'checkbox');
+  assert.equal(inputs.find(node => node.props.name === 'message').props.checked, true);
+  assert.equal(inputs.find(node => node.props.name === 'offer').props.checked, false);
+  assert.equal(f.requests.length, 1);
+  assert.match(f.text(), /変更はまだ保存されていません/);
+  f.click('LINEで確認して設定を保存');
+  assert.equal(f.requests[1].url, '/api/auth/line/start');
+  assert.deepEqual(f.requests[1].body, { action: 'preferences', consent: 'yes', message: 'yes' });
+});

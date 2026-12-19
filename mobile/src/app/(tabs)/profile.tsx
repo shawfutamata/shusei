@@ -2,12 +2,15 @@ import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { HomeRequestCard, RankCard } from '@/components/cards';
 import { Screen } from '@/components/chrome';
+import { MobileLineSettings } from '@/components/mobile-line-settings';
+import { RankPerksModal } from '@/components/rank-perks-modal';
+import { TutorialModal } from '@/components/tutorial-modal';
 import { AppColors } from '@/constants/app';
 import { serviceUrl } from '@/constants/brand';
-import { rankNames, rankPerks, rankThresholds } from '@/constants/rank-perks';
+import { rankNames, rankThresholds } from '@/constants/rank-perks';
 import { apiBaseUrl, lineApi, type LineStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
@@ -29,6 +32,7 @@ export default function ProfileScreen() {
   const [line, setLine] = useState<LineStatus | 'error' | null>(null);
   const [lineOpen, setLineOpen] = useState(false);
   const [perksOpen, setPerksOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [busy, setBusy] = useState(false);
   const favorites = board.favoriteIds.map((id) => board.requests.find((item) => item.id === id)).filter((item) => item != null);
@@ -69,7 +73,7 @@ export default function ProfileScreen() {
   }
 
   const lineReady = line && line !== 'error' ? line : null;
-  const showLine = line === 'error' || (lineReady && (lineReady.enabled || lineReady.linked));
+  const showLine = line !== null;
 
   return (
     <Screen header>
@@ -85,7 +89,7 @@ export default function ProfileScreen() {
       )}
       {stats && <RankCard rank={stats.rank} memberNo={memberNoLabel(stats.memberNo)} name={stats.displayName || user?.displayName || ''} onPress={() => setPerksOpen(true)} />}
       {stats && (
-        <Pressable style={styles.progress} onPress={() => setPerksOpen(true)}>
+        <Pressable style={styles.progress} accessibilityRole="button" accessibilityHint="ランクの特典を開きます" onPress={() => setPerksOpen(true)}>
           <View style={styles.progressCopy}>
             <Text style={styles.progressTitle}>{atTop ? '最高ランクに到達' : `あと${invitesLeft}人の招待でランクアップ`}</Text>
             <Text style={styles.progressMeta}>参加した仲間 {stats.inviteCount}人・オファー {stats.introCount}件</Text>
@@ -93,7 +97,7 @@ export default function ProfileScreen() {
           <View style={styles.track}><View style={[styles.bar, { width: `${progress}%` }]} /></View>
         </Pressable>
       )}
-      {showLine && <LineCard status={lineReady} failed={line === 'error'} open={lineOpen} onOpen={() => setLineOpen(true)} onClose={() => setLineOpen(false)} onChanged={(next) => setLine(next)} />}
+      {showLine && <LineCard status={lineReady} failed={line === 'error'} onOpen={() => setLineOpen(true)} />}
       <Pressable style={styles.survey} onPress={() => router.push('/mail')}>
         <View style={styles.surveyMark}><Ionicons name="mail-outline" size={22} color="#fff" /></View>
         <View style={{ flex: 1 }}><Text style={styles.surveyTitle}>メール配信設定</Text><Text style={styles.surveyNote}>お知らせ・メルマガ、メッセージ、案件、オファーのメールを選べます</Text></View>
@@ -136,92 +140,31 @@ export default function ProfileScreen() {
       </View>}
       <View style={styles.favHead}><Text style={styles.sectionTitle}>お気に入りした案件</Text><Text style={styles.kicker}>{favorites.length ? `${favorites.length}件` : 'まだありません'}</Text></View>
       {favorites.length ? <View style={{ gap: 10 }}>{favorites.map((item) => <HomeRequestCard key={item.id} item={item} favorite onOpen={() => { void board.rememberView(item.id); router.push({ pathname: '/request/[id]', params: { id: item.id } }); }} onFavorite={() => board.toggleFavorite(item.id)} />)}</View> : <Text style={styles.lead}>カードのハートを押すと、ここにまとまります。</Text>}
-      <Pressable style={styles.howto} onPress={() => Alert.alert('使い方', 'ホームでおすすめの案件を見ます。右上の「案件を探す」で、仕事を探すか人を探すかを選びます。気になる案件からオファーを送るか、プロフィールからメッセージを送れます。頼みたい仕事や、自社のサービスは「案件を投稿」から出せます。')}><Text style={styles.howtoText}>使い方をもう一度見る</Text></Pressable>
+      <Pressable style={styles.howto} accessibilityRole="button" onPress={() => setTutorialOpen(true)}><Text style={styles.howtoText}>使い方をもう一度見る</Text></Pressable>
       <View style={styles.legal}>{[['/terms', '利用規約'], ['/privacy', 'プライバシーポリシー'], ['/support', 'サポート']].map(([path, label]) => <Pressable key={path} onPress={() => WebBrowser.openBrowserAsync(`${apiBaseUrl || serviceUrl}${path}`)}><Text style={styles.legalText}>{label}</Text></Pressable>)}</View>
       <View style={styles.card}>
         <View style={styles.setting}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>関連する案件の通知</Text><Text style={styles.lead}>プロフィールで選んだ業種の新着だけ知らせます。</Text></View><Switch value={notifications} onValueChange={toggleNotifications} disabled={busy} /></View>
       </View>
       <Text style={styles.account}>{user?.email}</Text>
       <Pressable onPress={confirmDelete} disabled={busy}><Text style={styles.delete}>アカウントを削除</Text></Pressable>
-      {perksOpen && stats && <Perks level={stats.level} onClose={() => setPerksOpen(false)} />}
+      {lineOpen && <MobileLineSettings status={lineReady} onClose={() => setLineOpen(false)} onChanged={setLine} />}
+      {perksOpen && stats && <RankPerksModal stats={stats} onClose={() => setPerksOpen(false)} />}
+      {tutorialOpen && <TutorialModal onClose={() => setTutorialOpen(false)} />}
     </Screen>
   );
 }
 
-function LineCard({ status, failed, open, onOpen, onClose, onChanged }: { status: LineStatus | null; failed: boolean; open: boolean; onOpen: () => void; onClose: () => void; onChanged: (next: LineStatus) => void }) {
+function LineCard({ status, failed, onOpen }: { status: LineStatus | null; failed: boolean; onOpen: () => void }) {
   const badge = failed ? '確認できません' : status?.linked ? '連携済み' : '未連携';
-  const description = failed ? '連携の状態を確認できません。通信を確認して、設定画面を開いてください。'
-    : status?.linked ? 'LINEと連携済みです。ログインと、連携を外す手続きはこちらです。'
-    : '今の会員登録はそのままに、LINEからログインできるようにします。';
-  const label = status?.linked ? '連携の確認・解除' : 'LINE連携の設定を見る';
+  const description = failed ? '連携の状態を確認できません。設定画面から確認し直せます。'
+    : status?.linked ? '受け取る通知の確認と、LINE連携の解除ができます。'
+    : status?.enabled ? '今の会員登録はそのままに、LINE連携の条件を確認できます。' : '新しいLINE連携は準備中です。';
   return (
     <View style={styles.line}>
       <View style={styles.lineHead}><Text style={styles.lineTitle}>LINE連携</Text><Text style={styles.lineBadge}>{badge}</Text></View>
       <Text style={styles.lead}>{description}</Text>
-      <Pressable style={styles.lineAction} onPress={onOpen}><Text style={styles.lineActionText}>{label} ›</Text></Pressable>
+      <Pressable style={styles.lineAction} onPress={onOpen} accessibilityRole="button"><Text style={styles.lineActionText}>LINE連携の設定を見る</Text></Pressable>
       <Text style={styles.lineNote}>このボタンだけでは、連携やお知らせは始まりません。</Text>
-      {open && <LineSheet status={status} onClose={onClose} onChanged={onChanged} />}
-    </View>
-  );
-}
-
-function LineSheet({ status, onClose, onChanged }: { status: LineStatus | null; onClose: () => void; onChanged: (next: LineStatus) => void }) {
-  const [code, setCode] = useState('');
-  const [sent, setSent] = useState(false);
-  const [grant, setGrant] = useState('');
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function run(body: Parameters<typeof lineApi.privacy>[0]) {
-    setBusy(true);
-    try {
-      const result = await lineApi.privacy(body);
-      if (result.grant) setGrant(result.grant);
-      if (result.sent) { setSent(true); setMessage(result.message || '確認コードを送りました。'); }
-      if (result.done) {
-        const next = await lineApi.load();
-        onChanged(next);
-        setMessage('LINE連携を解除しました。');
-        setSent(false);
-      } else if (result.pending) setMessage(result.message || 'LINE側の解除はまだ完了していません。');
-    } catch (error) { setMessage(error instanceof Error ? error.message : '操作できませんでした。'); }
-    finally { setBusy(false); }
-  }
-  return (
-    <View style={styles.lineSheet}>
-      {status?.linked && <Pressable onPress={() => lineApi.stopNotices().then(onChanged).catch((error) => setMessage(error instanceof Error ? error.message : ''))}><Text style={styles.more}>LINEのお知らせを止める</Text></Pressable>}
-      {status?.linked && <>
-        <Text style={styles.lead}>連携を外すには、登録メールに届く6桁の確認コードが必要です。会員情報と投稿は残ります。</Text>
-        {!sent ? <Pressable style={styles.lineAction} disabled={busy} onPress={() => run({ purpose: 'unlink', action: 'request', consent: true })}><Text style={styles.lineActionText}>確認コードをメールで送る</Text></Pressable> : <>
-          <TextInput value={code} onChangeText={setCode} keyboardType="number-pad" maxLength={6} placeholder="6桁の確認コード" placeholderTextColor="#8A97AB" style={styles.code} />
-          <Pressable style={styles.lineAction} disabled={busy || !/^\d{6}$/.test(code)} onPress={() => run({ purpose: 'unlink', action: 'confirm', confirm: true, code })}><Text style={styles.lineActionText}>LINE連携を解除する</Text></Pressable>
-          {!!grant && <Pressable disabled={busy} onPress={() => run({ purpose: 'unlink', action: 'retry', confirm: true, grant })}><Text style={styles.more}>解除の処理を再試行</Text></Pressable>}
-        </>}
-      </>}
-      {!!message && <Text style={styles.lead}>{message}</Text>}
-      <Pressable onPress={onClose}><Text style={styles.more}>閉じる</Text></Pressable>
-    </View>
-  );
-}
-
-function Perks({ level, onClose }: { level: number; onClose: () => void }) {
-  const [open, setOpen] = useState('');
-  const perk = rankPerks.find((item) => item.key === open);
-  return (
-    <View style={styles.perks}>
-      <View style={styles.heading}><Text style={styles.title}>ランクの特典</Text><Pressable onPress={onClose}><Text style={styles.more}>閉じる</Text></Pressable></View>
-      <Text style={styles.lead}>招待して参加した仲間の人数でランクが上がります。下がることはありません。</Text>
-      {rankNames.map((name, index) => (
-        <View key={name} style={[styles.rankRow, level === index + 1 && styles.rankRowOn]}>
-          <Text style={styles.rankName}>{name}{level === index + 1 ? '　いま' : ''}</Text>
-          <Text style={styles.lead}>{index === 0 ? '登録したときから' : `招待 ${rankThresholds[index]}人から`}</Text>
-          {rankPerks.filter((item) => item.minLevel === index + 1).map((item) => (
-            <Pressable key={item.key} onPress={() => setOpen(item.key)}><Text style={[styles.perkLine, level < item.minLevel && styles.perkOff]}>{level >= item.minLevel ? '解放' : 'これから'}　{item.label}</Text></Pressable>
-          ))}
-        </View>
-      ))}
-      {perk && <View style={styles.perkDetail}><Text style={styles.cardTitle}>{perk.label}</Text><Text style={styles.lead}>{perk.detail}</Text><Text style={styles.lead}>{level >= perk.minLevel ? 'このランクで解放されています。' : `${rankNames[perk.minLevel - 1]}（招待${rankThresholds[perk.minLevel - 1]}人）で解放されます。`}</Text></View>}
-      <Text style={styles.kicker}>招待リンクから会員登録した方が対象です。リンクを送るだけでは人数に含まれません。</Text>
-      <Text style={styles.kicker}>特典の内容は、予告なく変更または終了することがあります。ランクは招待して参加した仲間の人数で決まり、下がることはありません。</Text>
     </View>
   );
 }
@@ -276,14 +219,4 @@ const styles = StyleSheet.create({
   lineAction: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: '#0F5FC4' },
   lineActionText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   lineNote: { color: '#526780', fontSize: 13, lineHeight: 20 },
-  lineSheet: { gap: 8, marginTop: 6 },
-  more: { color: AppColors.blue, fontSize: 14, fontWeight: '800' },
-  code: { minHeight: 48, paddingHorizontal: 12, borderWidth: 1, borderColor: '#AFC0D0', borderRadius: 8, backgroundColor: '#fff', color: AppColors.ink, fontSize: 20, letterSpacing: 4 },
-  perks: { padding: 14, gap: 10, borderWidth: 1, borderColor: AppColors.line, borderRadius: 16, backgroundColor: '#fff' },
-  rankRow: { padding: 12, gap: 4, borderRadius: 12, backgroundColor: '#F7F9FC' },
-  rankRowOn: { backgroundColor: '#EAF3FF' },
-  rankName: { color: AppColors.ink, fontSize: 16, fontWeight: '900', letterSpacing: 1 },
-  perkLine: { color: AppColors.ink, fontSize: 13, fontWeight: '700' },
-  perkOff: { color: '#8A97AA' },
-  perkDetail: { padding: 12, gap: 6, borderRadius: 12, backgroundColor: '#FFF8F2' },
 });

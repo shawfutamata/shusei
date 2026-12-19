@@ -7,24 +7,15 @@ import { AppColors } from '@/constants/app';
 import { industryCatalog } from '@/constants/industries';
 import { adHistoryApi, adOfferApi, type AdCalendarDay, type AdDay, type AdOfferInfo, type AdSlot } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
-import { adTone, campaignUntilLabel, formatDay, formatRange, placementName, shiftDate } from '@/lib/board-view';
+import { adTone, formatDay, formatRange, placementName, shiftDate } from '@/lib/board-view';
+import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 
 const MIN_DAYS = 2;
-const DAILY_YEN: Record<string, number> = { banner: 350, list: 600 };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
-
-function yen(value: number) {
-  return `${Math.floor(value).toLocaleString('ja-JP')}円`;
-}
-
-function dailyYen(placement: string) {
-  return DAILY_YEN[placement] ?? DAILY_YEN.banner;
-}
 
 export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; description?: string } | null; onClose: () => void }) {
   const board = useBoard();
-  const campaign = board.stats?.campaignPlan !== false;
-  const until = campaignUntilLabel(board.stats?.campaignUntil || '2027-02-28');
+  const canAcceptNew = mobileAdIntakeAllowed(board.stats);
   const by = board.stats?.company || board.stats?.displayName || '';
 
   const [info, setInfo] = useState<AdOfferInfo | null>(null);
@@ -71,14 +62,13 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
       setDays((current) => Math.max(MIN_DAYS, Math.min(current, next.maxDays || 30)));
       const first = (next.calendars.banner ?? []).find((day) => day.remaining > 0);
       setStart(first?.date ?? '');
-      if (!openedWith?.title && !openedWith?.description && next.eligible && next.ready && next.slots.length === 0) setFlow(true);
+      if (!openedWith?.title && !openedWith?.description && next.eligible && next.slots.length === 0) setFlow(true);
     }).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : '読み込めませんでした。'); });
     return () => { alive = false; };
   }, []);
 
   const calendar = useMemo(() => info?.calendars[placement] ?? [], [info, placement]);
   const current = info?.placements.find((item) => item.key === placement) ?? info?.placements[0];
-  const nextOpen = calendar.find((day) => day.remaining > 0);
   const end = start ? shiftDate(start, days - 1) : '';
   const periodOpen = useMemo(() => {
     if (!start) return false;
@@ -107,10 +97,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
   }
 
   async function submit() {
-    if (!info || !campaign) {
-      Alert.alert('アプリではお申し込みを完了できません', '無料期間が終わっているため、お支払いを伴う掲載はアプリでは受け付けていません。');
-      return;
-    }
+    if (busy || !periodOpen || !info?.eligible || !mobileAdIntakeAllowed(board.stats)) return;
     setBusy(true);
     try {
       const body = new FormData();
@@ -124,11 +111,11 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
       body.append('useGift', '0');
       appendImage(body);
       const result = await adOfferApi.checkout(body);
-      if (result.url) {
-        Alert.alert('アプリではお申し込みを完了できません', '無料期間が終わっているため、お支払いを伴う掲載はアプリでは受け付けていません。');
+      if (result.free !== true || result.url) {
+        Alert.alert('掲載を受け付けられませんでした', '掲載状況を読み直してお試しください。');
         return;
       }
-      Alert.alert('申し込みました', result.message || '掲載を受け付けました。');
+      Alert.alert('申し込みました', '掲載を受け付けました。');
       setFlow(false);
       setStep(0);
       setTitle('');
@@ -138,8 +125,8 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
       setIndustry('');
       setStart('');
       await reload();
-    } catch (cause) {
-      Alert.alert('申し込めませんでした', cause instanceof Error ? cause.message : '入力を確認してください。');
+    } catch {
+      Alert.alert('申し込めませんでした', '掲載枠の空きと入力内容をご確認ください。');
     } finally { setBusy(false); }
   }
 
@@ -190,16 +177,14 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
     setFlow(false);
   }
 
-  const blocked = info && !campaign && !info.ready;
-  const full = info && !nextOpen;
-  const gross = dailyYen(placement) * days;
-  const discount = info?.discountRate ?? 0;
-  const charged = campaign ? 0 : Math.floor(gross * (1 - discount));
+  const canCreate = canAcceptNew && info?.eligible === true;
+  const full = info != null && !info.placements.some((item) =>
+    info.calendars[item.key]?.some((day) => day.remaining > 0),
+  );
+  const showingFlow = canCreate && !full && flow;
   const lead = withdrawing
     ? '取り下げると、その場で出なくなります。'
-    : campaign
-      ? `${until}まで広告掲載料は完全無料。クレジットカードの登録も、お支払いも不要です。`
-      : 'ご指定の期間だけ広告を掲載できます。お支払いは日数分の1回のみ（税込）。';
+    : canCreate ? '掲載する場所、内容、期間を指定できます。' : 'ご自身の広告の掲載状況や実績を確認できます。';
 
   return (
     <View style={styles.scrim}>
@@ -212,7 +197,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
               <Text style={styles.closeText}>×</Text>
             </Pressable>
           </View>
-          <Text style={styles.title}>{withdrawing ? '掲載を取り下げますか' : '広告を出す'}</Text>
+          <Text style={styles.title}>{withdrawing ? '掲載を取り下げますか' : canCreate ? '広告を出す' : '広告の管理'}</Text>
           <Text style={styles.lead}>{lead}</Text>
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             {withdrawing ? (
@@ -220,7 +205,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                 <Text style={styles.confirmTitle}>{withdrawing.title || '（内容が未入力）'}</Text>
                 <Text style={styles.note}>{placementName(withdrawing.placement)}・{formatRange(withdrawing.startDate, withdrawing.endDate)}</Text>
                 <Text style={styles.note}><Text style={styles.strong}>元に戻すことはできません。</Text>空いた枠はほかの方がお申し込みになれる状態に戻るため、あとから掲載を再開することはできません。</Text>
-                <Text style={styles.note}>残りの日数ぶんの<Text style={styles.strong}>返金と、お使いになった無料券の払い戻しはございません</Text>。これまでの表示数・クリック数のレポートは、そのまま残ります。</Text>
+                <Text style={styles.note}>これまでの表示数・クリック数のレポートは、そのまま残ります。</Text>
                 <Pressable style={[styles.dangerBtn, busy && styles.disabled]} disabled={busy} onPress={confirmWithdraw}>
                   <Text style={styles.dangerBtnText}>{busy ? '取り下げています…' : '取り下げる'}</Text>
                 </Pressable>
@@ -230,22 +215,21 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
               </View>
             ) : (
               <>
-                {campaign && <View style={styles.quote}><Text style={styles.quoteTitle}>掲載料 0円</Text><Text style={styles.quoteNote}>{until}まで、カード登録・支払い不要</Text></View>}
                 {!info && !error ? <ActivityIndicator color={AppColors.blue} /> : null}
                 {!!error && <Text style={styles.note}>{error}</Text>}
-                {blocked ? <Text style={styles.note}>広告の受け付けは準備中です。ご希望の方は運営窓口までお問い合わせください。</Text> : null}
-                {info && !blocked && full ? <Text style={styles.note}>ただいま{info.daysAhead || 60}日先まで、{placementName(placement)}の{current?.slots ?? ''}枠すべてが埋まっています。空きが出ましたらお申し込みいただけます。</Text> : null}
-                {info && !blocked && !full && !flow && !editing ? (
+                {info && !canCreate && !info.slots.length ? <Text style={styles.note}>管理できる広告はまだありません。</Text> : null}
+                {info && canCreate && full ? <Text style={styles.note}>ただいま{info.daysAhead || 60}日先まで、選べる掲載枠はありません。</Text> : null}
+                {info && canCreate && !full && !flow && !editing ? (
                   <Pressable style={styles.cta} onPress={() => { setStep(0); setFlow(true); }}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.ctaTitle}>{campaign ? '無料で広告を申し込む' : '新規のお申し込み'}</Text>
-                      <Text style={styles.ctaNote}>{campaign ? '4ステップで完了・掲載料0円' : '4ステップで完了します。掲載日数分のお支払いが1回のみ'}</Text>
+                      <Text style={styles.ctaTitle}>新規掲載を申し込む</Text>
+                      <Text style={styles.ctaNote}>4ステップで完了します</Text>
                     </View>
                     <Text style={styles.ctaGo}>›</Text>
                   </Pressable>
                 ) : null}
 
-                {info && !flow && info.slots.map((ad) => {
+                {info && !showingFlow && info.slots.map((ad) => {
                   const state = adTone(ad);
                   const showReport = ad.viewCount > 0 || state.tone !== 'soon';
                   return (
@@ -288,7 +272,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                   );
                 })}
 
-                {flow && info && !full && (
+                {showingFlow && info && (
                   <View style={styles.flow}>
                     <View style={styles.steps}>{['掲載枠', '掲載内容', '掲載期間', 'ご確認'].map((name, index) => (
                       <View key={name} style={styles.step}>
@@ -372,13 +356,6 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                         <Text style={styles.dayCount}>{days}日</Text>
                         <Pressable style={styles.dayBtn} onPress={() => setDays((value) => Math.min(info.maxDays, value + 1))} accessibilityLabel="掲載日数を1日増やす"><Text style={styles.dayBtnText}>＋</Text></Pressable>
                       </View>
-                      <View style={styles.quote}>
-                        {(campaign || discount > 0) && <Text style={styles.quoteStrike}>{yen(gross)}</Text>}
-                        <Text style={styles.quoteTitle}>{campaign ? '0円' : yen(charged)}</Text>
-                        <Text style={styles.quoteNote}>{campaign
-                          ? `全機能無料キャンペーンのため、${until}までは掲載料が無料です`
-                          : `${yen(dailyYen(placement))} × ${days}日（税込・1回のみ）${discount > 0 ? `／${info.rank ?? ''}の${Math.round(discount * 100)}%OFF適用` : ''}`}</Text>
-                      </View>
                       <Text style={[styles.note, start && !periodOpen && styles.remainFull]}>{!start
                         ? 'カレンダーから掲載開始日をお選びください'
                         : periodOpen
@@ -392,23 +369,20 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
 
                     {step === 3 && <>
                       <Text style={styles.stepTitle}>お申し込み内容</Text>
-                      <Text style={styles.note}>{campaign ? 'お支払いは不要です。指定した期間に掲載されます。' : 'お支払い完了後、指定した期間に掲載されます。'}</Text>
+                      <Text style={styles.note}>指定した期間に掲載されます。</Text>
                       <AdBannerView title={title} description={description} imageUrl={image} by={by} radius={12} />
                       <View style={styles.check}>
                         <Check label="掲載枠" value={`${placementName(placement)}`} note={`${current?.slots}枠のうち1枠／${placement === 'list' ? (industry ? `${industry}の方にだけ` : 'すべての業種の方に') : `会員全員に${industry ? `（${industry}の方に先に）` : ''}`}`} />
                         <Check label="掲載期間" value={start ? formatRange(start, end) : ''} note={`${days}日間`} />
                         <Check label="リンク先" value={linkUrl ? linkUrl.replace(/^https?:\/\//, '') : '設定なし'} />
-                        <Check label="お支払い額" value={campaign ? '0円' : yen(charged)} note={campaign ? `全機能無料キャンペーンのため無料（${until}まで）` : `${yen(dailyYen(placement))}×${days}日・税込・1回のみ`} />
                       </View>
                       <View style={styles.nav}>
                         <Pressable style={styles.backBtn} onPress={() => setStep(2)}><Text style={styles.backBtnText}>戻る</Text></Pressable>
-                        <Pressable style={[styles.next, (busy || !periodOpen) && styles.disabled]} disabled={busy || !periodOpen} onPress={submit}>
-                          <Text style={styles.nextText}>{busy ? '処理しています…' : campaign ? '無料で申し込む' : 'お支払いへ進む'}</Text>
+                        <Pressable style={[styles.next, (busy || !periodOpen) && styles.disabled]} disabled={busy || !periodOpen} onPress={submit} accessibilityRole="button">
+                          <Text style={styles.nextText}>{busy ? '処理しています…' : '掲載を申し込む'}</Text>
                         </Pressable>
                       </View>
-                      <Text style={styles.note}>{campaign
-                        ? 'お支払いはありません。指定した期間に掲載されます。掲載内容は掲載開始後も変更いただけます。'
-                        : 'お支払いはアプリでは受け付けていません。掲載内容は掲載開始後も変更いただけます。'}</Text>
+                      <Text style={styles.note}>掲載内容は掲載開始後も変更できます。</Text>
                     </>}
                   </View>
                 )}
@@ -591,10 +565,6 @@ const styles = StyleSheet.create({
   title: { paddingHorizontal: 20, color: AppColors.ink, fontSize: 25, fontWeight: '900' },
   lead: { paddingHorizontal: 20, paddingTop: 7, paddingBottom: 8, color: '#536176', fontSize: 13, lineHeight: 20 },
   body: { paddingHorizontal: 20, paddingBottom: 28, gap: 12 },
-  quote: { padding: 13, alignItems: 'center', gap: 4, borderRadius: 12, backgroundColor: '#FFF6F2' },
-  quoteStrike: { color: '#A9A09A', fontSize: 13, textDecorationLine: 'line-through' },
-  quoteTitle: { color: AppColors.accentInk, fontSize: 22, fontWeight: '900' },
-  quoteNote: { color: '#8A7568', fontSize: 11, fontWeight: '700', textAlign: 'center' },
   cta: { minHeight: 72, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 15, backgroundColor: AppColors.accent },
   ctaTitle: { color: '#fff', fontSize: 16, fontWeight: '900' },
   ctaNote: { marginTop: 4, color: 'rgba(255,255,255,0.88)', fontSize: 11, fontWeight: '800' },

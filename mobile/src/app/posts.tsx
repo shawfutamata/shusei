@@ -28,7 +28,13 @@ export default function PostsScreen() {
     ]);
   }
   function withdraw(id: string) {
-    adHistoryApi.withdraw(id).then(load).catch((error) => Alert.alert('取り下げられませんでした', error instanceof Error ? error.message : ''));
+    Alert.alert('掲載を取り下げますか', '取り下げると、その場で出なくなります。', [
+      { text: 'やめる', style: 'cancel' },
+      { text: '取り下げる', style: 'destructive', onPress: () => {
+        void adHistoryApi.withdraw(id).then(() => { load(); void board.refresh(); })
+          .catch((error) => Alert.alert('取り下げられませんでした', error instanceof Error ? error.message : ''));
+      } },
+    ]);
   }
   return (
     <Screen>
@@ -45,10 +51,13 @@ export default function PostsScreen() {
         </View>
         {shown.length ? shown.map((item) => (
           <View key={item.id} style={styles.card}>
+            <Pressable accessibilityRole="link" style={styles.requestLink} onPress={() => router.push({ pathname: '/request/[id]', params: { id: item.id } })}>
             <Text style={styles.meta}>{postState(item, today)}　{item.createdAt.slice(0, 10).replace(/-/g, '/')}</Text>
             <Text style={styles.kind}>{workIntentLabel(item.workIntent)}</Text>
             <Text style={styles.title}>{item.title}</Text>
             <Text style={styles.meta}>期限 {item.deadline.replace(/-/g, '/')}　オファー {item.offerCount}件　リファラル {item.referralCount}件{item.imageCount ? `　写真 ${item.imageCount}枚` : ''}{item.hasVideo ? '　動画あり' : ''}</Text>
+            <Text style={styles.link}>案件の詳細を見る ›</Text>
+            </Pressable>
             <View style={styles.actions}>
               <Pressable onPress={() => router.push({ pathname: '/edit-request', params: { id: item.id } })}><Text style={styles.link}>編集する</Text></Pressable>
               <Pressable onPress={() => confirmRemove(item.id)}><Text style={styles.danger}>削除する</Text></Pressable>
@@ -91,6 +100,7 @@ const styles = StyleSheet.create({
   meta: { color: AppColors.muted, fontSize: 12 },
   kind: { color: AppColors.blueDark, fontWeight: '800' },
   title: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
+  requestLink: { gap: 6, minHeight: 48 },
   actions: { flexDirection: 'row', gap: 16 },
   link: { color: AppColors.blue, fontWeight: '800' },
   danger: { color: '#9B3B2F', fontWeight: '800' },

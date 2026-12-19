@@ -209,8 +209,16 @@ export const feedbackApi = {
   send: (category: string, body: string) => apiFetch<{ ok: true }>('/api/feedback', { method: 'POST', body: JSON.stringify({ category, body }) }),
 };
 
+export type SurveyIntroduction = {
+  id: string; memberId: string; displayName: string; company: string; industries: string[]; avatarUrl: string; note: string;
+};
+export type MatchingSurvey = {
+  id: string; title: string; details: string; status: 'new' | 'introduced' | 'closed';
+  createdAt: string; industryTags: string[]; introductions: SurveyIntroduction[];
+};
+
 export const surveyApi = {
-  list: () => apiFetch<{ surveys: { id: string; title: string; details: string; status: string; createdAt: string; industryTags: string[]; introductions: { id: string; memberId: string; displayName: string; note: string }[] }[] }>('/api/matching-survey'),
+  list: () => apiFetch<{ surveys: MatchingSurvey[] }>('/api/matching-survey'),
   send: (body: { title: string; industryTags: string[]; details: string }) => apiFetch<{ ok: true }>('/api/matching-survey', { method: 'POST', body: JSON.stringify(body) }),
   close: (closeId: string) => apiFetch<{ ok: true }>('/api/matching-survey', { method: 'POST', body: JSON.stringify({ closeId, title: '', industryTags: [], details: '' }) }),
 };
