@@ -5,22 +5,14 @@ import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Avatar, BackBar, PrimaryButton, Screen } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
+import { RequestReportSheet } from '@/components/request-report-sheet';
 import { AppColors } from '@/constants/app';
 import { serviceUrl } from '@/constants/brand';
 import { apiImageSource, requestApi, type ApiImageSource } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
+import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 import { budgetText, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
-
-const reasons = [
-  ['external_community', '外部コミュニティへの勧誘'],
-  ['religious_solicitation', '宗教への勧誘'],
-  ['network_marketing', 'ネットワークビジネスへの勧誘'],
-  ['sales_solicitation', '案件と関係のない営業'],
-  ['misleading', '虚偽・誤解を招く内容'],
-  ['inappropriate', '不適切・迷惑な内容'],
-  ['other', 'その他'],
-] as const;
 
 export default function RequestDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -42,9 +34,6 @@ export default function RequestDetailScreen() {
       { text: 'やめる', style: 'cancel' },
       { text: '削除する', style: 'destructive', onPress: () => { requestApi.remove(current.id).then(() => { void board.refresh(); router.back(); }).catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : '')); } },
     ]);
-  }
-  function report(reason: string) {
-    requestApi.report(current.id, reason, '').then(() => { setReporting(false); Alert.alert('受け付けました', '運営が確認します。'); }).catch((error) => Alert.alert('送れませんでした', error instanceof Error ? error.message : ''));
   }
   return (
     <Screen>
@@ -84,7 +73,7 @@ export default function RequestDetailScreen() {
         <PrimaryButton label="編集する" onPress={() => router.push({ pathname: '/edit-request', params: { id: current.id } })} />
         {canExtend && <PrimaryButton label="期限を14日のばす" onPress={extend} />}
         {current.extendedAt ? <Text style={styles.meta}>延長ずみ</Text> : null}
-        <PrimaryButton label="広告で上位に出す" onPress={() => { openAdSheet(); router.back(); }} />
+        {mobileAdIntakeAllowed(board.stats) && <PrimaryButton label="広告で上位に出す" onPress={() => { openAdSheet(); router.back(); }} />}
         <Pressable onPress={confirmRemove}><Text style={styles.danger}>削除する</Text></Pressable>
       </>}
       {(current.myIntroCount > 0 || (current.mine && current.introCount > 0)) && (
@@ -94,8 +83,8 @@ export default function RequestDetailScreen() {
           {current.mine && <Pressable onPress={() => router.push('/offers')}><Text style={styles.link}>届いたオファーを見る</Text></Pressable>}
         </View>
       )}
-      {!current.mine && <Pressable onPress={() => setReporting((value) => !value)}><Text style={styles.link}>この案件に異議申し立て</Text></Pressable>}
-      {reporting && reasons.map(([value, label]) => <Pressable key={value} style={styles.reason} onPress={() => report(value)}><Text>{label}</Text></Pressable>)}
+      {!current.mine && !current.sample && <Pressable style={styles.reportLink} accessibilityRole="button" onPress={() => setReporting(true)}><Text style={styles.link}>この案件に異議申し立て</Text></Pressable>}
+      {reporting && !current.mine && !current.sample && <RequestReportSheet key={current.id} requestId={current.id} title={current.title} onClose={() => setReporting(false)} />}
     </Screen>
   );
 }
@@ -133,5 +122,5 @@ const styles = StyleSheet.create({
   meta: { marginTop: 3, color: AppColors.muted, fontSize: 12 },
   link: { color: AppColors.blue, fontSize: 14, fontWeight: '800' },
   danger: { color: '#9B3B2F', fontSize: 14, fontWeight: '800' },
-  reason: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 10, backgroundColor: '#fff' },
+  reportLink: { minHeight: 44, justifyContent: 'center' },
 });

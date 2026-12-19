@@ -10,6 +10,8 @@ import { industryCatalog } from '@/constants/industries';
 import { rankNames } from '@/constants/rank-perks';
 import { boardApi, requestApi } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
+import { useBoard } from '@/lib/board-store';
+import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 import { canPostVideo, descriptionLimit, PHOTO_LIMIT_TOP, workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
 
 const postingRule = '皆さまが安心して利用できる場を守るため、宗教・ネットワークビジネスへの勧誘、外部コミュニティへの誘導、ほかの会員を不安・不快にさせる行為は禁止です。';
@@ -40,6 +42,8 @@ export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone 
   const [group, setGroup] = useState<string>(industryCatalog[0].name);
   const [busy, setBusy] = useState(false);
   const { openAdSheet } = useAdSheet();
+  const { stats } = useBoard();
+  const includeAd = !requestId && mobileAdIntakeAllowed(stats);
   function patch(partial: Partial<RequestDraft>) { setDraft((current) => ({ ...current, ...partial })); }
 
   async function addPhoto() {
@@ -76,7 +80,7 @@ export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone 
         if (requestId) await requestApi.update(requestId, body); else await boardApi.create(body);
       } else if (requestId) await requestApi.update(requestId, fields);
       else await boardApi.create(fields);
-      if (!requestId && postAsAd) {
+      if (includeAd && postAsAd && mobileAdIntakeAllowed(stats)) {
         openAdSheet({ title: draft.title.trim(), description: draft.description.trim() });
         onDone();
         return;
@@ -126,13 +130,13 @@ export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone 
               : <Pressable style={styles.add} onPress={async () => { const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'] }); if (!picked.canceled && picked.assets[0]) setVideo(picked.assets[0].uri); }}><Text style={styles.addText}>動画を選ぶ</Text></Pressable>
           ) : <View style={styles.locked}><Text style={styles.addText}>＋</Text><Text style={styles.hint}>{rankNames[2]}から</Text></View>}
         </Field>
-        {!requestId && <Field label="広告としても出しますか">
-          <Text style={styles.hint}>掲載そのものは無料の期間です。投稿のあとに申し込みへ進めます。</Text>
-          <Pressable style={[styles.intent, !postAsAd && styles.intentOn]} onPress={() => setPostAsAd(false)}><Text style={styles.intentTitle}>投稿だけ</Text><Text style={styles.intentText}>無料。関連業種の会員へ通知します</Text></Pressable>
+        {includeAd && <Field label="広告としても出しますか">
+          <Text style={styles.hint}>投稿のあとに、広告の掲載内容を設定できます。</Text>
+          <Pressable style={[styles.intent, !postAsAd && styles.intentOn]} onPress={() => setPostAsAd(false)}><Text style={styles.intentTitle}>投稿だけ</Text><Text style={styles.intentText}>関連業種の会員へお知らせします</Text></Pressable>
           <Pressable style={[styles.intent, postAsAd && styles.intentOn]} onPress={() => setPostAsAd(true)}><Text style={styles.intentTitle}>広告も出す</Text><Text style={styles.intentText}>投稿のあと、続けてお申し込みへ</Text></Pressable>
         </Field>}
       </>}
-      <PrimaryButton label={busy ? '保存しています…' : requestId ? '保存する' : postAsAd ? '投稿して広告の申し込みへ' : '投稿する'} onPress={submit} disabled={busy} />
+      <PrimaryButton label={busy ? '保存しています…' : requestId ? '保存する' : includeAd && postAsAd ? '投稿して広告の設定へ' : '投稿する'} onPress={submit} disabled={busy} />
     </View>
   );
 }

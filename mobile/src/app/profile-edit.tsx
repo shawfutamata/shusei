@@ -5,12 +5,14 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BackBar, ChoicePicker, PrimaryButton, Screen, TextField } from '@/components/chrome';
+import { MobileIndustryPicker } from '@/components/mobile-industry-picker';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors, prefectures } from '@/constants/app';
 import { industryCatalog } from '@/constants/industries';
 import { profileApi } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
 import { profileDraftFromStats, type ProfileDraft } from '@/lib/board-view';
+import { customIndustryInput, ownIndustryLimit, toggleIndustry } from '@/lib/consultation-view';
 
 const revenues = [
   ['', '選択しない'],
@@ -25,7 +27,8 @@ export default function ProfileEditScreen() {
   const incoming = board.stats ? profileDraftFromStats(board.stats) : null;
   const [form, setForm] = useState<ProfileDraft | null>(incoming);
   const [avatar, setAvatar] = useState('');
-  const [group, setGroup] = useState<string>(industryCatalog[0].name);
+  const [customIndustry, setCustomIndustry] = useState('');
+  const [customIndustryError, setCustomIndustryError] = useState('');
   const [notifyGroup, setNotifyGroup] = useState<string>(industryCatalog[0].name);
   const [busy, setBusy] = useState(false);
   if (!form && incoming) setForm(incoming);
@@ -33,9 +36,15 @@ export default function ProfileEditScreen() {
 
   function patch(partial: Partial<ProfileDraft>) { setForm((current) => current ? { ...current, ...partial } : current); }
   function toggle(key: 'industries' | 'notifyIndustries', value: string, max: number) {
+    setForm((current) => current ? { ...current, [key]: toggleIndustry(current[key], value, max) } : current);
+    if (key === 'industries') setCustomIndustryError('');
+  }
+  function addCustomIndustry() {
     if (!form) return;
-    const selected = form[key];
-    patch({ [key]: selected.includes(value) ? selected.filter((item) => item !== value) : selected.length >= max ? selected : [...selected, value] });
+    const result = customIndustryInput(customIndustry, form.industries);
+    if (!result.ok) return setCustomIndustryError(result.error);
+    toggle('industries', result.value, ownIndustryLimit);
+    setCustomIndustry('');
   }
   async function pickAvatar() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -71,7 +80,6 @@ export default function ProfileEditScreen() {
     } finally { setBusy(false); }
   }
   if (!form) return <Screen><BackBar title="プロフィール設定" /><Text>読み込んでいます…</Text></Screen>;
-  const ownChildren = industryCatalog.find((item) => item.name === group)?.children ?? [];
   const notifyChildren = industryCatalog.find((item) => item.name === notifyGroup)?.children ?? [];
   return (
     <Screen>
@@ -84,16 +92,25 @@ export default function ProfileEditScreen() {
       <TextField label="お名前（必須）" value={form.displayName} onChangeText={(displayName) => patch({ displayName })} />
       <TextField label="お名前のふりがな（任意）" value={form.nameKana} onChangeText={(nameKana) => patch({ nameKana })} placeholder="すずき たすき" />
       <TextField label="会社名・屋号（必須）" value={form.company} onChangeText={(company) => patch({ company })} placeholder="株式会社〇〇／屋号" />
-      <Pressable onPress={() => patch({ company: 'フリーランス' })}><Text style={styles.link}>「フリーランス」と入れる</Text></Pressable>
+      <Pressable style={styles.textAction} accessibilityRole="button" onPress={() => patch({ company: 'フリーランス' })}>
+        <Text style={styles.actionLabel}>屋号がない方は「フリーランス」と入れる</Text>
+      </Pressable>
       <TextField label="役職（任意）" value={form.positionTitle} onChangeText={(positionTitle) => patch({ positionTitle })} placeholder="例：代表取締役" />
       <TextField label="会社名のふりがな（任意）" value={form.companyKana} onChangeText={(companyKana) => patch({ companyKana })} />
       <ChoicePicker label="活動エリア（任意）" value={form.businessArea} onChange={(businessArea) => patch({ businessArea })} options={[{ value: '', label: '選択しない' }, ...prefectures.map((name) => ({ value: name, label: name }))]} />
-      <ChoicePicker label="自分の業種の分類" value={group} onChange={setGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
-      <TagList values={ownChildren} selected={form.industries} onPress={(value) => toggle('industries', value, 6)} />
-      <Text style={styles.hint}>6個まで選択できます。複数の仕事をしている方は、該当する業種をすべて選んでください。会員検索やマッチングに使われます。</Text>
+      <MobileIndustryPicker label="自分の業種" selected={form.industries} limit={ownIndustryLimit} onToggle={(value) => toggle('industries', value, ownIndustryLimit)} />
+      <TextField label="業種を自由記入（40文字まで）" value={customIndustry} onChangeText={(value) => { setCustomIndustry(value); setCustomIndustryError(''); }} placeholder="例：楽器の修理" />
+      <Pressable style={styles.textAction} accessibilityRole="button" onPress={addCustomIndustry}>
+        <Text style={styles.actionLabel}>この業種を追加</Text>
+      </Pressable>
+      {!!customIndustryError && <Text accessibilityLiveRegion="polite" style={styles.error}>{customIndustryError}</Text>}
+      <Text style={styles.hint}>自由記入も含めて6個まで。追加したらプロフィールを保存してください。</Text>
       <ChoicePicker label="おすすめ業種の分類" value={notifyGroup} onChange={setNotifyGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
       <TagList values={notifyChildren} selected={form.notifyIndustries} onPress={(value) => toggle('notifyIndustries', value, limit)} />
       <Text style={styles.hint}>おすすめに出したい業種は{limit}個まで。選んだ業種に合う案件と、その業種で活動している会員をホームに別々に表示します。</Text>
+      <Pressable style={styles.textAction} accessibilityRole="link" onPress={() => router.push('/keywords')}>
+        <Text style={styles.actionLabel}>おすすめキーワードを設定する</Text>
+      </Pressable>
       <ChoicePicker label="会社の年商（任意）" value={form.annualRevenueBand} onChange={(annualRevenueBand) => patch({ annualRevenueBand })} options={revenues.map(([value, label]) => ({ value, label }))} />
       <TextField label="自社のPR（任意・400文字まで）" value={form.companyPr} onChangeText={(companyPr) => patch({ companyPr: companyPr.slice(0, 400) })} multiline placeholder="例：都内で店舗の内装工事を20年やっています。飲食店が得意で、図面から施工まで一貫してお引き受けできます。" />
       <Text style={styles.hint}>{form.companyPr.length} / 400</Text>
@@ -113,6 +130,9 @@ const styles = StyleSheet.create({
   avatar: { width: 72, height: 72, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 36, backgroundColor: '#E9F0FB' },
   plus: { color: AppColors.blueDark, fontSize: 28 },
   link: { flex: 1, color: AppColors.blue, fontSize: 14, fontWeight: '700' },
+  textAction: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' },
+  actionLabel: { color: AppColors.blueDark, fontSize: 15, fontWeight: '800' },
+  error: { color: '#A22525', fontSize: 14, lineHeight: 20 },
   hint: { color: AppColors.muted, fontSize: 12, lineHeight: 18 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tag: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 16, backgroundColor: '#fff' },

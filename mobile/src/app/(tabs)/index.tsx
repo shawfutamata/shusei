@@ -2,15 +2,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { BottomSheet } from '@/components/bottom-sheet';
 import { AdBannerView, HomeRequestCard } from '@/components/cards';
 import { Avatar, EmptyState, PrimaryButton, Screen } from '@/components/chrome';
+import { RemoteImage } from '@/components/remote-image';
 import { RequestCard } from '@/components/request-card';
 import { AppColors, industryGroups } from '@/constants/app';
 import { industryCatalog, matchesIndustry } from '@/constants/industries';
 import { adApi, apiBaseUrl, memberApi, type AdSlot } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
+import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 import { campaignUntilLabel, orderBannerAds, recommendBoard } from '@/lib/board-view';
 import * as SecureStore from 'expo-secure-store';
 
@@ -40,7 +43,7 @@ export default function HomeScreen() {
   );
   const viewed = board.viewedIds.map((id) => board.requests.find((item) => item.id === id)).filter((item) => item != null);
   const offers = board.threads.filter((thread) => thread.kind !== 'dm' && !thread.offer.mine && thread.unread > 0);
-  const campaign = board.stats?.campaignPlan !== false;
+  const campaign = mobileAdIntakeAllowed(board.stats);
   const until = campaignUntilLabel(board.stats?.campaignUntil || '2027-02-28');
 
   useEffect(() => {
@@ -71,12 +74,12 @@ export default function HomeScreen() {
             <Text style={styles.alertGo}>{offers.length === 1 ? '見る' : `${offers.length}件`}</Text>
           </Pressable>
         )}
-        <BannerCarousel ads={banners} onAd={(ad) => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); setDetail(ad); }} onPromo={() => openAdSheet()} />
+        <BannerCarousel ads={banners} showPromo={campaign} onAd={(ad) => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); setDetail(ad); }} onPromo={() => openAdSheet()} />
         {campaign && (
           <Pressable style={styles.freeCta} onPress={() => openAdSheet()}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.freeTitle}>広告掲載は完全無料（0円）</Text>
-              <Text style={styles.freeNote}>{until}まで。カード登録・お支払い不要</Text>
+              <Text style={styles.freeTitle}>イベントやサービスを広告で紹介</Text>
+              <Text style={styles.freeNote}>{until}まで掲載を受け付けています</Text>
             </View>
             <Text style={styles.freeGo}>›</Text>
           </Pressable>
@@ -161,9 +164,9 @@ function openRequest(board: { rememberView: (id: string) => Promise<void> }, id:
   router.push({ pathname: '/request/[id]', params: { id } });
 }
 
-function BannerCarousel({ ads, onAd, onPromo }: { ads: AdSlot[]; onAd: (ad: AdSlot) => void; onPromo: () => void }) {
+function BannerCarousel({ ads, showPromo, onAd, onPromo }: { ads: AdSlot[]; showPromo: boolean; onAd: (ad: AdSlot) => void; onPromo: () => void }) {
   const { width } = useWindowDimensions();
-  const slides = ads.length + 1;
+  const slides = ads.length + Number(showPromo);
   const [index, setIndex] = useState(0);
   const bannerWidth = width - 32;
   useEffect(() => {
@@ -172,8 +175,8 @@ function BannerCarousel({ ads, onAd, onPromo }: { ads: AdSlot[]; onAd: (ad: AdSl
     return () => clearInterval(timer);
   }, [slides]);
   useEffect(() => {
-    const ad = ads[index];
-    if (!ad || index >= ads.length) return;
+    const ad = ads[index % Math.max(slides, 1)];
+    if (!ad) return;
     const today = new Date().toISOString().slice(0, 10);
     SecureStore.getItemAsync('tasuki-ad-seen-v1').then((raw) => {
       let saved: { date?: string; ids?: string[] } = {};
@@ -183,23 +186,24 @@ function BannerCarousel({ ads, onAd, onPromo }: { ads: AdSlot[]; onAd: (ad: AdSl
       SecureStore.setItemAsync('tasuki-ad-seen-v1', JSON.stringify({ date: today, ids: [...ids, ad.id] })).catch(() => undefined);
       adApi.track({ views: [ad.id] }).catch(() => undefined);
     }).catch(() => undefined);
-  }, [ads, index]);
-  const promo = index >= ads.length;
-  const ad = ads[Math.min(index, Math.max(ads.length - 1, 0))];
+  }, [ads, index, slides]);
+  if (!slides) return null;
+  const activeIndex = index % slides;
+  const ad = ads[activeIndex];
   return (
     <View>
-      {promo || !ad ? (
+      {!ad ? (
         <Pressable onPress={onPromo} accessibilityLabel="この枠に広告を出稿できます">
           <Image source={{ uri: `${apiBaseUrl}/banners/top-ad.webp` }} style={[styles.promo, { width: bannerWidth }]} contentFit="cover" alt="ここに広告を出稿できます" />
         </Pressable>
       ) : (
-        <Pressable onPress={() => onAd(ad)} style={{ width: bannerWidth }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`広告の詳細：${ad.title || ad.memberCompany || ad.memberName}`} onPress={() => onAd(ad)} style={{ width: bannerWidth }}>
           <AdBannerView title={ad.title} description={ad.description} imageUrl={ad.imageUrl} by={ad.memberCompany || ad.memberName} />
         </Pressable>
       )}
       <View style={styles.dots}>
         {Array.from({ length: slides }, (_, dot) => (
-          <Pressable key={dot} onPress={() => setIndex(dot)} style={[styles.dot, dot === index && styles.dotOn]} accessibilityLabel={`${dot + 1}枚目`} />
+          <Pressable key={dot} onPress={() => setIndex(dot)} style={[styles.dot, dot === activeIndex && styles.dotOn]} accessibilityLabel={`${dot + 1}枚目`} />
         ))}
       </View>
     </View>
@@ -222,20 +226,19 @@ function Shelf({ title, count, note, emptyTitle, emptyText, onMore, children }: 
 }
 
 function AdDetail({ ad, onClose }: { ad: AdSlot; onClose: () => void }) {
+  const company = ad.memberCompany || ad.memberName;
+  const site = ad.linkUrl?.trim();
   return (
-    <View style={styles.detail}>
-      <Text style={styles.sectionTitle}>広告の詳細</Text>
-      <Text style={styles.lead}>{ad.memberCompany || ad.memberName}さまの広告です。</Text>
-      <Text style={styles.kicker}>PR · {ad.memberCompany || ad.memberName}</Text>
-      {!!ad.imageUrl && <AdBannerView title={ad.title} description="" imageUrl={ad.imageUrl} by={ad.memberCompany || ad.memberName} />}
+    <BottomSheet title="広告の詳細" onClose={onClose}>
+      <Text style={styles.kicker}>PR · {company}</Text>
+      {!!ad.imageUrl && <RemoteImage path={ad.imageUrl} style={styles.detailImage} contentFit="contain" alt={`${ad.title || company}の広告画像`} />}
       <Text style={styles.sectionTitle}>{ad.title || 'こんな人を探しています'}</Text>
       <Text style={styles.note}>掲載期間　{ad.startDate.replace(/-/g, '/')} 〜 {ad.endDate.replace(/-/g, '/')}</Text>
       {!!ad.description && <Text style={styles.lead}>{ad.description}</Text>}
-      <Pressable onPress={() => router.push({ pathname: '/member/[id]', params: { id: ad.memberId } })}><Text style={styles.more}>{ad.memberName}・プロフィールを見る ›</Text></Pressable>
-      {!!ad.linkUrl && <Pressable onPress={() => Linking.openURL(ad.linkUrl)}><Text style={styles.more}>広告主のサイトを開く</Text><Text style={styles.note}>{ad.linkUrl.replace(/^https?:\/\//, '')}</Text></Pressable>}
+      <Pressable style={styles.detailAction} accessibilityRole="link" onPress={() => { onClose(); router.push({ pathname: '/member/[id]', params: { id: ad.memberId } }); }}><Text style={styles.more}>{ad.memberName}・プロフィールを見る ›</Text></Pressable>
+      {!!site && /^https?:\/\//i.test(site) && <Pressable style={styles.detailAction} accessibilityRole="link" onPress={() => void Linking.openURL(site).catch(() => Alert.alert('広告主のサイトを開けませんでした'))}><Text style={styles.more}>広告主のサイトを開く</Text><Text style={styles.note}>{site.replace(/^https?:\/\//i, '')}</Text></Pressable>}
       {ad.mine ? <Text style={styles.note}>ご自身の広告です。</Text> : <PrimaryButton label="この広告にオファー" onPress={() => { onClose(); router.push({ pathname: '/offer', params: { adId: ad.id } }); }} />}
-      <Pressable onPress={onClose}><Text style={styles.more}>閉じる</Text></Pressable>
-    </View>
+    </BottomSheet>
   );
 }
 
@@ -281,5 +284,6 @@ const styles = StyleSheet.create({
   memberMeta: { marginTop: 2, color: '#7B8A9E', fontSize: 11, fontWeight: '700' },
   memberWhy: { marginTop: 4, color: '#0F5FC4', fontSize: 11, fontWeight: '800' },
   error: { color: '#9B3B2F', fontSize: 13 },
-  detail: { padding: 14, gap: 8, borderWidth: 1, borderColor: AppColors.line, borderRadius: 16, backgroundColor: '#fff' },
+  detailImage: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#F1F6FC', borderRadius: 9 },
+  detailAction: { minHeight: 46, justifyContent: 'center', gap: 4 },
 });

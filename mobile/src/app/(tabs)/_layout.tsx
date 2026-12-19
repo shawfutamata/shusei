@@ -13,6 +13,7 @@ import {
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
+import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 
 function HomeIcon({ color }: { color: string }) {
   return (
@@ -90,7 +91,7 @@ export default function TabsLayout() {
   const { fontScale } = useWindowDimensions();
   if (loading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }}><ActivityIndicator color={AppColors.blue} /></View>;
   if (!user || membership?.canUseApp === false) return <Redirect href="/" />;
-  const adsLabel = !stats || stats.campaignPlan ? '広告掲載（無料）' : '広告を掲載';
+  const adsLabel = mobileAdIntakeAllowed(stats) ? '広告を掲載' : '広告の管理';
   const quiet = '#8C98AA';
   const leave = () => { if (adsOpen) closeAdSheet(); };
   return (

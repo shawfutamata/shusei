@@ -1,20 +1,33 @@
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackBar } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import { messageApi, type ChatMessage } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
+import { sameConversationMessages, startConversationPolling } from '@/lib/conversation-parity';
 
 const IMAGE_DAYS = 30;
 
 export default function ThreadScreen() {
   const { chat, key, name } = useLocalSearchParams<{ chat: string; key?: string; name?: string }>();
+  if (!chat) return <SafeAreaView style={styles.safe}><BackBar title="やり取り" /><Text style={styles.lead}>このやり取りは表示できません。</Text></SafeAreaView>;
+  // 別の相手に遷移した場合、前の会話の内容や下書き、拡大画像を引き継がない。
+  return <Conversation key={chat} chat={chat} threadKey={key} name={name} />;
+}
+
+function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: string; name?: string }) {
   const board = useBoard();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [expandedId, setExpandedId] = useState('');
+  const [appActive, setAppActive] = useState(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
+  const mutation = useRef({ pending: false, revision: 0 });
+  const shouldFollow = useRef(true);
   const [body, setBody] = useState('');
   const [photo, setPhoto] = useState('');
   const [error, setError] = useState('');
@@ -22,18 +35,48 @@ export default function ThreadScreen() {
   const scroller = useRef<ScrollView>(null);
   const thread = board.threads.find((item) => item.chatId === chat);
   const partner = name || thread?.partnerName || '会員';
+  const locked = !!thread?.locked;
+  const readKey = threadKey || thread?.key;
+  const expanded = !locked && expandedId ? messages?.find((message) => message.id === expandedId && !message.imageExpired) : null;
   const replaceThreads = useRef(board.replaceThreads);
   useEffect(() => { replaceThreads.current = board.replaceThreads; });
 
   useEffect(() => {
-    if (!chat) return;
-    let alive = true;
-    messageApi.read(chat).then((result) => { if (alive) setMessages(result.messages); }).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : '表示できませんでした。'); });
-    if (key) messageApi.markRead(key).then((result) => replaceThreads.current(result.threads, result.unread)).catch(() => undefined);
-    return () => { alive = false; };
-  }, [chat, key]);
+    const listener = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
+    return () => listener.remove();
+  }, []);
 
-  useEffect(() => { scroller.current?.scrollToEnd({ animated: false }); }, [messages]);
+  useFocusEffect(useCallback(() => {
+    if (locked || !appActive) return;
+    return startConversationPolling(
+      async () => {
+        const revision = mutation.current.revision;
+        try {
+          const { messages: result } = await messageApi.read(chat);
+          return mutation.current.revision === revision ? result : null;
+        } catch (error) {
+          if (mutation.current.revision !== revision) return null;
+          throw error;
+        }
+      },
+      (result) => {
+        if (!result) return;
+        setMessages((current) => sameConversationMessages(current, result) ? current : result);
+        setLoadError('');
+      },
+      (cause) => setLoadError(cause instanceof Error ? cause.message : '表示できませんでした。'),
+      () => !mutation.current.pending,
+    );
+  }, [appActive, chat, locked]));
+
+  useFocusEffect(useCallback(() => {
+    if (!readKey || locked) return;
+    let alive = true;
+    messageApi.markRead(readKey).then(({ threads, unread }) => {
+      if (alive) replaceThreads.current(threads, unread);
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [locked, readKey]));
 
   async function pickPhoto() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -45,61 +88,89 @@ export default function ThreadScreen() {
   }
 
   async function send() {
-    if (!chat || (!body.trim() && !photo) || busy) return;
+    if (locked || (!body.trim() && !photo) || mutation.current.pending) return;
+    mutation.current = { pending: true, revision: mutation.current.revision + 1 };
     setBusy(true);
     setError('');
     try {
       const result = photo
         ? await messageApi.sendForm(chat, (() => { const form = new FormData(); form.append('body', body.trim()); form.append('image', { uri: photo, name: 'message.jpg', type: 'image/jpeg' } as unknown as Blob); return form; })())
         : await messageApi.send(chat, body.trim());
+      shouldFollow.current = true;
       setMessages(result.messages);
+      setLoadError('');
       setBody('');
       setPhoto('');
       void board.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '送れませんでした。');
-    } finally { setBusy(false); }
+    } finally {
+      mutation.current.pending = false;
+      setBusy(false);
+    }
   }
 
   function remove(message: ChatMessage) {
     Alert.alert('このメッセージを削除しますか？', '削除すると元に戻せません。相手の画面からも消えます。', [
       { text: 'やめる', style: 'cancel' },
-      { text: '削除する', style: 'destructive', onPress: () => {
-        messageApi.remove(message.id).then(() => setMessages((current) => (current ?? []).filter((item) => item.id !== message.id))).catch((cause) => setError(cause instanceof Error ? cause.message : '削除できませんでした。'));
+      { text: '削除する', style: 'destructive', onPress: async () => {
+        if (mutation.current.pending) return;
+        mutation.current = { pending: true, revision: mutation.current.revision + 1 };
+        setBusy(true);
+        setError('');
+        try {
+          await messageApi.remove(message.id);
+          setMessages((current) => (current ?? []).filter((item) => item.id !== message.id));
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : '削除できませんでした。');
+        } finally {
+          mutation.current.pending = false;
+          setBusy(false);
+        }
       } },
     ]);
   }
 
-  const direct = thread?.kind === 'dm' || (chat ?? '').startsWith('dm:');
+  const direct = thread?.kind === 'dm' || chat.startsWith('dm:');
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <BackBar title={direct ? `${partner}さんとのやり取り` : thread?.title || 'やり取り'} />
         <Text style={styles.lead}>{direct ? 'おふたりだけのやり取りです。ほかの会員には見えません。' : `${partner}さんとのやり取りです。ほかの会員には見えません。`}</Text>
         {thread?.partnerId ? <Pressable onPress={() => router.push({ pathname: '/member/[id]', params: { id: thread.partnerId } })}><Text style={styles.link}>プロフィールを見る</Text></Pressable> : null}
-        <ScrollView ref={scroller} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
-          {thread?.locked && <Text style={styles.locked}>届いたオファーの中身とやり取りは、スタンダードの会員向けです。</Text>}
+        <ScrollView ref={scroller} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled"
+          onContentSizeChange={() => { if (shouldFollow.current) scroller.current?.scrollToEnd({ animated: false }); }}
+          onScroll={({ nativeEvent }) => {
+            shouldFollow.current = nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - nativeEvent.contentOffset.y < 48;
+          }} scrollEventThrottle={32}>
+          {locked && <Text style={styles.locked}>このオファーのやり取りは表示できません。</Text>}
           {thread && !thread.locked && thread.kind !== 'dm' && (
             <View style={[styles.opener, thread.offer.mine && styles.mine]}>
               <Text style={styles.openerKind}>{thread.offer.kind === 'self' ? 'オファー' : 'リファラル'}　{thread.offer.mine ? 'あなたが送りました' : `${partner}さんから届きました`}</Text>
               {!!thread.offer.body && <Text style={styles.body}>{thread.offer.body}</Text>}
             </View>
           )}
-          {messages === null && !error ? <ActivityIndicator color={AppColors.blue} /> : null}
-          {messages?.length === 0 && <Text style={styles.lead}>まだメッセージはありません。お礼やご連絡の段取りを、ここから送れます。</Text>}
-          {messages?.map((message) => (
+          {!locked && messages === null && !loadError ? <ActivityIndicator color={AppColors.blue} /> : null}
+          {!locked && messages?.length === 0 && <Text style={styles.lead}>まだメッセージはありません。お礼やご連絡の段取りを、ここから送れます。</Text>}
+          {!locked && messages?.map((message) => (
             <View key={message.id} style={[styles.bubble, message.mine ? styles.mine : styles.theirs]}>
               {!message.mine && <Text style={styles.who}>{message.senderName}</Text>}
               {!!message.body && <Text style={styles.body}>{message.body}</Text>}
-              {!!message.imageUrl && <RemoteImage path={message.imageUrl} style={styles.photo} alt="送られた画像" />}
+              {!!message.imageUrl && !message.imageExpired && (
+                <Pressable style={styles.photoAction} onPress={() => setExpandedId(message.id)} accessibilityRole="button" accessibilityLabel="送られた画像を拡大">
+                  <RemoteImage path={message.imageUrl} style={styles.photo} alt="" />
+                  <Text style={styles.photoHint}>画像を拡大</Text>
+                </Pressable>
+              )}
               {message.imageExpired && <Text style={styles.note}>画像の保存期間（{IMAGE_DAYS}日）が過ぎました</Text>}
               <Text style={styles.when}>{message.createdAt.slice(0, 16).replace('T', ' ')}{message.mine ? '　' : ''}</Text>
               {message.mine && <Pressable onPress={() => remove(message)}><Text style={styles.delete}>削除</Text></Pressable>}
             </View>
           ))}
-          {!!error && <Text style={styles.error}>{error}</Text>}
+          {!locked && !!loadError && <Text style={styles.error}>{loadError}</Text>}
+          {!locked && !!error && <Text style={styles.error}>{error}</Text>}
         </ScrollView>
-        {!thread?.locked && (
+        {!locked && (
           <View style={styles.composer}>
             {!!photo && <View style={styles.draft}><Image source={{ uri: photo }} style={styles.draftImage} alt="" /><Pressable onPress={() => setPhoto('')}><Text style={styles.delete}>×</Text></Pressable></View>}
             <View style={styles.bar}>
@@ -111,7 +182,24 @@ export default function ThreadScreen() {
           </View>
         )}
       </KeyboardAvoidingView>
+      {!!expanded?.imageUrl && <ConversationImage key={expanded.imageUrl} path={expanded.imageUrl} onClose={() => setExpandedId('')} />}
     </SafeAreaView>
+  );
+}
+
+function ConversationImage({ path, onClose }: { path: string; onClose: () => void }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={onClose}>
+      <SafeAreaView style={styles.imageViewer} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+        <Pressable style={styles.imageClose} onPress={onClose} accessibilityRole="button" accessibilityLabel="閉じる">
+          <Text style={styles.imageCloseText}>× 閉じる</Text>
+        </Pressable>
+        {failed ? <Text style={styles.imageError} accessibilityRole="alert">画像を表示できませんでした。</Text> : (
+          <RemoteImage path={path} style={styles.imageFull} contentFit="contain" cachePolicy="none" alt="拡大した画像" onError={() => setFailed(true)} />
+        )}
+      </SafeAreaView>
+    </Modal>
   );
 }
 
@@ -129,6 +217,13 @@ const styles = StyleSheet.create({
   who: { color: AppColors.muted, fontSize: 11 },
   body: { color: AppColors.ink, fontSize: 15, lineHeight: 22 },
   photo: { width: 180, height: 120, borderRadius: 10, backgroundColor: '#E8EEF6' },
+  photoAction: { minHeight: 44, alignSelf: 'flex-start', maxWidth: '100%', gap: 5 },
+  photoHint: { color: AppColors.blueDark, fontSize: 14, fontWeight: '700' },
+  imageViewer: { flex: 1, backgroundColor: '#111827', padding: 12 },
+  imageClose: { alignSelf: 'flex-end', justifyContent: 'center', paddingHorizontal: 14, minHeight: 48 },
+  imageCloseText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  imageFull: { flex: 1, width: '100%' },
+  imageError: { color: '#fff', textAlign: 'center', marginTop: 16 },
   note: { color: AppColors.muted, fontSize: 12 },
   when: { color: '#8C98AA', fontSize: 10 },
   delete: { color: '#B42318', fontSize: 12, fontWeight: '800' },

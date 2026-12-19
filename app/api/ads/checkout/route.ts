@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireActiveMember } from '@/app/app-auth';
+import { getMobileBearerToken, requireActiveMember } from '@/app/app-auth';
 import { adSlotConfigured, stripeClient } from '@/app/stripe';
 import { AD_MIN_DAYS, DEFAULT_PLACEMENT, isAdPlacement, placementName } from '@/app/ad-options';
 import { industryGroups } from '@/app/industry-options';
@@ -11,10 +11,16 @@ import { readAdContent } from '@/app/ad-upload';
 
 // **Web専用**。トップバナーの出稿枠を1ヶ月ぶん買う。
 // 購読ではなく1回きりの支払いなので mode は 'payment'。
-// アプリからは呼ばない（App Store 3.1.1／docs/billing-architecture.md）。
+// アプリで利用できるのはキャンペーン中の無料受付だけ。決済はWeb専用。
 export async function POST(request: Request) {
   const gate = await requireActiveMember();
   if (gate.response) return gate.response;
+  const mobile = Boolean(await getMobileBearerToken());
+  const adsFree = adsFreeNow();
+  // 古いアプリの表示が残っても、枠予約やStripeに入る前に止める。
+  if (mobile && !adsFree) {
+    return NextResponse.json({ error: '現在、アプリでは新しい広告の掲載を受け付けていません。' }, { status: 403 });
+  }
   // お支払いの用意ができていなくても、**無料券だけで出せる申し込みは通す**。
   // 券は当たった時点で約束したものなので、こちらの設定を理由に使えないのは筋が違う。
   const payable = adSlotConfigured();
@@ -59,10 +65,9 @@ export async function POST(request: Request) {
   //
   // 使うかどうかは会員が選べる。まるごと無料にできる日まで取っておきたい人が
   // いるので、黙って減らさない。既定は「使う」。
-  const useGift = String(form.get('useGift') ?? '1') !== '0';
+  const useGift = !mobile && String(form.get('useGift') ?? '1') !== '0';
   // **キャンペーン中は券を使わせない。** どうせ無料なのに券が減ると、
   // 当たった意味が消える。券は期間が終わってから使ってもらう。
-  const adsFree = adsFreeNow();
   const giftAvailable = useGift && !adsFree ? await availableAdGiftDays(gate.user.userId) : 0;
   const giftDays = Math.min(giftAvailable, days);
   const chargeDays = days - giftDays;

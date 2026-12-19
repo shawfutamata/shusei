@@ -10,7 +10,7 @@ export default function PlanScreen() {
   return (
     <Screen>
       <BackBar title="プラン" />
-      <Text style={styles.lead}>今の利用状態です。変更や解約、料金の確認はアプリの中では行えません。</Text>
+      <Text style={styles.lead}>現在の利用状況と、今月の投稿件数を確認できます。</Text>
       {stats && <>
         <Text style={styles.name}>{planLabel(stats.plan, stats.campaignPlan)}</Text>
         {stats.campaignPlan && !!stats.campaignUntil && <Text style={styles.lead}>{stats.campaignUntil.replace(/-/g, '/')} まで、スタンダードの機能を利用できます。</Text>}
