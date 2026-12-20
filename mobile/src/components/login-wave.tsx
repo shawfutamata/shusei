@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { serviceName } from '@/constants/brand';
 import mark from '@/assets/mark.png';
@@ -99,7 +100,7 @@ export function LoginWaveHeader({ expanded, reduced, safeTop }: {
         </Svg>
       </View>
       <View style={styles.brand}>
-        <View style={styles.markBack}><Image source={mark} style={styles.mark} resizeMode="contain" accessible={false} /></View>
+        <View style={styles.markBack}><Image source={mark} style={styles.mark} contentFit="contain" alt="" accessible={false} /></View>
         <Text style={styles.brandName}>{serviceName}</Text>
       </View>
       <Text style={[styles.slogan, { transform: [{ translateY: 8 * (1 - intro) }] }]}>つながりを、{'\n'}次のしごとへ。</Text>

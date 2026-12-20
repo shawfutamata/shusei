@@ -12,14 +12,13 @@ import { apiBaseUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { lineLoginEnabled, signInWithProvider } from '@/lib/oauth';
 import mark from '@/assets/mark.png';
+import googleLogo from '@/assets/login/google.png';
+import lineLogo from '@/assets/login/line.png';
+import emailLogo from '@/assets/login/email.png';
 
 const loginBackground = '#FFFFFF';
 const lineGreen = '#06C755';
-const loginIcons = {
-  google: require('../../assets/login/google.png'),
-  line: require('../../assets/login/line.png'),
-  email: require('../../assets/login/email.png'),
-};
+const loginIcons = { google: googleLogo, line: lineLogo, email: emailLogo };
 const providerLabels = { google: 'Googleでログイン', line: 'LINEでログイン', email: 'メールでログイン' };
 
 const lapsedReason: Record<string, string> = {
