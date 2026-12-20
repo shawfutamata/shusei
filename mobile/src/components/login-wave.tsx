@@ -1,21 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Image } from 'expo-image';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import { serviceName } from '@/constants/brand';
 import mark from '@/assets/mark.png';
 
-// 承認済みモックの6層・中間形・色順を、実画面のヘッダーに縮尺して使う。
+// プレビューと同じ座標を全画面に描き、波を小さなヘッダーへ押し込まない。
 const colors = ['#F26436', '#A2E5FB', '#48C4F1', '#188ED7', '#155CB5', '#0B3478'];
-const offsets = [0, -5, -30, -57, -84, -111];
-const login = [-60,101, -4,215, 91,247, 182,211, 279,172, 349,114, 460,143];
+const offsets = [0, -5, -35, -68, -101, -134];
+const login = [-60,141, -4,255, 91,287, 182,251, 279,212, 349,154, 460,183];
 const sweep = [-60,570, 28,429, 120,303, 222,237, 319,164, 394,63, 460,39];
 const email = [-60,-142, 68,-92, 135,-13, 239,34, 335,73, 352,221, 460,429];
 const launch = [-60,1084, 18,1014, 105,956, 219,892, 328,820, 395,761, 460,692];
 export const loginNavy = '#082754';
 export const clamp = (t: number) => Math.max(0, Math.min(1, t));
-const smooth = (t: number) => { const p = clamp(t); return p * p * (3 - 2 * p); };
+export const smooth = (t: number) => { const p = clamp(t); return p * p * (3 - 2 * p); };
+const ease = (t: number) => { const p = clamp(t); return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+export function loginIntroState(ms: number) {
+  return {
+    progress: smooth((ms - 570) / 1380),
+    reveal: smooth((ms - 1210) / 680),
+    travel: ease((ms - 700) / 1120),
+    splashOpacity: 1 - smooth((ms - 570) / 800),
+    brandOpacity: smooth((ms - 100) / 420),
+    wordOpacity: smooth((ms - 290) / 400),
+  };
+}
 
 function path(c: number[], bottom = -180) {
   return `M ${c.slice(0, 2).join(' ')} C ${c.slice(2, 8).join(' ')} C ${c.slice(8).join(' ')} L 530 ${bottom} H -140 Z`;
@@ -29,7 +41,7 @@ function headerPath(i: number, progress: number, intro: number) {
     const value = q < .43
       ? mix(a + offset, sweep[k] + offset, smooth(q / .43))
       : mix(sweep[k] + offset, destination, smooth((q - .43) / .57));
-    return Math.round(mix(launch[k] + offset, value, intro) * 10) / 10;
+    return Math.round(mix(launch[k] + offset, value, intro) * 1000) / 1000;
   }));
 }
 
@@ -57,7 +69,7 @@ export function useReducedLoginMotion() {
   return reduced;
 }
 
-export function useLoginProgress(to: number, duration: number, reduced: boolean | null, initial = 0) {
+export function useLoginProgress(to: number, duration: number, reduced: boolean | null, initial = 0, linear = false) {
   const current = useRef(initial);
   const [value, setValue] = useState(initial);
   useEffect(() => {
@@ -73,37 +85,58 @@ export function useLoginProgress(to: number, duration: number, reduced: boolean 
     const tick = (time: number) => {
       started ??= time;
       const t = clamp((time - started) / duration);
-      current.current = mix(from, to, smooth(t));
+      current.current = mix(from, to, linear ? t : ease(t));
       setValue(current.current);
       if (t < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [to, duration, reduced]);
+  }, [to, duration, reduced, linear]);
   return reduced === true ? to : value;
 }
 
-export function LoginWaveHeader({ expanded, reduced, safeTop }: {
-  expanded: boolean; reduced: boolean | null; safeTop: number;
+export function LoginWaveHeader({ progress: p, introTime, safeTop, onBack, backDisabled }: {
+  progress: number; introTime: number; safeTop: number; onBack: () => void; backDisabled: boolean;
 }) {
-  const intro = useLoginProgress(1, 920, reduced);
-  const p = useLoginProgress(expanded ? 1 : 0, 760, reduced);
+  const { width, height } = useWindowDimensions();
+  const scaleY = height / 844;
+  const titleScale = Math.min(scaleY, 1);
+  const intro = loginIntroState(introTime);
   const bulge = Math.sin(Math.PI * p);
-  const sheet = `M -2 ${mix(376,349,p) + 26*bulge} C 105 ${mix(392,333,p) + 15*bulge} 266 ${mix(325,370,p) - 22*bulge} 392 ${mix(341,350,p) + 15*bulge} V 440 H -2 Z`;
+  const down = (1 - intro.progress) * 485;
+  const sheet = [mix(438,378,p) + 61*bulge + down, mix(445,358,p) + 38*bulge + down, mix(387,395,p) - 21*bulge + down, mix(403,388,p) + 24*bulge + down];
+  // 境界の上だけを描く。登場中はSVGが画面下まで届き、落ち着くと白い本文が現れる。
+  const clip = `M -2 ${sheet[0]} C 105 ${sheet[1]} 266 ${sheet[2]} 392 ${sheet[3]} V -180 H -2 Z`;
+  const brandTop = Math.max(safeTop + 7, 54 * scaleY);
+  const markSize = mix(80, 36, intro.travel);
+  const brandOpacity = intro.brandOpacity * (1 - smooth((p - .08) / .4));
+  const backOpacity = smooth((p - .58) / .34) * intro.reveal;
+  const choicesOpacity = (1 - smooth(p / .46)) * intro.reveal;
+  const emailOpacity = smooth((p - .52) / .38) * intro.reveal;
   return (
-    <View style={[styles.hero, { paddingTop: safeTop + 15 }]} testID="login-wave">
-      <View style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}>
-        <Svg width="100%" height="100%" viewBox="0 0 390 395" preserveAspectRatio="none">
-          <Rect x={0} y={0} width={390} height={395} fill={loginNavy} />
-          {colors.map((color, i) => <Path key={color} d={headerPath(i, p, intro)} fill={color} />)}
-          <Path d={sheet} fill="#FFFFFF" />
+    <View style={[styles.hero, { height: height * .52 - 60 * scaleY * p }]} testID="login-wave" pointerEvents="box-none">
+      <View style={[styles.art, { height }]} pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <Defs><ClipPath id="login-wave-sheet"><Path d={clip} /></ClipPath></Defs>
+          <G clipPath="url(#login-wave-sheet)">
+            <Rect x={0} y={0} width={390} height={844} fill={loginNavy} />
+            {colors.map((color, i) => <Path key={color} d={headerPath(i, p, intro.progress)} fill={color} />)}
+          </G>
+          <Rect x={0} y={0} width={390} height={844} fill="#135BB9" opacity={intro.splashOpacity} />
         </Svg>
       </View>
-      <View style={styles.brand}>
-        <View style={styles.markBack}><Image source={mark} style={styles.mark} contentFit="contain" alt="" accessible={false} /></View>
-        <Text style={styles.brandName}>{serviceName}</Text>
+      <View style={[styles.markBack, { left: mix((width - 80) / 2, 28, intro.travel), top: mix(319 * scaleY, brandTop, intro.travel), width: markSize, height: markSize, borderRadius: markSize / 4, opacity: brandOpacity }]} pointerEvents="none">
+        <Image source={mark} style={{ width: markSize * .68, height: markSize * .68 }} contentFit="contain" accessible={false} alt="" />
       </View>
-      <Text style={[styles.slogan, { transform: [{ translateY: 8 * (1 - intro) }] }]}>つながりを、{'\n'}次のしごとへ。</Text>
+      <Text maxFontSizeMultiplier={1} style={[styles.brandName, { left: mix(0, 76, intro.travel), top: mix(420 * scaleY, brandTop + 6, intro.travel), width: mix(width, 96, intro.travel), fontSize: mix(30, 19, intro.travel), lineHeight: mix(40, 26, intro.travel), letterSpacing: mix(4.5, 2.7, intro.travel), opacity: brandOpacity * intro.wordOpacity }]} accessibilityElementsHidden={brandOpacity < 0.99}>{serviceName}</Text>
+      <Pressable style={[styles.back, { top: brandTop - 2, opacity: backOpacity }]} onPress={onBack} disabled={backDisabled || backOpacity < 1} accessibilityRole="button" accessibilityLabel="ログイン方法の選択に戻る" accessibilityElementsHidden={backOpacity < 1} importantForAccessibility={backOpacity < 1 ? 'no-hide-descendants' : 'auto'}>
+        <Text style={styles.backText}>←  戻る</Text>
+      </Pressable>
+      <View style={[styles.markBack, styles.smallMark, { top: brandTop, opacity: backOpacity }]} pointerEvents="none" accessible={false}>
+        <Image source={mark} style={styles.mark} contentFit="contain" accessible={false} alt="" />
+      </View>
+      <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[styles.slogan, { fontSize: 32 * titleScale, lineHeight: 42 * titleScale, top: 296 * scaleY - 26 * p + (1 - intro.reveal) * 28, opacity: choicesOpacity }]} accessibilityElementsHidden={choicesOpacity < 0.99} importantForAccessibility={choicesOpacity < 0.99 ? 'no-hide-descendants' : 'auto'}>つながりを、{'\n'}次のしごとへ。</Text>
+      <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[styles.slogan, { fontSize: 32 * titleScale, lineHeight: 42 * titleScale, top: 239 * scaleY + 22 * (1 - p), opacity: emailOpacity }]} accessibilityElementsHidden={emailOpacity < 0.99} importantForAccessibility={emailOpacity < 0.99 ? 'no-hide-descendants' : 'auto'}>メールで{'\n'}ログイン。</Text>
     </View>
   );
 }
@@ -113,7 +146,7 @@ export function LoginWaveCurtain({ reduced, onCovered }: { reduced: boolean | nu
   useEffect(() => { if (p === 1) onCovered(); }, [p, onCovered]);
   if (reduced !== false) return null;
   return (
-    <View style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="login-wave-curtain">
+    <View style={[StyleSheet.absoluteFill, styles.curtain]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="login-wave-curtain">
       <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
         {[...colors.slice(0, 5), loginNavy].map((color, i) => {
           const t = clamp((p - i * .015) / (1 - i * .015));
@@ -126,10 +159,15 @@ export function LoginWaveCurtain({ reduced, onCovered }: { reduced: boolean | nu
 }
 
 const styles = StyleSheet.create({
-  hero: { minHeight: 255, rowGap: 103, paddingHorizontal: 27, paddingBottom: 36, overflow: 'hidden' },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  markBack: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
-  mark: { width: 25, height: 25 },
-  brandName: { color: '#FFFFFF', fontSize: 19, fontWeight: '800', letterSpacing: 2.7, flexShrink: 1 },
-  slogan: { color: '#FFFFFF', fontSize: 25, lineHeight: 33, fontWeight: '600' },
+  hero: { overflow: 'visible', zIndex: 2 },
+  curtain: { zIndex: 10 },
+  art: { position: 'absolute', left: 0, right: 0, top: 0 },
+  markBack: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
+  smallMark: { right: 28, width: 36, height: 36, borderRadius: 9 },
+  mark: { width: 24, height: 24 },
+  brandName: { position: 'absolute', color: '#FFFFFF', fontWeight: '700', textAlign: 'center' },
+  back: { position: 'absolute', left: 28, minHeight: 44, minWidth: 88, justifyContent: 'center' },
+  backText: { color: '#FFFFFF', fontSize: 14, lineHeight: 22, fontWeight: '500' },
+  // 装飾見出しだけを固定し、ボタン・入力・案内のOS文字拡大はそのまま使う。
+  slogan: { position: 'absolute', left: 28, right: 24, color: '#FFFFFF', fontSize: 32, lineHeight: 42, fontWeight: '600' },
 });
