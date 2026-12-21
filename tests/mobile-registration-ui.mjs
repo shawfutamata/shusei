@@ -35,10 +35,11 @@ try {
       switch (url.pathname) {
         case '/api/auth/line/config': data = { login: true, signup: true }; break;
         case '/api/mobile/auth/register':
-          if (request.method() === 'GET') data = { google: true, line: true };
+          if (request.method() === 'GET') data = { google: true, line: true, email: true };
           else {
             const body = request.postDataJSON(); seen.push(body);
-            if (body.action === 'line-request') data = { draftId: '99e2d54b-4b0c-4705-92d4-0019fc769420', browserToken: '1'.repeat(64) };
+            if (body.action === 'email-request') data = { draftId: '1246d54b-4b0c-4705-92d4-0019fc769420' };
+            else if (body.action === 'line-request') data = { draftId: '99e2d54b-4b0c-4705-92d4-0019fc769420', browserToken: '1'.repeat(64) };
             else if (body.action === 'line-verify' && body.code === '123456') data = { start: '2'.repeat(64) + '.' + '3'.repeat(64) };
             else { data = { error: '確認コードが正しくありません。確認して再度入力してください。' }; status = 400; }
           }
@@ -96,8 +97,31 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, '横方向にはみ出さない');
     await page.getByRole('button', { name: 'ログイン画面に戻る' }).click();
     await page.getByRole('button', { name: 'メールでログイン' }).waitFor();
+    await open.click();
+    const emailEntry = page.getByRole('button', { name: 'メールで登録', exact: true });
+    await emailEntry.waitFor();
+    assert.equal(await emailEntry.isDisabled(), true);
+    await page.getByRole('checkbox', { name: '20歳以上です' }).click();
+    await page.getByRole('checkbox', { name: '利用規約・プライバシーポリシーに同意する' }).click();
+    await emailEntry.click();
+    await page.getByRole('heading', { name: 'メールで新規登録' }).waitFor();
+    if (shots && width === 390) await page.screenshot({ path: resolve(shots, 'registration-email-390.png'), fullPage: true });
+    await page.getByLabel('お名前', { exact: true }).fill('メールの架空テスト');
+    await page.getByLabel('登録するメールアドレス').fill('onlyemail@example.invalid');
+    await page.getByRole('button', { name: '確認コードを送る' }).click();
+    const emailCode = page.getByLabel('6桁の確認コード', { exact: true });
+    await emailCode.waitFor();
+    const sentEmail = seen.find(x => x.action === 'email-request');
+    assert.ok(sentEmail && sentEmail.adult && sentEmail.consent && sentEmail.invite === 'INVITECODE' && !('lineConsent' in sentEmail));
+    await emailCode.fill('111111');
+    await page.getByRole('button', { name: '確認して登録する' }).click();
+    await page.getByText('確認コードが正しくありません。確認して再度入力してください。').waitFor();
+    assert.ok(seen.find(x => x.action === 'email-verify' && x.code === '111111' && x.email === 'onlyemail@example.invalid'));
+    if (shots && width === 390) await page.screenshot({ path: resolve(shots, 'registration-email-otp-390.png'), fullPage: true });
+    await page.getByRole('button', { name: 'メール登録を中断・入力し直す' }).click();
+    await emailEntry.waitFor();
     assert.deepEqual(failures, []);
-    console.log(`PASS ${width}px: 同意2つ、LINEコードエラーと再入力、中断から再開、既存ログインへ戻る。`);
+    console.log(`PASS ${width}px: 同意2つ、メールとLINEコード入力、エラー、中断、再開、既存ログインへ戻る。`);
     await context.close();
   }
 } finally {

@@ -4,14 +4,16 @@ import { lineSignupReady } from '@/app/line-auth';
 import { nativeRegistrationEnabled, registrationBinding, sealRegistrationBinding } from '@/app/mobile-registration';
 import { createLineFlow } from '@/db/line-accounts';
 import { allowLineSignupSubmission, requestLineSignup, verifiedLineSignup, verifyLineSignup } from '@/db/line-signup';
-import { createDirectSignupDraft } from '@/db/meeting-accounts';
+import { createDirectSignupDraft, requestNativeEmailSignup, verifyNativeEmailSignup } from '@/db/meeting-accounts';
 
 const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 const deny = (error: string, status = 400) => NextResponse.json({ error }, { status, headers });
 
+function emailSignupReady() { return Boolean(env.RESEND_API_KEY && env.AUTH_FROM_EMAIL && env.AUTH_CODE_PEPPER); }
+
 export function GET() {
   const enabled = nativeRegistrationEnabled();
-  return NextResponse.json({ google: enabled && Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.AUTH_CODE_PEPPER), line: enabled && lineSignupReady() }, { headers });
+  return NextResponse.json({ google: enabled && Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.AUTH_CODE_PEPPER), line: enabled && lineSignupReady(), email: enabled && emailSignupReady() }, { headers });
 }
 
 export async function POST(request: Request) {
@@ -22,7 +24,7 @@ export async function POST(request: Request) {
   try {
     const body = await boundedJson(request);
     const ip = request.headers.get('cf-connecting-ip') || 'local';
-    if (body.action === 'google' || body.action === 'line-request') {
+    if (body.action === 'google' || body.action === 'line-request' || body.action === 'email-request') {
       if (body.consent !== true || body.adult !== true) return deny('20歳以上であることと利用規約への同意を確認してください。');
     }
     if (body.action === 'google') {
@@ -32,6 +34,14 @@ export async function POST(request: Request) {
       if (!await allowLineSignupSubmission('mobile-google:' + ip, 'request')) return deny('少し待ってからもう一度お試しください。', 429);
       const draft = await createDirectSignupDraft({ consent: true, authProvider: 'google', invite: body.invite }, await sealRegistrationBinding(binding));
       return NextResponse.json({ draft }, { headers });
+    }
+    if (body.action === 'email-request' || body.action === 'email-verify') {
+      if (!emailSignupReady()) return deny('メールでの新規登録は現在ご利用いただけません。', 503);
+      if (!await allowLineSignupSubmission('mobile-email:' + ip, body.action === 'email-request' ? 'request' : 'verify')) return deny('操作が集中しています。10分ほど待ってから再試行してください。', 429);
+      if (body.action === 'email-request') return NextResponse.json(await requestNativeEmailSignup(body), { headers });
+      if (typeof body.email !== 'string' || typeof body.draftId !== 'string' || typeof body.code !== 'string') return deny('メールアドレスと6桁のコードを確認してください。');
+      const session = await verifyNativeEmailSignup(body.email, body.draftId, body.code);
+      return NextResponse.json({ token: session.token, expiresAt: session.expiresAt }, { headers });
     }
     if (body.action !== 'line-request' && body.action !== 'line-verify' && body.action !== 'line-start') return deny('登録操作を確認してください。');
     if (!lineSignupReady()) return deny('LINE登録は現在ご利用いただけません。', 503);

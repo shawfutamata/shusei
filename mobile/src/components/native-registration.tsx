@@ -3,6 +3,7 @@ import { ActivityIndicator, BackHandler, Keyboard, Pressable, StyleSheet, Text, 
 import { Image } from 'expo-image';
 import googleLogo from '@/assets/login/google.png';
 import lineLogo from '@/assets/login/line.png';
+import emailLogo from '@/assets/login/email.png';
 import { AppColors } from '@/constants/app';
 import { registrationApi, type LineRegistrationDraft } from '@/lib/api';
 import { registerWithGoogle, registerWithLine } from '@/lib/oauth';
@@ -16,8 +17,8 @@ type Props = {
   onSession: (token: string) => Promise<void>;
   onLegal: (path: '/terms' | '/privacy') => void;
 };
-type Options = { google: boolean; line: boolean };
-type Busy = 'google' | 'send' | 'line';
+type Options = { google: boolean; line: boolean; email: boolean };
+type Busy = 'google' | 'send' | 'line' | 'email-send' | 'email-verify';
 
 export function NativeRegistration({ invite, onClose, onSession, onLegal }: Props) {
   const [options, setOptions] = useState<Options | null>(null);
@@ -28,6 +29,8 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
   const [lineConsent, setLineConsent] = useState(false);
   const [mailConsent, setMailConsent] = useState(false);
   const [lineOpen, setLineOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailDraftId, setEmailDraftId] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -41,13 +44,15 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
   const active = useRef(true);
   const retrySeconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
   const allowed = consent && adult;
-  const lineAllowed = allowed && lineConsent && Boolean(name.trim()) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const profileAllowed = allowed && Boolean(name.trim()) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const lineAllowed = profileAllowed && lineConsent;
+  const hasDraft = Boolean(draft || emailDraftId);
 
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => {
     let live = true;
     registrationApi.options().then(
-      (value) => { if (live) setOptions({ google: value.google === true, line: value.line === true }); },
+      (value) => { if (live) setOptions({ google: value.google === true, line: value.line === true, email: value.email === true }); },
       () => { if (live) setOptionsError(true); },
     );
     return () => { live = false; };
@@ -71,7 +76,9 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
 
   async function run(action: Busy) {
     if (pending.current || !allowed) return;
-    if (action === 'google' && (!options?.google || draft)) return;
+    if (action === 'google' && (!options?.google || lineOpen || emailOpen)) return;
+    if (action === 'email-send' && (!options?.email || !emailOpen || !profileAllowed || retrySeconds > 0)) return;
+    if (action === 'email-verify' && (!options?.email || !emailOpen || !emailDraftId || !/^\d{6}$/.test(code))) return;
     if (action === 'send' && (!options?.line || !lineAllowed || retrySeconds > 0)) return;
     if (action === 'line' && (!options?.line || !draft || (!verified && !/^\d{6}$/.test(code)))) return;
     pending.current = true;
@@ -79,7 +86,19 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
     setMessage('');
     Keyboard.dismiss();
     try {
-      if (action === 'send') {
+      if (action === 'email-send') {
+        const result = await registrationApi.requestEmail({ name: name.trim(), email: email.trim(), invite, consent, adult });
+        if (!active.current) return;
+        if (!result.draftId) throw new Error('確認コードの送信を確認できませんでした。');
+        setEmailDraftId(result.draftId);
+        setCode('');
+        const time = Date.now();
+        setNow(time); setResendAt(time + 60_000);
+      } else if (action === 'email-verify') {
+        const result = await registrationApi.verifyEmail(email.trim(), emailDraftId, code);
+        if (!result.token) throw new Error('認証の結果を確認できませんでした。');
+        if (active.current) await onSession(result.token);
+      } else if (action === 'send') {
         const result = await registrationApi.requestLine({ name: name.trim(), email: email.trim(), invite, consent, adult, lineConsent, mailConsent }, draft);
         if (!active.current) return;
         if (!result.draftId || !result.browserToken) throw new Error('確認コードの送信を確認できませんでした。');
@@ -103,6 +122,11 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
     }
   }
 
+  function resetEmail() {
+    if (pending.current) return;
+    setEmailOpen(false); setEmailDraftId(''); setResendAt(0); setCode(''); setMessage('');
+  }
+
   function resetLine() {
     if (pending.current) return;
     setLineOpen(false); setDraft(undefined); setVerified(false); setResendAt(0); setCode(''); setMessage('');
@@ -120,18 +144,40 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
       <Text style={s.message} accessibilityLiveRegion="polite">登録方法を確認できませんでした。通信を確認してください。</Text>
       <Pressable accessibilityRole="button" onPress={() => { setOptionsError(false); setLoadSequence(loadSequence + 1); }} style={s.textButton}><Text style={s.link}>再読み込み</Text></Pressable>
     </>}
-    {options && !options.google && !options.line && <Text style={s.message}>アプリ版の新規登録は現在ご利用いただけません。</Text>}
-    {options && (options.google || options.line) && <>
+    {options && !options.google && !options.line && !options.email && <Text style={s.message}>アプリ版の新規登録は現在ご利用いただけません。</Text>}
+    {options && (options.google || options.line || options.email) && <>
       <View style={s.consentBox}>
         <View style={s.legal}>
           <Pressable accessibilityRole="link" onPress={() => onLegal('/terms')} disabled={busy !== null} style={s.textButton}><Text style={s.link}>利用規約</Text></Pressable>
           <Pressable accessibilityRole="link" onPress={() => onLegal('/privacy')} disabled={busy !== null} style={s.textButton}><Text style={s.link}>プライバシーポリシー</Text></Pressable>
         </View>
-        <Check value={adult} onChange={setAdult} disabled={Boolean(busy || draft)} label="20歳以上です" />
-        <Check value={consent} onChange={setConsent} disabled={Boolean(busy || draft)} label="利用規約・プライバシーポリシーに同意する" />
+        <Check value={adult} onChange={setAdult} disabled={Boolean(busy || hasDraft)} label="20歳以上です" />
+        <Check value={consent} onChange={setConsent} disabled={Boolean(busy || hasDraft)} label="利用規約・プライバシーポリシーに同意する" />
       </View>
-      {options.google && <Action label="Googleで登録" logo="google" disabled={!allowed || Boolean(busy || draft)} busy={busy === 'google'} onPress={() => void run('google')} />}
-      {options.line && !lineOpen && <Action label="LINEで登録" logo="line" disabled={!allowed || Boolean(busy)} onPress={() => { setLineOpen(true); setMessage(''); }} />}
+      {!lineOpen && !emailOpen && <>
+        {options.google && <Action label="Googleで登録" logo="google" disabled={!allowed || Boolean(busy)} busy={busy === 'google'} onPress={() => void run('google')} />}
+        {options.line && <Action label="LINEで登録" logo="line" disabled={!allowed || Boolean(busy)} onPress={() => { setLineOpen(true); setMessage(''); }} />}
+        {options.email && <Action label="メールで登録" logo="email" disabled={!allowed || Boolean(busy)} onPress={() => { setEmailOpen(true); setMessage(''); }} />}
+      </>}
+      {options.email && emailOpen && <View style={s.form}>
+        <Text accessibilityRole="header" style={s.formTitle}>メールで新規登録</Text>
+        {!emailDraftId ? <>
+          <Text style={s.label}>お名前（必須）</Text>
+          <TextInput accessibilityLabel="お名前" style={s.input} value={name} onChangeText={setName} maxLength={120} editable={!busy} autoComplete="name" />
+          <Text style={s.label}>メールアドレス（必須）</Text>
+          <TextInput accessibilityLabel="登録するメールアドレス" style={s.input} value={email} onChangeText={setEmail} maxLength={254} editable={!busy} keyboardType="email-address" autoComplete="email" autoCapitalize="none" autoCorrect={false} />
+          {!!message && <Text style={s.message} accessibilityLiveRegion="polite">{message}</Text>}
+          <Action label="確認コードを送る" disabled={!profileAllowed || Boolean(busy)} busy={busy === 'email-send'} onPress={() => void run('email-send')} />
+        </> : <>
+          <Text style={s.copy}>登録できるメールアドレスには6桁のコードが届きます。コードは10分間有効です。登録済みの場合はログイン画面からお進みください。</Text>
+          <Text style={s.label}>{email.trim()}</Text>
+          <TextInput accessibilityLabel="6桁の確認コード" style={[s.input, s.code]} value={code} onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))} maxLength={6} keyboardType="number-pad" autoComplete="one-time-code" editable={!busy} />
+          {!!message && <Text style={s.message} accessibilityLiveRegion="polite">{message}</Text>}
+          <Action label="確認して登録する" disabled={Boolean(busy) || code.length !== 6} busy={busy === 'email-verify'} onPress={() => void run('email-verify')} />
+          <Pressable accessibilityRole="button" disabled={Boolean(busy) || retrySeconds > 0} onPress={() => void run('email-send')} style={s.textButton}><Text style={retrySeconds > 0 ? s.note : s.link}>{retrySeconds > 0 ? `${retrySeconds}秒後に再送できます` : '確認コードを再送する'}</Text></Pressable>
+        </>}
+        <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={resetEmail} style={s.textButton}><Text style={s.link}>メール登録を中断・入力し直す</Text></Pressable>
+      </View>}
       {options.line && lineOpen && <View style={s.form}>
         <Text accessibilityRole="header" style={s.formTitle}>LINEで登録</Text>
         <Text style={s.copy}>アプリでメールを確認したあと、LINEの画面で本人認証します。</Text>
@@ -157,7 +203,7 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
         <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={resetLine} style={s.textButton}><Text style={s.link}>LINE登録を中断・入力し直す</Text></Pressable>
       </View>}
     </>}
-    {!!message && <Text style={s.message} accessibilityLiveRegion="polite">{message}</Text>}
+    {!emailOpen && !!message && <Text style={s.message} accessibilityLiveRegion="polite">{message}</Text>}
   </View>;
 }
 
@@ -168,11 +214,11 @@ function Check({ label, value, onChange, disabled }: {label: string; value: bool
   </Pressable>;
 }
 
-function Action({ label, logo, onPress, disabled, busy = false }: { label: string; logo?: 'google' | 'line'; onPress: () => void; disabled: boolean; busy?: boolean }) {
+function Action({ label, logo, onPress, disabled, busy = false }: { label: string; logo?: 'google' | 'line' | 'email'; onPress: () => void; disabled: boolean; busy?: boolean }) {
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled, busy }} accessibilityLabel={label} onPress={onPress} disabled={disabled}
     style={({ pressed }) => [s.button, logo === 'google' && s.google, logo === 'line' && s.line, pressed && s.pressed, disabled && s.dim]}>
     {busy ? <ActivityIndicator color={logo === 'google' ? AppColors.ink : AppColors.white} /> : <>
-      {!!logo && <Image source={logo === 'google' ? googleLogo : lineLogo} style={logo === 'google' ? s.googleIcon : s.lineIcon} contentFit="contain" alt="" accessible={false} />}
+      {!!logo && <Image source={logo === 'google' ? googleLogo : logo === 'line' ? lineLogo : emailLogo} style={logo === 'google' ? s.googleIcon : s.lineIcon} contentFit="contain" alt="" accessible={false} />}
       <Text style={[s.buttonText, logo === 'google' && s.googleText]}>{label}</Text>
     </>}
   </Pressable>;

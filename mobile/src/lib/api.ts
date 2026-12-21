@@ -46,7 +46,9 @@ async function registrationFetch<T>(body?: unknown) {
   } finally { clearTimeout(timeout); }
 }
 export const registrationApi = {
-  options: () => registrationFetch<{ google: boolean; line: boolean }>(),
+  options: () => registrationFetch<{ google: boolean; line: boolean; email: boolean }>(),
+  requestEmail: (input: { name: string; email: string; invite?: string; consent: boolean; adult: boolean }) => registrationFetch<{ draftId: string }>({ action: 'email-request', ...input }),
+  verifyEmail: (email: string, draftId: string, code: string) => registrationFetch<{ token: string; expiresAt: string }>({ action: 'email-verify', email, draftId, code }),
   google: (binding: RegistrationBinding, consent: boolean, adult: boolean, invite?: string) => registrationFetch<{ draft: string }>({ action: 'google', ...binding, consent, adult, invite }),
   requestLine: (input: LineRegistrationInput, previous?: LineRegistrationDraft) => registrationFetch<LineRegistrationDraft>({ action: 'line-request', ...input, ...previous }),
   verifyLine: (draft: LineRegistrationDraft, binding: RegistrationBinding, code: string) => registrationFetch<{ start: string }>({ action: 'line-verify', ...draft, ...binding, code }),

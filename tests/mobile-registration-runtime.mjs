@@ -117,7 +117,7 @@ const googleInput = { action: 'google', consent: true, adult: true, appState: st
 const mf = makeWorker('isolated-app-registration');
 try {
   const { base, db, get, post, native, member } = await fixture(mf);
-  assert.deepEqual(await (await get(nativeRequest)).json(), { google: true, line: true });
+  assert.deepEqual(await (await get(nativeRequest)).json(), { google: true, line: true, email: true });
   for (const form of [{ consent: false }, { adult: false }, { appState: proof }, { exchangeProof: 'short' }]) {
     assert.equal((await native({ ...googleInput, ...form })).status, 400);
   }
@@ -206,13 +206,83 @@ try {
   assert.equal(await db.prepare('SELECT id FROM line_signup_drafts WHERE id=?').bind(lineDraft.draftId).first(), null, '完了後に確認用下書きを消す');
   assert.equal((await native({ ...lineVerify, action: 'line-start' })).status, 400);
   assert.equal(fixtures.mails.length, 1, '本人認証の確認メール以外は送らない');
+
+  const email = 'onlyemail@example.invalid';
+  const send = { action: 'email-request', email, name: 'メールだけの架空会員', consent: true, adult: true, invite: 'INVITECODE' };
+  for (const input of [{ adult: false }, { consent: false }, { name: '' }, { email: 'invalid' }, { invite: 'WRONGINVITE' }]) {
+    assert.equal((await native({ ...send, ...input })).status, 400);
+  }
+  assert.equal(fixtures.mails.length, 1);
+  const priorAddress = lineMember.email;
+  const existingEmailDraft = (await (await native({ ...send, email: priorAddress })).json()).draftId;
+  assert.match(existingEmailDraft, /^[a-f0-9-]{36}$/);
+  assert.equal(fixtures.mails.length, 1, '既存会員に新規登録のコードは送らない');
+  assert.equal((await native({ action: 'email-verify', email: priorAddress, draftId: existingEmailDraft, code: '000000' })).status, 400);
+  assert.equal((await member(priorAddress)).display_name, lineMember.display_name);
+  assert.equal((await post('/api/mobile/auth/request-code', { email })).status, 400, '新規候補は旧ログインの発行対象外');
+
+  const emailReq = await native(send);
+  assert.equal(emailReq.status, 200, await emailReq.clone().text());
+  const firstEmailDraft = (await emailReq.json()).draftId;
+  const codeFromMail = () => fixtures.mails.at(-1).html.match(/>([0-9]{6})<\/p>/)[1];
+  const firstEmailCode = codeFromMail();
+  assert.equal(fixtures.mails.at(-1).subject, 'TASUKI 登録認証コード');
+  assert.deepEqual(fixtures.mails.at(-1).to, [email]);
+  assert.equal(await member(email), null);
+  const emailStored = await db.prepare('SELECT * FROM meeting_registration_codes WHERE draft_id=?').bind(firstEmailDraft).first();
+  assert.ok(emailStored);
+  assert.notEqual(emailStored.email, email, 'アプリ専用の保存キーに生のメールを置かない');
+  assert.notEqual(emailStored.code_hash, firstEmailCode);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM mobile_auth_codes WHERE email=?').bind(email).first()).n, 0);
+  assert.equal((await native(send)).status, 400, '1分以内は再送不可');
+  assert.equal(fixtures.mails.length, 2);
+  assert.equal((await post('/api/register', { action: 'verify', email, code: firstEmailCode, consent: true }, { origin: base })).status, 400, 'Webの直接登録には持ち込めない');
+  assert.equal((await post('/api/mobile/auth/verify-code', { email, code: firstEmailCode })).status, 400, '既存のメールコードログインには持ち込めない');
+  const verify = (draftId, code, address = email) => native({ action: 'email-verify', email: address, draftId, code });
+  assert.equal((await verify(crypto.randomUUID(), firstEmailCode)).status, 400);
+  assert.equal((await verify(firstEmailDraft, firstEmailCode, 'another@example.invalid')).status, 400);
+  assert.equal((await db.prepare('SELECT attempts FROM meeting_registration_codes WHERE draft_id=?').bind(firstEmailDraft).first()).attempts, 0);
+  const wrongEmailCode = firstEmailCode === '000000' ? '000001' : '000000';
+  for (let i=0; i<5; i++) assert.equal((await verify(firstEmailDraft,wrongEmailCode)).status, 400);
+  assert.equal((await verify(firstEmailDraft,firstEmailCode)).status, 400, '5回誤ると正しい値でも失効');
+  await db.prepare("UPDATE meeting_registration_codes SET requested_at='2000-01-01' WHERE draft_id=?").bind(firstEmailDraft).run();
+  const resend = await native(send);
+  assert.equal(resend.status, 200, await resend.clone().text());
+  const nextEmailDraft = (await resend.json()).draftId;
+  const nextEmailCode = codeFromMail();
+  assert.notEqual(nextEmailDraft, firstEmailDraft);
+  assert.equal((await verify(firstEmailDraft, firstEmailCode)).status, 400, '再送後は旧下書きで引き換えられない');
+  const pair = await Promise.all([verify(nextEmailDraft, nextEmailCode),verify(nextEmailDraft, nextEmailCode)]);
+  assert.deepEqual(pair.map(x=>x.status).sort(), [200,400], '同じコードで並行にセッションを発行しない');
+  const emailSession = await pair.find(x=>x.status===200).json();
+  assert.ok(emailSession.token);
+  const auth = await get('/api/mobile/auth/session',{ authorization: 'Bearer ' + emailSession.token });
+  assert.equal(auth.status, 200);
+  assert.equal((await auth.json()).membership.canUseApp, true);
+  const emailMember = await member(email);
+  assert.equal(emailMember.display_name, send.name);
+  assert.equal(emailMember.invited_by, googleMember.id);
+  for (const kind of ['message', 'offer', 'request', 'newsletter']) assert.equal(emailMember['mail_on_' + kind], 0, '確認メールに同意しても通知は初期OFF');
+  assert.equal((await db.prepare('SELECT id FROM meeting_signup_drafts WHERE id=?').bind(nextEmailDraft).first()), null);
+  assert.equal((await verify(nextEmailDraft, nextEmailCode)).status, 400, '使用済みコードは再生不可');
+
+  const raceEmail = 'raced@example.invalid';
+  const raceSent = await native({ ...send, email: raceEmail, invite: '' });
+  assert.equal(raceSent.status, 200, await raceSent.clone().text());
+  const raceDraft = (await raceSent.json()).draftId, raceCode = codeFromMail();
+  await db.prepare('INSERT INTO members(id,email,display_name,membership_status,created_at) VALUES(?,?,?,?,?)')
+    .bind('legacy-race', raceEmail,'既存・停止済み','canceled',new Date().toISOString()).run();
+  assert.equal((await verify(raceDraft,raceCode,raceEmail)).status, 400, '後から存在した会員に登録セッションを出さない');
+  assert.equal((await member(raceEmail)).membership_status, 'canceled');
+  assert.equal((await member(raceEmail)).display_name, '既存・停止済み');
 } finally { await mf.dispose(); }
 
 const off = makeWorker('isolated-app-registration-off', { MOBILE_REGISTRATION_ENABLED: '' });
 try {
   const { base, get, native, post, member } = await fixture(off);
-  assert.deepEqual(await (await get(nativeRequest)).json(), { google: false, line: false });
+  assert.deepEqual(await (await get(nativeRequest)).json(), { google: false, line: false, email: false });
   assert.equal((await native(googleInput)).status, 503);
+  assert.equal((await native({ action:'email-request' })).status, 503);
   assert.equal(location(await get(`${ga}?client=app&signup=1&app_state=${state}`)).searchParams.get('error'), 'unconfigured');
   assert.deepEqual(await (await get('/api/auth/line/config')).json(), { login: true, signup: true });
   assert.equal(location(await get(`${la}?client=app&app_state=${state}`)).origin, 'https://access.line.me', '既存のLINEログインは有効');
@@ -229,4 +299,4 @@ try {
 
 const webDisclosure = readFileSync('app/line-data-consent.ts', 'utf8').match(/^export const LINE_DATA_DISCLOSURE = '([^']+)'/m)[1];
 assert.ok(readFileSync('mobile/src/components/native-registration.tsx', 'utf8').includes(webDisclosure), 'LINE情報同意はWebの説明と一致');
-console.log('PASS: native Google/LINE signup, invite, consent and provider gates, proof-bound one-time exchange, OTP, retry/cancel, no premature registration, existing web flow unchanged.');
+console.log('PASS: native Google/LINE/email signup, invite, consent and provider gates, proof-bound one-time exchange, OTP, retry/cancel, no premature registration, existing web flow unchanged.');
