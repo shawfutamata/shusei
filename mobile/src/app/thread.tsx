@@ -2,7 +2,7 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackBar } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
@@ -12,6 +12,7 @@ import { useBoard } from '@/lib/board-store';
 import { sameConversationMessages, startConversationPolling } from '@/lib/conversation-parity';
 
 const IMAGE_DAYS = 30;
+const COMPOSER_LINE_HEIGHT = 22;
 
 export default function ThreadScreen() {
   const { chat, key, name } = useLocalSearchParams<{ chat: string; key?: string; name?: string }>();
@@ -173,17 +174,49 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
         {!locked && (
           <View style={styles.composer}>
             {!!photo && <View style={styles.draft}><Image source={{ uri: photo }} style={styles.draftImage} alt="" /><Pressable onPress={() => setPhoto('')}><Text style={styles.delete}>×</Text></Pressable></View>}
-            <View style={styles.bar}>
-              <Pressable onPress={pickPhoto} accessibilityRole="button" accessibilityLabel="画像を追加" hitSlop={6}><Text style={[styles.pick, styles.pickPlus]}>+</Text></Pressable>
-              <TextInput value={body} onChangeText={setBody} placeholder={`${partner}さんへのメッセージ`} placeholderTextColor="#8A97AB" multiline maxLength={1000} style={styles.input} />
-              <Pressable style={[styles.send, (busy || (!body.trim() && !photo)) && { opacity: 0.45 }]} onPress={send} disabled={busy || (!body.trim() && !photo)} accessibilityLabel="送る"><Text style={styles.sendText}>送る</Text></Pressable>
-            </View>
+            <ComposerRow body={body} partner={partner} onChangeText={setBody}
+              onPickPhoto={pickPhoto} onSend={send} sendDisabled={busy || (!body.trim() && !photo)} />
             <Text style={styles.count}>{body.length}/1000　画像は{IMAGE_DAYS}日で消えます</Text>
           </View>
         )}
       </KeyboardAvoidingView>
       {!!expanded?.imageUrl && <ConversationImage key={expanded.imageUrl} path={expanded.imageUrl} onClose={() => setExpandedId('')} />}
     </SafeAreaView>
+  );
+}
+
+function ComposerRow({ body, partner, onChangeText, onPickPhoto, onSend, sendDisabled }: {
+  body: string; partner: string; onChangeText: (value: string) => void;
+  onPickPhoto: () => void; onSend: () => void; sendDisabled: boolean;
+}) {
+  const { fontScale } = useWindowDimensions();
+  const [measuredHeight, setMeasuredHeight] = useState(0);
+  const line = Math.ceil(COMPOSER_LINE_HEIGHT * fontScale);
+  const height = Math.max(52, 2 * line + 8);
+  const placeholder = `${partner}さんへのメッセージ`;
+  // Measure text separately so one line is truly centered and wrapped drafts can
+  // scroll within the same-height row rather than lifting either button.
+  const measureText = body.endsWith('\n') ? `${body} ` : body || placeholder;
+
+  return (
+    <View style={[styles.bar, { height }]}>
+      <Pressable style={styles.pick} onPress={onPickPhoto} accessibilityRole="button" accessibilityLabel="画像を追加">
+        <Text style={styles.pickPlus}>+</Text>
+      </Pressable>
+      <View style={styles.inputBox}>
+        <Text aria-hidden importantForAccessibility="no" pointerEvents="none"
+          style={[styles.inputText, styles.measureText]}
+          onLayout={(event) => setMeasuredHeight(Math.ceil(event.nativeEvent.layout.height))}
+        >{measureText}</Text>
+        <TextInput accessibilityLabel="メッセージ" value={body} onChangeText={onChangeText} placeholder={placeholder}
+          placeholderTextColor="#8A97AB" multiline scrollEnabled maxLength={1000}
+          style={[styles.inputText, styles.input, { height: Math.min(height - 6, Math.max(line, measuredHeight) + 2) }]} />
+      </View>
+      <Pressable style={[styles.send, sendDisabled && styles.sendDisabled]} onPress={onSend} disabled={sendDisabled}
+        accessibilityRole="button" accessibilityLabel="送る" accessibilityState={{ disabled: sendDisabled }}>
+        <Text style={styles.sendText}>送る</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -231,11 +264,16 @@ const styles = StyleSheet.create({
   composer: { padding: 10, gap: 4, borderTopWidth: 1, borderTopColor: AppColors.line, backgroundColor: '#fff' },
   draft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   draftImage: { width: 64, height: 48, borderRadius: 8 },
-  bar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  pick: { color: AppColors.blue, fontWeight: '800', paddingVertical: 10 },
-  pickPlus: { fontSize: 23, lineHeight: 27, minWidth: 42, textAlign: 'center' },
-  input: { flex: 1, maxHeight: 140, minHeight: 42, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 12, backgroundColor: '#F7F9FC', color: AppColors.ink, fontSize: 15 },
-  send: { minHeight: 42, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: AppColors.blue },
-  sendText: { color: '#fff', fontWeight: '800' },
+  bar: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  pick: { width: 48, alignItems: 'center', justifyContent: 'center' },
+  pickPlus: { color: AppColors.blue, fontWeight: '800', fontSize: 24, lineHeight: 28, textAlign: 'center', includeFontPadding: false },
+  inputBox: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: 10, overflow: 'hidden',
+    borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 12, backgroundColor: '#F7F9FC' },
+  inputText: { color: AppColors.ink, fontSize: 15, lineHeight: COMPOSER_LINE_HEIGHT, textAlign: 'center', includeFontPadding: false },
+  measureText: { position: 'absolute', left: 10, right: 10, top: 0, opacity: 0 },
+  input: { padding: 0, margin: 0, borderWidth: 0, textAlignVertical: 'center' },
+  send: { minWidth: 52, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: AppColors.blue },
+  sendDisabled: { opacity: 0.45 },
+  sendText: { color: '#fff', fontWeight: '800', fontSize: 14, lineHeight: 20, textAlign: 'center', includeFontPadding: false },
   count: { color: '#8C98AA', fontSize: 11, textAlign: 'right' },
 });
