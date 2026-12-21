@@ -39,9 +39,8 @@ export default function ProfileEditScreen() {
     setIndustryInput((current) => ({ ...current, [key]: value }));
     setIndustryError((current) => ({ ...current, [key]: '' }));
   }
-  function addIndustry(key: IndustryField, max: number) {
+  function addIndustry(key: IndustryField, max: number, input = industryInput[key]) {
     if (!form || busy) return;
-    const input = industryInput[key];
     const name = input.trim();
     const normalized = normalizeIndustryKeyword(name);
     const error = !normalized ? '業種名を入力してください。'
@@ -128,9 +127,10 @@ export default function ProfileEditScreen() {
       <Text style={styles.hint}>{ownIndustryLimit}個まで。1件ずつ入力し、追加したらプロフィールを保存してください。</Text>
       <IndustryEntries label="おすすめ業種" value={industryInput.notifyIndustries} error={industryError.notifyIndustries}
         selected={form.notifyIndustries} placeholder="例：写真撮影" disabled={busy}
-        onChange={(value) => changeIndustryInput('notifyIndustries', value)} onAdd={() => addIndustry('notifyIndustries', limit)}
+        onChange={(value) => changeIndustryInput('notifyIndustries', value)} onAdd={(value) => addIndustry('notifyIndustries', limit, value)}
+        submitFromKeyboard
         onRemove={(value) => removeIndustry('notifyIndustries', value)} />
-      <Text style={styles.hint}>{limit}個まで。入力した業種名をもとに、関連する案件と会員をホームに表示します。</Text>
+      <Text style={styles.hint}>{limit}個まで。決定キーで追加できます。追加した業種を反映するには、プロフィールを保存してください。</Text>
       <Pressable style={styles.textAction} accessibilityRole="link" onPress={() => router.push('/keywords')}>
         <Text style={styles.actionLabel}>おすすめキーワードを設定する</Text>
       </Pressable>
@@ -143,13 +143,24 @@ export default function ProfileEditScreen() {
   );
 }
 
-function IndustryEntries({ label, value, error, selected, placeholder, disabled, onChange, onAdd, onRemove }: {
+function IndustryEntries({ label, value, error, selected, placeholder, disabled, onChange, onAdd, onRemove, submitFromKeyboard = false }: {
   label: string; value: string; error: string; selected: string[]; placeholder: string; disabled: boolean;
-  onChange: (value: string) => void; onAdd: () => void; onRemove: (value: string) => void;
+  onChange: (value: string) => void; onAdd: (value?: string) => void; onRemove: (value: string) => void;
+  submitFromKeyboard?: boolean;
 }) {
   return <View style={styles.industryEntries}>
-    <TextField label={label} value={value} onChangeText={onChange} placeholder={placeholder} />
-    <Pressable style={styles.textAction} accessibilityRole="button" accessibilityLabel={`${label}に追加する`} onPress={onAdd} disabled={disabled}>
+    <TextField label={label} accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder}
+      {...(submitFromKeyboard && {
+        editable: !disabled,
+        returnKeyType: 'done',
+        submitBehavior: 'submit',
+        // React Native Web uses blurOnSubmit instead of submitBehavior. Its
+        // submit event already excludes Enter during IME composition.
+        blurOnSubmit: false,
+        onSubmitEditing: (event) => { if (!disabled) onAdd(event.nativeEvent.text); },
+      })}
+    />
+    <Pressable style={styles.textAction} accessibilityRole="button" accessibilityLabel={`${label}に追加する`} onPress={() => onAdd()} disabled={disabled}>
       <Text style={styles.actionLabel}>追加する</Text>
     </Pressable>
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
