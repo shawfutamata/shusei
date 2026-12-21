@@ -21,7 +21,7 @@ export default function RequestDetailScreen() {
   const item = board.requests.find((request) => request.id === id);
   const [reporting, setReporting] = useState(false);
   const [copied, setCopied] = useState(false);
-  if (!item) return <Screen><BackBar title="案件" /><Text style={styles.miss}>この案件は見つかりませんでした。一覧を開き直してください。</Text></Screen>;
+  if (!item) return <Screen><BackBar title="案件" iconOnly /><Text style={styles.miss}>この案件は見つかりませんでした。一覧を開き直してください。</Text></Screen>;
   const current = item;
   const favorite = board.favoriteIds.includes(current.id);
   const intent = workIntentOptions[workIntentFor(current.workIntent)];
@@ -37,14 +37,14 @@ export default function RequestDetailScreen() {
   }
   return (
     <Screen>
-      <BackBar title="案件の詳細" />
+      <BackBar title="案件の詳細" iconOnly />
       <Text style={styles.meta}>{current.authorName}さんの案件です。</Text>
       <View style={styles.row}>
         <Text style={styles.kind}>{intent.label}</Text>
         {current.sample && <Text style={styles.kind}>サンプル</Text>}
         <Pressable onPress={() => board.toggleFavorite(current.id)}><Text style={styles.heart}>{favorite ? '♥ 保存済み' : '♡ お気に入り'}</Text></Pressable>
       </View>
-      <Text style={styles.title}>{current.title}</Text>
+      <Text style={styles.title} accessibilityRole="header">{current.title}</Text>
       {!current.sample && isOpenRequest(current) && <Pressable onPress={() => { Clipboard.setStringAsync(`${serviceUrl}/?request=${encodeURIComponent(current.id)}`).then(() => setCopied(true)); }}><Text style={styles.link}>{copied ? 'コピーしました' : '案件URLをコピー'}</Text></Pressable>}
       {!!current.description && <Text style={styles.body}>{current.description}</Text>}
       {!!current.imageUrls.length && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.images}>{current.imageUrls.map((path) => <RemoteImage key={path} path={path} style={styles.image} alt="" />)}</ScrollView>}
