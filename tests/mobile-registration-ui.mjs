@@ -10,7 +10,16 @@ const web = resolve(process.argv[2] || 'qa-signup-web');
 const shots = process.env.SCREENSHOTS_DIR || '';
 if (shots) mkdirSync(shots, { recursive: true });
 const server = createServer((req, res) => {
-  let path = resolve(web + new URL(req.url, base).pathname);
+  const url = new URL(req.url, base);
+  if (url.pathname === '/api/fixture/line-prefill') {
+    // Expo Webだけのローカル擬似認証。リダイレクト後のリクエストはテストサーバーで直接返す。
+    const state = url.searchParams.get('state');
+    if (!state || !/^[A-Za-z0-9_-]{43,128}$/.test(state)) return res.writeHead(400).end();
+    const returnUrl = JSON.stringify('memberhub://auth?code=' + '8'.repeat(64) + '&state=' + state);
+    return res.writeHead(200, { 'Content-Type':'text/html' }).end('<!doctype html><script>setTimeout(()=>{opener.postMessage({url:' +
+      returnUrl + ',expoSender:localStorage.getItem("ExpoWebBrowserRedirectHandle")},location.origin)},600)</script>');
+  }
+  let path = resolve(web + url.pathname);
   if (path !== web && !path.startsWith(web + sep)) return res.writeHead(404).end();
   if (path === web || !existsSync(path) || !statSync(path).isFile()) path = resolve(web, 'index.html');
   const mime = { '.js': 'application/javascript', '.json': 'application/json', '.html': 'text/html', '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css', '.ttf': 'font/ttf' };
@@ -23,6 +32,7 @@ try {
   for (const width of [360, 390, 430]) {
     const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: 'reduce' });
     const page = await context.newPage(), seen = [], failures = [];
+    let showName = false;
     page.on('pageerror', err => failures.push(err.message));
     await context.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url());
@@ -35,16 +45,23 @@ try {
       switch (url.pathname) {
         case '/api/auth/line/config': data = { login: true, signup: true }; break;
         case '/api/mobile/auth/register':
-          if (request.method() === 'GET') data = { google: true, line: true, email: true };
+          if (request.method() === 'GET') data = { google: true, line: true, email: true, linePrefill: true };
           else {
             const body = request.postDataJSON(); seen.push(body);
-            if (body.action === 'email-request') data = { draftId: '1246d54b-4b0c-4705-92d4-0019fc769420' };
+            if (body.action === 'line-prefill-start') data = { start: '4'.repeat(64) + '.' + '5'.repeat(64) };
+            else if (body.action === 'line-prefill-exchange') data = { displayName: '架空のLINE表示名', continuation: 'mock-prefill-proof' };
+            else if (body.action === 'email-request') data = { draftId: '1246d54b-4b0c-4705-92d4-0019fc769420' };
             else if (body.action === 'line-request') data = { draftId: '99e2d54b-4b0c-4705-92d4-0019fc769420', browserToken: '1'.repeat(64) };
             else if (body.action === 'line-verify' && body.code === '123456') data = { start: '2'.repeat(64) + '.' + '3'.repeat(64) };
             else { data = { error: '確認コードが正しくありません。確認して再度入力してください。' }; status = 400; }
           }
           break;
+        case '/api/fixture/line-prefill': return route.continue();
         case '/api/auth/line/start':
+          if (url.searchParams.get('prefill') === '1' && showName) {
+            const state = seen.filter(body => body.action === 'line-prefill-start').at(-1).appState;
+            return route.fulfill({ status:302, headers:{ Location:base + '/api/fixture/line-prefill?state=' + encodeURIComponent(state) } });
+          }
           // ポップアップを閉じればアプリ側は認証中断として扱い、メール確認済みの画面へ戻る。
           return route.fulfill({ contentType: 'text/html', body: '<!doctype html><script>setTimeout(()=>window.close(),300)</script>' });
         default:
@@ -72,6 +89,13 @@ try {
     assert.equal(await line.isEnabled(), true);
     if (shots && width === 390) await page.screenshot({ path: resolve(shots, 'registration-390.png'), fullPage: true });
     await line.click();
+    const prefillAction = page.getByRole('button', { name:'LINEで認証して表示名を読み込む' });
+    await prefillAction.waitFor();
+    assert.equal(await prefillAction.isDisabled(), true);
+    if (shots && width === 390) await page.screenshot({ path:resolve(shots,'line-prefill-choice-390.png'), fullPage:true });
+    await page.getByRole('checkbox', { name:/LINEの表示名を一時的に読み込み/ }).click();
+    await prefillAction.click();
+    await page.getByText('LINEの表示名を読み込めなかったので、お名前を手入力してください。').waitFor();
     await page.getByLabel('お名前', { exact: true }).fill('架空テスト');
     await page.getByLabel('登録するメールアドレス').fill('line@example.invalid');
     const send = page.getByRole('button', { name: '確認コードを送る' });
@@ -82,9 +106,10 @@ try {
     await send.click();
     const code = page.getByLabel('6桁の確認コード', { exact: true });
     await code.waitFor();
-    assert.equal(seen[0].invite, 'INVITECODE');
-    assert.equal(seen[0].lineConsent, true);
-    assert.equal(seen[0].mailConsent, false);
+    const manualLine = seen.find(x=>x.action==='line-request');
+    assert.equal(manualLine.invite, 'INVITECODE');
+    assert.equal(manualLine.lineConsent, true);
+    assert.equal(manualLine.mailConsent, false);
     await code.fill('111111');
     await page.getByRole('button', { name: 'メールを確認してLINEへ進む' }).click();
     await page.getByText('確認コードが正しくありません。確認して再度入力してください。').waitFor();
@@ -120,8 +145,30 @@ try {
     if (shots && width === 390) await page.screenshot({ path: resolve(shots, 'registration-email-otp-390.png'), fullPage: true });
     await page.getByRole('button', { name: 'メール登録を中断・入力し直す' }).click();
     await emailEntry.waitFor();
+    showName = true;
+    await line.click();
+    await page.getByRole('checkbox', { name:/LINEの表示名を一時的に読み込み/ }).click();
+    await prefillAction.click();
+    const candidate = page.getByLabel('お名前',{exact:true});
+    await candidate.waitFor();
+    assert.equal(await candidate.inputValue(), '架空のLINE表示名');
+    const inputEmail = page.getByLabel('登録するメールアドレス');
+    assert.equal(await inputEmail.inputValue(), '');
+    if (shots && width === 390) await page.screenshot({ path:resolve(shots,'line-prefill-suggestion-390.png'), fullPage:true });
+    await candidate.fill('編集した架空の名前');
+    await inputEmail.fill('prefill@example.invalid');
+    await page.getByRole('checkbox', { name:/^LINEのユーザーID/ }).click();
+    await send.click();
+    await code.waitFor();
+    assert.equal(seen.filter(x=>x.action==='line-request').at(-1).name, '編集した架空の名前');
+    await code.fill('123456');
+    await page.getByRole('button',{name:'内容を確認して登録する'}).click();
+    await page.getByText('登録を中断しました。').waitFor();
+    assert.equal(seen.filter(x=>x.action==='line-verify').at(-1).prefill, 'mock-prefill-proof');
+    assert.equal(seen.filter(x=>x.action==='line-verify').at(-1).finishConfirmed, true);
+    await page.getByRole('button',{name:'同じLINEアカウントで登録を続ける'}).waitFor();
     assert.deepEqual(failures, []);
-    console.log(`PASS ${width}px: 同意2つ、メールとLINEコード入力、エラー、中断、再開、既存ログインへ戻る。`);
+    console.log(`PASS ${width}px: 同意2つ、LINE候補名／中断から手入力、確認コード、明示確定、既存メール設定。`);
     await context.close();
   }
 } finally {

@@ -12,7 +12,7 @@ const modules = readdirSync(modulesRoot, { recursive: true }).filter(path => /\.
   .sort((a, b) => a === 'index.js' ? -1 : b === 'index.js' ? 1 : 0)
   .map(path => ({ type: 'ESModule', path: modulesRoot + '/' + path }));
 const bindings = {
-  MOBILE_REGISTRATION_ENABLED: 'true', AUTH_CODE_PEPPER: 'isolated-mobile-registration',
+  MOBILE_REGISTRATION_ENABLED: 'true', MOBILE_LINE_PREFILL_ENABLED: 'true', AUTH_CODE_PEPPER: 'isolated-mobile-registration',
   GOOGLE_CLIENT_ID: 'fixture-google', GOOGLE_CLIENT_SECRET: 'fixture-google-secret',
   LINE_DATA_POLICY_READY: 'true', LINE_LOGIN_ENABLED: 'true', LINE_SIGNUP_ENABLED: 'true',
   LINE_LOGIN_CHANNEL_ID: 'fixture-line', LINE_LOGIN_CHANNEL_SECRET: 'fixture-line-secret',
@@ -28,6 +28,8 @@ const fixtures = {
   nonce: '',
   challenge: '',
   sub: 'U' + 'b'.repeat(32),
+  idProfile: false,
+  verifiedScope: 'openid',
 };
 const nativeRequest = '/api/mobile/auth/register';
 const exchangeRequest = '/api/mobile/auth/oauth-exchange';
@@ -60,9 +62,9 @@ const makeWorker = (name, options = {}) => new Miniflare({
     if (url.pathname.endsWith('/verify') && request.method === 'POST') {
       const form = new URLSearchParams(await request.text());
       assert.equal(form.get('nonce'), fixtures.nonce);
-      return Response.json({ iss: 'https://access.line.me', aud: bindings.LINE_LOGIN_CHANNEL_ID, sub: fixtures.sub, nonce: fixtures.nonce, exp: Math.floor(Date.now() / 1000) + 600, iat: Math.floor(Date.now() / 1000) });
+      return Response.json({ iss: 'https://access.line.me', aud: bindings.LINE_LOGIN_CHANNEL_ID, sub: fixtures.sub, nonce: fixtures.nonce, exp: Math.floor(Date.now() / 1000) + 600, iat: Math.floor(Date.now() / 1000), ...(fixtures.idProfile ? { name: 'LINEの候補名', email: 'discard@example.invalid', picture: 'https://discard.example.invalid/photo' } : {}) });
     }
-    if (url.pathname.endsWith('/verify')) return Response.json({ client_id: bindings.LINE_LOGIN_CHANNEL_ID, expires_in: 3600, scope: 'openid' });
+    if (url.pathname.endsWith('/verify')) return Response.json({ client_id: bindings.LINE_LOGIN_CHANNEL_ID, expires_in: 3600, scope: fixtures.verifiedScope });
     if (url.pathname.endsWith('/userinfo')) return Response.json({ sub: fixtures.sub });
     throw new Error('未定義のLINE試験経路 ' + url.pathname);
   },
@@ -117,7 +119,7 @@ const googleInput = { action: 'google', consent: true, adult: true, appState: st
 const mf = makeWorker('isolated-app-registration');
 try {
   const { base, db, get, post, native, member } = await fixture(mf);
-  assert.deepEqual(await (await get(nativeRequest)).json(), { google: true, line: true, email: true });
+  assert.deepEqual(await (await get(nativeRequest)).json(), { google: true, line: true, email: true, linePrefill: true });
   for (const form of [{ consent: false }, { adult: false }, { appState: proof }, { exchangeProof: 'short' }]) {
     assert.equal((await native({ ...googleInput, ...form })).status, 400);
   }
@@ -275,12 +277,90 @@ try {
   assert.equal((await verify(raceDraft,raceCode,raceEmail)).status, 400, '後から存在した会員に登録セッションを出さない');
   assert.equal((await member(raceEmail)).membership_status, 'canceled');
   assert.equal((await member(raceEmail)).display_name, '既存・停止済み');
+
+  const prefillInput = { action: 'line-prefill-start', consent: true, adult: true, profileConsent: true, appState: state, exchangeProof: proof };
+  const priorMembers = (await db.prepare('SELECT count(*) AS n FROM members').first()).n;
+  const priorMails = fixtures.mails.length;
+  for (const deny of [{ consent:false }, { adult:false }, { profileConsent:false }]) assert.equal((await native({ ...prefillInput, ...deny })).status, 400);
+  const beginPrefill = async () => {
+    const init = await native(prefillInput);
+    assert.equal(init.status, 200, await init.clone().text());
+    const {start} = await init.json();
+    const path = `${la}?client=app&prefill=1&start=${start}`;
+    const auth = await get(path);
+    const params = location(auth);
+    assert.equal(params.searchParams.get('scope'), 'openid profile');
+    assert.equal(params.searchParams.get('bot_prompt'), null);
+    assert.ok(!params.href.includes('email'));
+    assert.equal(location(await get(path)).searchParams.get('error'), 'failed', '開始値は一度限り');
+    return auth;
+  };
+  const canceledPrefill = await beginPrefill();
+  assert.equal(location(await lineBack(get, canceledPrefill, '')).searchParams.get('error'), 'line_canceled');
+  const provisional = await beginPrefill();
+  fixtures.sub = 'U' + 'c'.repeat(32);
+  fixtures.idProfile = true;
+  const returned = await lineBack(get, provisional);
+  fixtures.idProfile = false;
+  assert.equal(location(returned).searchParams.get('state'), state);
+  assert.ok(!location(returned).href.includes('discard') && !location(returned).href.includes(proof));
+  assert.equal(cookies(returned).includes('member_session='), false);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM members').first()).n, priorMembers);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM line_accounts WHERE line_user_id=?').bind(fixtures.sub).first()).n, 0);
+  assert.equal(fixtures.mails.length, priorMails);
+  const codePrefill = location(returned).searchParams.get('code');
+  const prefillExchange = { action: 'line-prefill-exchange', code: codePrefill, exchangeProof: proof };
+  assert.equal((await native({ ...prefillExchange, exchangeProof: state })).status, 400);
+  const candidate = await native(prefillExchange);
+  assert.equal(candidate.status, 200, await candidate.clone().text());
+  const preview = await candidate.json();
+  assert.deepEqual(Object.keys(preview).sort(), ['continuation', 'displayName']);
+  assert.equal(preview.displayName, 'LINEの候補名');
+  assert.ok(!JSON.stringify(preview).includes('discard'));
+  assert.equal((await native(prefillExchange)).status, 400, '表示名引換は再生不可');
+  assert.equal((await post(exchangeRequest, {code: codePrefill, state: proof})).status, 400, '表示名引換はログイン用ではない');
+  const newLineEmail = 'line-prefilled@example.invalid';
+  const prefilledRequest = await native({ ...lineInput, email: newLineEmail, name: '自分で編集した名前' });
+  assert.equal(prefilledRequest.status, 200, await prefilledRequest.clone().text());
+  const prefilledDraft = await prefilledRequest.json();
+  assert.equal(await member(newLineEmail), null);
+  const lineConfirm = { action:'line-verify', ...prefilledDraft, code:fixtures.mails.at(-1).text.match(/確認コード: (\d{6})/)[1], appState:state, exchangeProof:proof, prefill:preview.continuation, finishConfirmed:true };
+  assert.equal((await native({ ...lineConfirm, finishConfirmed: false })).status, 400, '表示名を取得しても明示的な最終確認が必要');
+  assert.equal((await native({ ...lineConfirm, prefill: 'bad' })).status, 400, '任意取得時の古い・無効な照合状態は使わない');
+  const finish = await native(lineConfirm);
+  assert.equal(finish.status, 200, await finish.clone().text());
+  const finishAuth = await lineStart((await finish.json()).start);
+  assert.equal(location(finishAuth).searchParams.get('scope'), 'openid');
+  fixtures.sub = 'U' + 'd'.repeat(32);
+  assert.equal(location(await lineBack(get, finishAuth)).searchParams.get('error'), 'line_mismatch');
+  assert.equal(await member(newLineEmail), null);
+  fixtures.sub = 'U' + 'c'.repeat(32);
+  fixtures.verifiedScope = 'openid profile';
+  const properStart = async () => {
+    const finalStart = await native({ ...lineConfirm, action:'line-start' });
+    assert.equal(finalStart.status, 200, await finalStart.clone().text());
+    return lineStart((await finalStart.json()).start);
+  };
+  const tooBroad = await lineBack(get, await properStart());
+  assert.ok(location(tooBroad).searchParams.get('error'));
+  assert.equal(await member(newLineEmail), null, '長期保存資格情報にprofile権限を許さない');
+  fixtures.verifiedScope = 'openid';
+  const completePrefill = await lineBack(get, await properStart());
+  await exchange(post, get, completePrefill, newLineEmail);
+  const confirmed = await member(newLineEmail);
+  assert.equal(confirmed.display_name, '自分で編集した名前');
+  assert.equal(confirmed.invited_by, googleMember.id);
+  const confirmedOrigins = await db.prepare('SELECT * FROM line_data_origins WHERE member_id=?').bind(confirmed.id).first();
+  assert.equal(confirmedOrigins.email_from_line, 0);
+  assert.equal(confirmedOrigins.email_notice_consent, 0);
+  assert.equal(confirmedOrigins.name_from_line, 0, '保存するのは本人が入力・確認した名前');
+  assert.equal(fixtures.mails.length, priorMails+1, '本人確認以外のメールはなし');
 } finally { await mf.dispose(); }
 
 const off = makeWorker('isolated-app-registration-off', { MOBILE_REGISTRATION_ENABLED: '' });
 try {
   const { base, get, native, post, member } = await fixture(off);
-  assert.deepEqual(await (await get(nativeRequest)).json(), { google: false, line: false, email: false });
+  assert.deepEqual(await (await get(nativeRequest)).json(), { google: false, line: false, email: false, linePrefill: false });
   assert.equal((await native(googleInput)).status, 503);
   assert.equal((await native({ action:'email-request' })).status, 503);
   assert.equal(location(await get(`${ga}?client=app&signup=1&app_state=${state}`)).searchParams.get('error'), 'unconfigured');
@@ -297,6 +377,14 @@ try {
   assert.equal((await member(fixtures.email)).membership_status, 'active');
 } finally { await off.dispose(); }
 
+const prefillOff = makeWorker('isolated-app-registration-prefill-off', { MOBILE_LINE_PREFILL_ENABLED: 'false' });
+try {
+  const { get, native } = await fixture(prefillOff);
+  assert.deepEqual(await (await get(nativeRequest)).json(), { google:true, line:true, email:true, linePrefill:false });
+  assert.equal((await native({action:'line-prefill-start', consent:true, adult:true, profileConsent:true})).status, 503);
+  assert.deepEqual(await (await get('/api/auth/line/config')).json(), { login:true, signup:true });
+} finally { await prefillOff.dispose(); }
+
 const webDisclosure = readFileSync('app/line-data-consent.ts', 'utf8').match(/^export const LINE_DATA_DISCLOSURE = '([^']+)'/m)[1];
 assert.ok(readFileSync('mobile/src/components/native-registration.tsx', 'utf8').includes(webDisclosure), 'LINE情報同意はWebの説明と一致');
-console.log('PASS: native Google/LINE/email signup, invite, consent and provider gates, proof-bound one-time exchange, OTP, retry/cancel, no premature registration, existing web flow unchanged.');
+console.log('PASS: native Google/LINE/email signup and optional LINE display-name-first, invite, consent and provider gates, proof-bound one-time exchange, OTP, retry/cancel, no premature registration, existing web flow unchanged.');

@@ -6,6 +6,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { getSessionCookieToken, SESSION_COOKIE } from '@/app/app-auth';
 import { LINE_BROWSER_COOKIE, LINE_SETTINGS_PATH, exchangeLineCode, lineLoginReady, lineSignupReady, lineRecoveryReady } from '@/app/line-auth';
+import { holdLinePrefill, mobileLinePrefillReady, verifiedLinePrefillSubject } from '@/app/mobile-line-prefill';
 import { nativeRegistrationEnabled, readLineRegistrationBinding } from '@/app/mobile-registration';
 import { isMobileAppState, redirectToMobileApp } from '@/app/mobile-oauth';
 import { consumeLineFlow, linkLineAccount, loginWithLine, registerWithLine, setLinePreferences, removeLineAccount } from '@/db/line-accounts';
@@ -24,12 +25,14 @@ export async function GET(request: Request) {
   const home = checking ? LINE_LINK_CHECK_PATH : testing ? '/admin/line-test' : recovering ? '/account/privacy' : settingFlow ? LINE_SETTINGS_PATH : flow?.mode === 'signup' ? '/register' : '/login/member';
   // ログイン用途の draft_id だけを、アプリが開始時に渡した照合値として扱う。登録用の下書きIDとは桁が違う。
   const registration = flow?.mode === 'signup' ? await readLineRegistrationBinding(flow.sessionHash) : null;
-  const mobileState = registration?.appState ?? (flow?.mode === 'login' && isMobileAppState(flow.draftId) ? flow.draftId : '');
+  const prefill = flow?.mode === 'app_prefill' ? await readLineRegistrationBinding(flow.sessionHash) : null;
+  const mobileState = prefill?.appState ?? registration?.appState ?? (flow?.mode === 'login' && isMobileAppState(flow.draftId) ? flow.draftId : '');
   const fail = (error: string) => mobileState
     ? redirectApp({ error, state: mobileState })
     : redirect(request, `${home}?${settingFlow || recovering ? 'line' : 'login'}=${encodeURIComponent(error)}`);
-  if (!flow || flow.mode === 'app_signup_start' || !(recovering ? lineRecoveryReady() : checking ? lineLinkCheckReady(flow.memberId) : testing ? lineTestReadyForMember(flow.memberId) : lineLoginReady()) || (flow.mode === 'signup' && !lineSignupReady())) return fail('line_failed');
+  if (!flow || ['app_signup_start', 'app_prefill_start', 'app_prefill_return'].includes(flow.mode) || !(recovering ? lineRecoveryReady() : checking ? lineLinkCheckReady(flow.memberId) : testing ? lineTestReadyForMember(flow.memberId) : lineLoginReady()) || (flow.mode === 'signup' && !lineSignupReady())) return fail('line_failed');
   if (flow.mode === 'signup' && flow.sessionHash && !registration) return fail('line_failed');
+  if (flow.mode === 'app_prefill' && (!prefill || !mobileLinePrefillReady())) return fail('unconfigured');
   if (registration && !nativeRegistrationEnabled()) return fail('unconfigured');
   if (checking) {
     const owner = await getLineLinkCheckOwner(), token = await getSessionCookieToken();
@@ -44,7 +47,20 @@ export async function GET(request: Request) {
   const code = url.searchParams.get('code');
   if (!code || code.length > 2048 || url.searchParams.has('error')) return fail('line_canceled');
   try {
+    if (prefill) {
+      const identity = await exchangeLineCode(code, flow.verifier, flow.nonce, true);
+      // プロフィール範囲のアクセストークンは保持しない。表示名の読込みだけで会員もセッションも作らない。
+      const codeToApp = await holdLinePrefill(prefill, identity.sub, identity.displayName ?? '');
+      return redirectApp({ code: codeToApp, state: prefill.appState });
+    }
+    const prefillGrant: unknown = registration && flow.sessionHash ? JSON.parse(flow.sessionHash).prefill : undefined;
+    const prefillSubject = prefillGrant !== undefined ? await verifiedLinePrefillSubject(prefillGrant).catch(() => null) : undefined;
+    if (prefillSubject === null) return fail('line_draft');
     const identity = await exchangeLineCode(code, flow.verifier, flow.nonce);
+    if (prefillSubject !== undefined) {
+      if (identity.sub !== prefillSubject) return fail('line_mismatch');
+      if (await verifiedLinePrefillSubject(prefillGrant).catch(() => null) !== prefillSubject) return fail('line_draft');
+    }
     if (recovering) {
       const grantToken = jar.get(LINE_PRIVACY_COOKIE)?.value || '', grant = await readLinePrivacyGrant(grantToken);
       if (!grant || grant.memberId !== flow.memberId || await hashMobileSecret(grantToken) !== flow.sessionHash) return fail('line_session');
@@ -86,7 +102,7 @@ export async function GET(request: Request) {
       return redirect(request, `${LINE_SETTINGS_PATH}?line=preferences_saved`);
     }
     if (flow.mode === 'link') { await linkLineAccount(flow.memberId, identity); return redirect(request, `${LINE_SETTINGS_PATH}?line=linked`); }
-    const session = flow.mode === 'signup' ? await registerWithLine(identity, flow.draftId) : await loginWithLine(identity);
+    const session = flow.mode === 'signup' ? await registerWithLine(identity, flow.draftId, prefillSubject !== undefined) : await loginWithLine(identity);
     if (mobileState) {
       try {
         const handoff = await createMobileOAuthHandoff(session.token, session.expiresAt, registration?.exchangeProof ?? mobileState);

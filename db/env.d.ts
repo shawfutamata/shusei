@@ -31,6 +31,7 @@ declare namespace Cloudflare {
     LINE_LOGIN_ENABLED: string;
     LINE_SIGNUP_ENABLED: string;
     MOBILE_REGISTRATION_ENABLED?: string;
+    MOBILE_LINE_PREFILL_ENABLED?: string;
     LINE_NOTIFICATIONS_ENABLED: string;
     LINE_LOGIN_CHANNEL_ID: string;
     LINE_LOGIN_CHANNEL_SECRET: string;

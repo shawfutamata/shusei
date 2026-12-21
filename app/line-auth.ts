@@ -35,8 +35,8 @@ export function lineReturnPath(raw: string) {
   const url = new URL(raw, serviceUrl);
   return url.origin === serviceUrl ? (url.pathname + url.search + url.hash).slice(0, 500) : '/';
 }
-export type LineIdentity = { sub: string; accessToken: string; expiresIn: number };
-export async function exchangeLineCode(code: string, verifier: string, nonce: string): Promise<LineIdentity> {
+export type LineIdentity = { sub: string; accessToken: string; expiresIn: number; displayName?: string };
+export async function exchangeLineCode(code: string, verifier: string, nonce: string, readDisplayName = false): Promise<LineIdentity> {
   const response = await fetch('https://api.line.me/oauth2/v2.1/token', {
     method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(10000),
     body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: lineRedirectUri(),
@@ -51,13 +51,15 @@ export async function exchangeLineCode(code: string, verifier: string, nonce: st
     body: new URLSearchParams({ id_token: token.id_token, client_id: env.LINE_LOGIN_CHANNEL_ID, nonce }),
   });
   if (!verified.ok) throw new Error('line_failed');
-  const claims = await verified.json() as { iss?: string; aud?: string; exp?: number; iat?: number; nonce?: string; sub?: string };
+  const claims = await verified.json() as { iss?: string; aud?: string; exp?: number; iat?: number; nonce?: string; sub?: string; name?: unknown };
   const now = Math.floor(Date.now() / 1000);
   if (claims.iss !== 'https://access.line.me' || claims.aud !== env.LINE_LOGIN_CHANNEL_ID || claims.nonce !== nonce
     || typeof claims.exp !== 'number' || claims.exp <= now || typeof claims.iat !== 'number' || claims.iat > now + 60
     || !/^U[0-9a-f]{32}$/.test(claims.sub || '')) throw new Error('line_failed');
-  // LINEから氏名・メールは取得しない。tokenはサーバー内で暗号化保存する入口へだけ渡す。
-  return { sub: claims.sub!, accessToken: token.access_token, expiresIn: token.expires_in! };
+  // 任意の表示名取得でのみ検証済み名前を参照。メールや写真等のクレームは一切使用しない。
+  const displayName = readDisplayName && typeof claims.name === 'string'
+    ? claims.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120) : '';
+  return { sub: claims.sub!, accessToken: token.access_token, expiresIn: token.expires_in!, ...(displayName ? { displayName } : {}) };
 }
 export async function validLineSignature(raw: string, signature: string) {
   if (!env.LINE_MESSAGING_CHANNEL_SECRET || !/^[A-Za-z0-9+/]{43}=$/.test(signature)) return false;
