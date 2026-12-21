@@ -46,13 +46,15 @@ async function registrationFetch<T>(body?: unknown) {
   } finally { clearTimeout(timeout); }
 }
 export const registrationApi = {
-  options: () => registrationFetch<{ google: boolean; line: boolean; email: boolean }>(),
+  options: () => registrationFetch<{ google: boolean; line: boolean; email: boolean; linePrefill: boolean }>(),
   requestEmail: (input: { name: string; email: string; invite?: string; consent: boolean; adult: boolean }) => registrationFetch<{ draftId: string }>({ action: 'email-request', ...input }),
   verifyEmail: (email: string, draftId: string, code: string) => registrationFetch<{ token: string; expiresAt: string }>({ action: 'email-verify', email, draftId, code }),
   google: (binding: RegistrationBinding, consent: boolean, adult: boolean, invite?: string) => registrationFetch<{ draft: string }>({ action: 'google', ...binding, consent, adult, invite }),
   requestLine: (input: LineRegistrationInput, previous?: LineRegistrationDraft) => registrationFetch<LineRegistrationDraft>({ action: 'line-request', ...input, ...previous }),
-  verifyLine: (draft: LineRegistrationDraft, binding: RegistrationBinding, code: string) => registrationFetch<{ start: string }>({ action: 'line-verify', ...draft, ...binding, code }),
-  startLine: (draft: LineRegistrationDraft, binding: RegistrationBinding) => registrationFetch<{ start: string }>({ action: 'line-start', ...draft, ...binding }),
+  startLinePrefill: (binding: RegistrationBinding, consent: boolean, adult: boolean, profileConsent: boolean) => registrationFetch<{ start: string }>({ action: 'line-prefill-start', ...binding, consent, adult, profileConsent }),
+  exchangeLinePrefill: (code: string, exchangeProof: string) => registrationFetch<{ displayName: string; continuation: string }>({ action: 'line-prefill-exchange', code, exchangeProof }),
+  verifyLine: (draft: LineRegistrationDraft, binding: RegistrationBinding, code: string, prefill?: string) => registrationFetch<{ start: string }>({ action: 'line-verify', ...draft, ...binding, code, ...(prefill ? { prefill, finishConfirmed: true } : {}) }),
+  startLine: (draft: LineRegistrationDraft, binding: RegistrationBinding, prefill?: string) => registrationFetch<{ start: string }>({ action: 'line-start', ...draft, ...binding, ...(prefill ? { prefill, finishConfirmed: true } : {}) }),
 };
 export const authApi = {
   requestCode: (email: string) => apiFetch<{ ok: true }>('/api/mobile/auth/request-code', { method: 'POST', body: JSON.stringify({ email }) }),

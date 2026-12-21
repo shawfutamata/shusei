@@ -12,16 +12,25 @@ import { getLineTestOwner } from '@/app/line-test-auth';
 import { lineTestReadyForMember } from '@/app/line-test-config';
 import { getLineTestStatus } from '@/db/line-test';
 import { checkSubmissionLimit } from '@/db/meetings';
+import { mobileLinePrefillReady } from '@/app/mobile-line-prefill';
 import { nativeRegistrationEnabled, readLineRegistrationBinding } from '@/app/mobile-registration';
 import { isMobileAppState, redirectToMobileApp } from '@/app/mobile-oauth';
 export async function GET(request: Request) {
   const url = new URL(request.url), signup = url.searchParams.get('signup') === '1';
   // アプリはWebと同じLINEコールバックへ戻し、ログイン後だけ memberhub://auth へ渡す。
   if (url.searchParams.get('client') === 'app') {
+    if (url.searchParams.get('prefill') === '1') {
+      const [state, browser, extra] = (url.searchParams.get('start') || '').split('.');
+      if (signup || extra !== undefined || !state || !browser || !mobileLinePrefillReady()) return redirectToMobileApp({ error: 'failed' });
+      const flow = await consumeLineFlow(state, browser, 'app_prefill_start');
+      const binding = flow?.mode === 'app_prefill_start' ? await readLineRegistrationBinding(flow.sessionHash) : null;
+      if (!flow || !binding) return redirectToMobileApp({ error: 'failed' });
+      return start(request, 'app_prefill', '', flow.sessionHash, '/', '');
+    }
     if (signup) {
       const [state, browser, extra] = (url.searchParams.get('start') || '').split('.');
       if (extra !== undefined || !state || !browser || !nativeRegistrationEnabled() || !lineSignupReady()) return redirectToMobileApp({ error: 'failed' });
-      const flow = await consumeLineFlow(state, browser);
+      const flow = await consumeLineFlow(state, browser, 'app_signup_start');
       const binding = flow?.mode === 'app_signup_start' ? await readLineRegistrationBinding(flow.sessionHash) : null;
       if (!flow || !binding) return redirectToMobileApp({ error: 'failed' });
       if (!await verifiedLineSignup(flow.draftId)) return redirectToMobileApp({ error: 'line_draft', state: binding.appState });
@@ -74,12 +83,12 @@ export async function POST(request: Request) {
   if (preferences && !lineMessagingReady()) return failure(request, `${LINE_SETTINGS_PATH}?line=line_unconfigured`);
   return start(request, preferences ? 'preferences' : 'link', access.user.userId, await hashMobileSecret(token), LINE_SETTINGS_PATH, preferences ? JSON.stringify({ message: body.get('message') === 'yes', offer: body.get('offer') === 'yes' }) : '', request.headers.get('accept') === 'application/json');
 }
-async function start(request: Request, mode: Exclude<LineFlow['mode'], 'app_signup_start'>, memberId: string, sessionHash: string, returnTo: string, draftId: string, jsonResponse = false) {
+async function start(request: Request, mode: Exclude<LineFlow['mode'], 'app_signup_start' | 'app_prefill_start' | 'app_prefill_return'>, memberId: string, sessionHash: string, returnTo: string, draftId: string, jsonResponse = false) {
   if (!await checkSubmissionLimit('line-auth', `start:${request.headers.get('cf-connecting-ip') || 'local'}`)) return NextResponse.json({ error: '少し待って再試行してください。' }, { status: 429 });
   const flow = await createLineFlow({ mode, memberId, sessionHash, returnTo, draftId });
   const authorize = new URL('https://access.line.me/oauth2/v2.1/authorize');
   const params = { response_type: 'code', client_id: env.LINE_LOGIN_CHANNEL_ID, redirect_uri: lineRedirectUri(), state: flow.state,
-    scope: 'openid', nonce: flow.nonce,
+    scope: mode === 'app_prefill' ? 'openid profile' : 'openid', nonce: flow.nonce,
     code_challenge: flow.challenge, code_challenge_method: 'S256' };
   for (const [key, value] of Object.entries(params)) authorize.searchParams.set(key, value);
   const response = jsonResponse ? NextResponse.json({ authorizeUrl: authorize.toString() }) : NextResponse.redirect(authorize, 303);

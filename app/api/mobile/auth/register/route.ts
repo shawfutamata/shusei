@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { NextResponse } from 'next/server';
 import { lineSignupReady } from '@/app/line-auth';
 import { nativeRegistrationEnabled, registrationBinding, sealRegistrationBinding } from '@/app/mobile-registration';
+import { exchangeLinePrefill, mobileLinePrefillReady, verifiedLinePrefillSubject } from '@/app/mobile-line-prefill';
 import { createLineFlow } from '@/db/line-accounts';
 import { allowLineSignupSubmission, requestLineSignup, verifiedLineSignup, verifyLineSignup } from '@/db/line-signup';
 import { createDirectSignupDraft, requestNativeEmailSignup, verifyNativeEmailSignup } from '@/db/meeting-accounts';
@@ -13,7 +14,7 @@ function emailSignupReady() { return Boolean(env.RESEND_API_KEY && env.AUTH_FROM
 
 export function GET() {
   const enabled = nativeRegistrationEnabled();
-  return NextResponse.json({ google: enabled && Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.AUTH_CODE_PEPPER), line: enabled && lineSignupReady(), email: enabled && emailSignupReady() }, { headers });
+  return NextResponse.json({ google: enabled && Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.AUTH_CODE_PEPPER), line: enabled && lineSignupReady(), email: enabled && emailSignupReady(), linePrefill: enabled && mobileLinePrefillReady() }, { headers });
 }
 
 export async function POST(request: Request) {
@@ -43,6 +44,15 @@ export async function POST(request: Request) {
       const session = await verifyNativeEmailSignup(body.email, body.draftId, body.code);
       return NextResponse.json({ token: session.token, expiresAt: session.expiresAt }, { headers });
     }
+    if (body.action === 'line-prefill-start' || body.action === 'line-prefill-exchange') {
+      if (!mobileLinePrefillReady()) return deny('LINEの表示名は現在読み込めません。手入力をご利用ください。', 503);
+      if (!await allowLineSignupSubmission('mobile-line-prefill:' + ip, body.action === 'line-prefill-start' ? 'request' : 'verify')) return deny('少し待ってからもう一度お試しください。', 429);
+      if (body.action === 'line-prefill-exchange') return NextResponse.json(await exchangeLinePrefill(body.code, body.exchangeProof), { headers });
+      const binding = registrationBinding(body.appState, body.exchangeProof);
+      if (!binding || body.consent !== true || body.adult !== true || body.profileConsent !== true) return deny('利用規約、20歳以上の確認、LINEの表示名を読み込むことへの同意をご確認ください。');
+      const flow = await createLineFlow({ mode: 'app_prefill_start', memberId: '', sessionHash: JSON.stringify(await sealRegistrationBinding(binding)), returnTo: '/', draftId: '' }, 60_000);
+      return NextResponse.json({ start: flow.state + '.' + flow.browser }, { headers });
+    }
     if (body.action !== 'line-request' && body.action !== 'line-verify' && body.action !== 'line-start') return deny('登録操作を確認してください。');
     if (!lineSignupReady()) return deny('LINE登録は現在ご利用いただけません。', 503);
     if (!await allowLineSignupSubmission(ip, body.action === 'line-request' ? 'request' : 'verify')) return deny('操作が集中しています。10分ほど待ってから再試行してください。', 429);
@@ -54,10 +64,15 @@ export async function POST(request: Request) {
     }
     const binding = registrationBinding(body.appState, body.exchangeProof);
     if (!binding) return deny('アプリから登録をやり直してください。');
+    const prefill = body.prefill === undefined ? null : body.prefill;
+    if (prefill !== null) {
+      if (body.finishConfirmed !== true) return deny('お名前とメールを確認してから登録を確定してください。');
+      await verifiedLinePrefillSubject(prefill);
+    }
     if (body.action === 'line-verify') await verifyLineSignup(draftId, browser, typeof body.code === 'string' ? body.code : '');
     if (!await verifiedLineSignup(draftId, browser)) return deny('メールの確認がまだ完了していないか、期限が切れています。');
     // システム認証ブラウザへ移るための1分・1回限りの受け渡し。メールやトークン、アプリ内照合値はURLには出さない。
-    const flow = await createLineFlow({ mode: 'app_signup_start', memberId: '', sessionHash: JSON.stringify(await sealRegistrationBinding(binding)), returnTo: '/', draftId }, 60_000);
+    const flow = await createLineFlow({ mode: 'app_signup_start', memberId: '', sessionHash: JSON.stringify({ ...await sealRegistrationBinding(binding), ...(prefill !== null ? { prefill } : {}) }), returnTo: '/', draftId }, 60_000);
     return NextResponse.json({ start: flow.state + '.' + flow.browser }, { headers });
   } catch (error) {
     return deny(error instanceof Error ? error.message : '登録できませんでした。');

@@ -5,10 +5,10 @@ import { prepareLineAuthorization, storeLineAuthorization, requestLineDeauthoriz
 import { LINE_DATA_CONSENT_VERSION } from '@/app/line-data-consent';
 import { lineHash, lineReturnPath, randomLineSecret, type LineIdentity } from '@/app/line-auth';
 
-export type LineFlow = { mode: 'login' | 'link' | 'signup' | 'app_signup_start' | 'preferences' | 'unlink_recovery' | 'test_link' | 'owner_link_check'; memberId: string; sessionHash: string; returnTo: string; draftId: string; nonce: string; verifier: string };
-export async function createLineFlow(input: Omit<LineFlow, 'nonce' | 'verifier'>, maxAgeMs = 600000) {
+export type LineFlow = { mode: 'login' | 'link' | 'signup' | 'app_signup_start' | 'app_prefill_start' | 'app_prefill' | 'app_prefill_return' | 'preferences' | 'unlink_recovery' | 'test_link' | 'owner_link_check'; memberId: string; sessionHash: string; returnTo: string; draftId: string; nonce: string; verifier: string };
+export async function createLineFlow(input: Omit<LineFlow, 'nonce' | 'verifier'>, maxAgeMs = 600000, browserBinding?: string) {
   await ensureDatabase();
-  const state = randomLineSecret(), browser = randomLineSecret(), nonce = randomLineSecret(), verifier = randomLineSecret();
+  const state = randomLineSecret(), browser = browserBinding ?? randomLineSecret(), nonce = randomLineSecret(), verifier = randomLineSecret();
   await env.DB.batch([
     env.DB.prepare('DELETE FROM line_oauth_flows WHERE expires_at < ?').bind(Date.now()),
     env.DB.prepare(`INSERT INTO line_oauth_flows (state_hash,browser_hash,nonce,verifier,mode,member_id,session_hash,return_to,draft_id,expires_at)
@@ -16,13 +16,13 @@ export async function createLineFlow(input: Omit<LineFlow, 'nonce' | 'verifier'>
   ]);
   return { state, browser, nonce, challenge: await lineHash(verifier) };
 }
-export async function consumeLineFlow(state: string, browser: string) {
+export async function consumeLineFlow(state: string, browser: string, expectedMode?: LineFlow['mode']) {
   if (!/^[0-9a-f]{64}$/.test(state) || !/^[0-9a-f]{64}$/.test(browser)) return null;
   await ensureDatabase();
   // Cookieだけでもstateだけでも認証できず、並行callbackでも1回しか使えない。
-  return env.DB.prepare(`DELETE FROM line_oauth_flows WHERE state_hash=? AND browser_hash=? AND expires_at>?
+  return env.DB.prepare(`DELETE FROM line_oauth_flows WHERE state_hash=? AND browser_hash=? AND expires_at>? AND (?='' OR mode=?)
     RETURNING mode, member_id AS memberId, session_hash AS sessionHash, return_to AS returnTo, draft_id AS draftId, nonce, verifier`)
-    .bind(await lineHash(state), await lineHash(browser), Date.now()).first<LineFlow>();
+    .bind(await lineHash(state), await lineHash(browser), Date.now(), expectedMode ?? '', expectedMode ?? '').first<LineFlow>();
 }
 export async function linkLineAccount(memberId: string, identity: LineIdentity, beforeSave?: () => Promise<boolean>, diagnostic?: 'owner_link_check') {
   await ensureDatabase();
@@ -76,7 +76,7 @@ export async function loginWithLine(identity: LineIdentity) {
   await storeLineAuthorization(account.memberId, identity.sub, identity.accessToken, identity.expiresIn);
   return lineSession(account.memberId, identity.sub);
 }
-export async function registerWithLine(identity: LineIdentity, draftId: string) {
+export async function registerWithLine(identity: LineIdentity, draftId: string, openidOnly = false) {
   await ensureDatabase();
   const draft = await verifiedLineSignup(draftId);
   if (!draft) throw new Error('line_draft');
@@ -87,7 +87,7 @@ export async function registerWithLine(identity: LineIdentity, draftId: string) 
   const inviter = draft.invite ? await findInviterByCode(draft.invite) : null;
   if (draft.invite && !inviter) throw new Error('line_draft');
   const id = `signup-${crypto.randomUUID()}`, now = new Date().toISOString();
-  const authorization = await prepareLineAuthorization(id, identity.sub, identity.accessToken, identity.expiresIn);
+  const authorization = await prepareLineAuthorization(id, identity.sub, identity.accessToken, identity.expiresIn, openidOnly);
   try {
     const results = await env.DB.batch([
       env.DB.prepare(`INSERT INTO members(id,email,display_name,company,primary_industry,company_pr,business_area,venue,membership_status,membership_source,invited_by,activated_at,created_at,mail_on_message,mail_on_request,mail_on_offer,mail_on_newsletter)

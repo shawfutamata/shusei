@@ -26,9 +26,9 @@ async function read(memberId: string) {
     AND a.provider_id=t.provider_id AND a.line_user_id=t.subject
     WHERE t.member_id=? AND t.provider_id=? AND t.channel_id=?`).bind(memberId, env.LINE_PROVIDER_ID, env.LINE_LOGIN_CHANNEL_ID).first<AuthorizationRow>();
 }
-async function verifyAndSeal(memberId: string, subject: string, accessToken: string, expiresIn: number) {
+async function verifyAndSeal(memberId: string, subject: string, accessToken: string, expiresIn: number, openidOnly = false) {
   if (!Number.isSafeInteger(expiresIn) || expiresIn <= 0 || expiresIn > 31 * 86400) throw new Error('LINE認証の有効期限を確認できませんでした。');
-  const verified = await verifyLineUserToken(accessToken, env.LINE_LOGIN_CHANNEL_ID, subject);
+  const verified = await verifyLineUserToken(accessToken, env.LINE_LOGIN_CHANNEL_ID, subject, openidOnly);
   if (verified !== 'valid') throw new Error('LINEの本人確認を完了できませんでした。');
   const protectedToken = await encryptLineToken(accessToken, { memberId, providerId: env.LINE_PROVIDER_ID, channelId: env.LINE_LOGIN_CHANNEL_ID, subject });
   return protectedToken;
@@ -37,8 +37,8 @@ async function verifyAndSeal(memberId: string, subject: string, accessToken: str
  * 公式検証・暗号化後、会員/紐付け作成と同じD1 batchへ渡す文を準備する。
  * 実行時にも紐付けを照合する。呼出元はchanges>0を確認してからsessionを発行する。
  */
-export async function prepareLineAuthorization(memberId: string, subject: string, accessToken: string, expiresIn: number): Promise<D1PreparedStatement> {
-  const protectedToken = await verifyAndSeal(memberId, subject, accessToken, expiresIn);
+export async function prepareLineAuthorization(memberId: string, subject: string, accessToken: string, expiresIn: number, openidOnly = false): Promise<D1PreparedStatement> {
+  const protectedToken = await verifyAndSeal(memberId, subject, accessToken, expiresIn, openidOnly);
   const now = Date.now();
   return env.DB.prepare(`INSERT INTO line_authorizations(member_id,provider_id,channel_id,subject,ciphertext,iv,key_version,expires_at,status,revision,updated_at)
     SELECT member_id,provider_id,?,line_user_id,?,?,?,?,'active',?,? FROM line_accounts WHERE member_id=? AND provider_id=? AND line_user_id=?

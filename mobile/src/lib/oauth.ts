@@ -16,6 +16,7 @@ const oauthErrors: Record<string, string> = {
   unconfigured: 'ただいまこのログイン方法をご利用いただけません。運営窓口へお問い合わせください。',
   line_unlinked: 'このLINEは連携されていません。登録したGoogleアカウントでログインしてください。',
   line_canceled: 'ログインを中断しました。',
+  line_mismatch: '先ほど表示名を読み込んだLINEと異なります。同じLINEアカウントでやり直すか、手入力で登録してください。',
   line_draft: '確認の有効期限が切れました。新規登録をやり直してください。',
   line_existing: '登録済みのLINEアカウントです。ログインからお進みください。',
   line_pending: 'LINEの確認が終わっていません。しばらくしてから、もう一度お試しください。',
@@ -45,6 +46,10 @@ export async function signInWithProvider(provider: 'google' | 'line') {
 }
 
 async function openProviderSession(start: string, state: string, exchangeProof: string, signup: boolean) {
+  return authApi.exchangeOAuth(await browserHandoff(start, state, signup), exchangeProof);
+}
+
+async function browserHandoff(start: string, state: string, signup: boolean) {
   const action = signup ? '登録' : 'ログイン';
   const result = await WebBrowser.openAuthSessionAsync(start, mobileAuthRedirect);
   if (result.type === 'cancel' || result.type === 'dismiss') throw new Error(`${action}を中断しました。`);
@@ -57,7 +62,7 @@ async function openProviderSession(start: string, state: string, exchangeProof: 
   if (error) throw new Error(signup && (error === 'failed' || error === 'line_failed') ? '登録を完了できませんでした。もう一度お試しください。' : authError(error));
   const code = params.get('code') ?? '';
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(code)) throw new Error(`${action}を完了できませんでした。もう一度お試しください。`);
-  return authApi.exchangeOAuth(code, exchangeProof);
+  return code;
 }
 
 export async function registerWithGoogle(consent: boolean, adult: boolean, invite?: string) {
@@ -68,14 +73,23 @@ export async function registerWithGoogle(consent: boolean, adult: boolean, invit
   return openProviderSession(`${apiBaseUrl}/api/auth/google/start?client=app&signup=1&draft=${draft}&app_state=${encodeURIComponent(state)}`, state, exchangeProof, true);
 }
 
-export async function registerWithLine(draft: LineRegistrationDraft, code: string | undefined, onEmailVerified: () => void) {
+export async function registerWithLine(draft: LineRegistrationDraft, code: string | undefined, onEmailVerified: () => void, prefill?: string) {
   if (!apiBaseUrl) throw new Error('登録先が設定されていません。');
   const [state, exchangeProof] = await Promise.all([appState(), appState()]);
   const binding = { appState: state, exchangeProof };
-  const { start } = code === undefined ? await registrationApi.startLine(draft, binding) : await registrationApi.verifyLine(draft, binding, code);
+  const { start } = code === undefined ? await registrationApi.startLine(draft, binding, prefill) : await registrationApi.verifyLine(draft, binding, code, prefill);
   if (!/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(start)) throw new Error('登録を開始できませんでした。');
   if (code !== undefined) onEmailVerified();
   return openProviderSession(`${apiBaseUrl}/api/auth/line/start?client=app&signup=1&start=${start}`, state, exchangeProof, true);
+}
+
+export async function prefillWithLine(consent: boolean, adult: boolean, profileConsent: boolean) {
+  if (!apiBaseUrl) throw new Error('登録先が設定されていません。');
+  const [state, exchangeProof] = await Promise.all([appState(), appState()]);
+  const result = await registrationApi.startLinePrefill({ appState: state, exchangeProof }, consent, adult, profileConsent);
+  if (!/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(result.start)) throw new Error('LINEの表示名を読み込めませんでした。');
+  const code = await browserHandoff(`${apiBaseUrl}/api/auth/line/start?client=app&prefill=1&start=${result.start}`, state, true);
+  return registrationApi.exchangeLinePrefill(code, exchangeProof);
 }
 
 export async function lineLoginEnabled() {

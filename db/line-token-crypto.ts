@@ -101,7 +101,7 @@ export async function decryptLineToken(sealed: SealedLineToken, binding: TokenBi
 }
 
 /** 有効期限だけでなく発行先channelと本人を確認する。失効していても同意解除済みとは限らない。 */
-export async function verifyLineUserToken(token: string, channelId: string, subject: string): Promise<LineTokenVerification> {
+export async function verifyLineUserToken(token: string, channelId: string, subject: string, openidOnly = false): Promise<LineTokenVerification> {
   if (!validToken(token) || typeof channelId !== 'string' || !channelId || typeof subject !== 'string' || !subject) return 'invalid';
   try {
     // 公式仕様がquery指定のため、このURLや例外・レスポンス本文は記録しない。
@@ -116,6 +116,7 @@ export async function verifyLineUserToken(token: string, channelId: string, subj
     const claims = data as Record<string, unknown>;
     if (claims.client_id !== channelId || typeof claims.expires_in !== 'number' || !Number.isFinite(claims.expires_in) || claims.expires_in <= 0 ||
         typeof claims.scope !== 'string' || !claims.scope.split(/\s+/).includes('openid')) return 'invalid';
+    if (openidOnly && claims.scope.trim() !== 'openid') return 'invalid';
     const userInfo = await fetch('https://api.line.me/oauth2/v2.1/userinfo', {
       method: 'GET', headers: { authorization: `Bearer ${token}` }, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000),
     });

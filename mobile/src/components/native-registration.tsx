@@ -6,7 +6,7 @@ import lineLogo from '@/assets/login/line.png';
 import emailLogo from '@/assets/login/email.png';
 import { AppColors } from '@/constants/app';
 import { registrationApi, type LineRegistrationDraft } from '@/lib/api';
-import { registerWithGoogle, registerWithLine } from '@/lib/oauth';
+import { prefillWithLine, registerWithGoogle, registerWithLine } from '@/lib/oauth';
 
 // Web版と同じ説明と任意の通知選択を維持する。tests/mobile-registration-runtime.mjs で文言の一致も検証。
 const lineDisclosure = 'LINEのユーザーIDと暗号化した認証トークンを、ログイン・連携管理と希望したLINE通知のために取得し、連携中は24時間を超えて保存・利用することに同意します。お名前・メールアドレスはLINEから取得せず、この画面でご本人が入力した情報を使用します。LINE通知とメールのお知らせは別々に選べます。';
@@ -17,8 +17,10 @@ type Props = {
   onSession: (token: string) => Promise<void>;
   onLegal: (path: '/terms' | '/privacy') => void;
 };
-type Options = { google: boolean; line: boolean; email: boolean };
-type Busy = 'google' | 'send' | 'line' | 'email-send' | 'email-verify';
+type Options = { google: boolean; line: boolean; email: boolean; linePrefill: boolean };
+type Busy = 'google' | 'send' | 'line' | 'line-prefill' | 'email-send' | 'email-verify';
+const prefillDisclosure = 'LINEの表示名を一時的に読み込み、登録する名前の候補として表示することに同意する（任意）';
+const confirmedLineDisclosure = lineDisclosure.replace('お名前・メールアドレスはLINEから取得せず、この画面でご本人が入力した情報を使用します。', '表示名は候補としてのみ使い、ここでご本人が確認した名前を登録します。メールアドレスはLINEから取得せず、入力・認証したものを使用します。');
 
 export function NativeRegistration({ invite, onClose, onSession, onLegal }: Props) {
   const [options, setOptions] = useState<Options | null>(null);
@@ -29,6 +31,10 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
   const [lineConsent, setLineConsent] = useState(false);
   const [mailConsent, setMailConsent] = useState(false);
   const [lineOpen, setLineOpen] = useState(false);
+  const [lineFormOpen, setLineFormOpen] = useState(false);
+  const [profileConsent, setProfileConsent] = useState(false);
+  const [linePrefill, setLinePrefill] = useState('');
+  const [prefillStatus, setPrefillStatus] = useState('');
   const [emailOpen, setEmailOpen] = useState(false);
   const [emailDraftId, setEmailDraftId] = useState('');
   const [name, setName] = useState('');
@@ -52,7 +58,7 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
   useEffect(() => {
     let live = true;
     registrationApi.options().then(
-      (value) => { if (live) setOptions({ google: value.google === true, line: value.line === true, email: value.email === true }); },
+      (value) => { if (live) setOptions({ google: value.google === true, line: value.line === true, email: value.email === true, linePrefill: value.linePrefill === true }); },
       () => { if (live) setOptionsError(true); },
     );
     return () => { live = false; };
@@ -79,6 +85,7 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
     if (action === 'google' && (!options?.google || lineOpen || emailOpen)) return;
     if (action === 'email-send' && (!options?.email || !emailOpen || !profileAllowed || retrySeconds > 0)) return;
     if (action === 'email-verify' && (!options?.email || !emailOpen || !emailDraftId || !/^\d{6}$/.test(code))) return;
+    if (action === 'line-prefill' && (!options?.linePrefill || !profileConsent || draft || lineFormOpen)) return;
     if (action === 'send' && (!options?.line || !lineAllowed || retrySeconds > 0)) return;
     if (action === 'line' && (!options?.line || !draft || (!verified && !/^\d{6}$/.test(code)))) return;
     pending.current = true;
@@ -86,7 +93,18 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
     setMessage('');
     Keyboard.dismiss();
     try {
-      if (action === 'email-send') {
+      if (action === 'line-prefill') {
+        const result = await prefillWithLine(consent, adult, profileConsent);
+        if (!active.current) return;
+        setLineFormOpen(true);
+        if (typeof result.displayName !== 'string' || !result.displayName.trim() || typeof result.continuation !== 'string' || !result.continuation) {
+          setMessage('LINEの表示名を読み込めませんでした。お名前を手入力してください。');
+          return;
+        }
+        setLinePrefill(result.continuation);
+        setName(result.displayName.slice(0, 120));
+        setPrefillStatus('LINEの表示名を入力しました。本名とは限らないので、ご登録のお名前に編集できます。');
+      } else if (action === 'email-send') {
         const result = await registrationApi.requestEmail({ name: name.trim(), email: email.trim(), invite, consent, adult });
         if (!active.current) return;
         if (!result.draftId) throw new Error('確認コードの送信を確認できませんでした。');
@@ -111,11 +129,19 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
       } else if (draft) {
         const result = await registerWithLine(draft, verified ? undefined : code, () => {
           if (active.current) { setVerified(true); setCode(''); }
-        });
+        }, linePrefill || undefined);
         if (active.current) await onSession(result.token);
       }
     } catch (error) {
-      if (active.current) setMessage(error instanceof Error ? error.message : '登録を完了できませんでした。');
+      if (active.current) {
+        if (action === 'line-prefill') {
+          setLineFormOpen(true);
+          setLinePrefill('');
+          setMessage('LINEの表示名を読み込めなかったので、お名前を手入力してください。');
+        } else {
+          setMessage(error instanceof Error ? error.message : '登録を完了できませんでした。');
+        }
+      }
     } finally {
       pending.current = false;
       if (active.current) setBusy(null);
@@ -124,12 +150,14 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
 
   function resetEmail() {
     if (pending.current) return;
-    setEmailOpen(false); setEmailDraftId(''); setResendAt(0); setCode(''); setMessage('');
+    setEmailOpen(false); setEmailDraftId(''); setName(''); setEmail(''); setResendAt(0); setCode(''); setMessage('');
   }
 
   function resetLine() {
     if (pending.current) return;
-    setLineOpen(false); setDraft(undefined); setVerified(false); setResendAt(0); setCode(''); setMessage('');
+    setLineOpen(false); setLineFormOpen(false); setProfileConsent(false); setPrefillStatus(''); setLinePrefill('');
+    setName(''); setEmail(''); setLineConsent(false); setMailConsent(false);
+    setDraft(undefined); setVerified(false); setResendAt(0); setCode(''); setMessage('');
   }
 
   return <View style={s.page} testID="native-registration">
@@ -156,7 +184,7 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
       </View>
       {!lineOpen && !emailOpen && <>
         {options.google && <Action label="Googleで登録" logo="google" disabled={!allowed || Boolean(busy)} busy={busy === 'google'} onPress={() => void run('google')} />}
-        {options.line && <Action label="LINEで登録" logo="line" disabled={!allowed || Boolean(busy)} onPress={() => { setLineOpen(true); setMessage(''); }} />}
+        {options.line && <Action label="LINEで登録" logo="line" disabled={!allowed || Boolean(busy)} onPress={() => { setLineOpen(true); setLineFormOpen(!options.linePrefill); setMessage(''); }} />}
         {options.email && <Action label="メールで登録" logo="email" disabled={!allowed || Boolean(busy)} onPress={() => { setEmailOpen(true); setMessage(''); }} />}
       </>}
       {options.email && emailOpen && <View style={s.form}>
@@ -180,25 +208,35 @@ export function NativeRegistration({ invite, onClose, onSession, onLegal }: Prop
       </View>}
       {options.line && lineOpen && <View style={s.form}>
         <Text accessibilityRole="header" style={s.formTitle}>LINEで登録</Text>
+        {options.linePrefill && !lineFormOpen && <>
+          <Text style={s.copy}>先にLINEで認証すると、表示名をお名前の候補として使えます。写真やメールアドレスは使いません。</Text>
+          <Check value={profileConsent} onChange={setProfileConsent} disabled={Boolean(busy)} label={prefillDisclosure} />
+          <Action label="LINEで認証して表示名を読み込む" logo="line" disabled={!allowed || !profileConsent || Boolean(busy)} busy={busy === 'line-prefill'} onPress={() => void run('line-prefill')} />
+          <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={() => { setLineFormOpen(true); setLinePrefill(''); setMessage(''); }} style={s.textButton}><Text style={s.link}>名前・メールを手入力する</Text></Pressable>
+        </>}
+        {lineFormOpen && <>
         <Text style={s.copy}>アプリでメールを確認したあと、LINEの画面で本人認証します。</Text>
+        {!!prefillStatus && !draft && <Text style={s.copy} accessibilityLiveRegion="polite">{prefillStatus}</Text>}
         {!draft && <>
           <Text style={s.label}>お名前（必須）</Text>
           <TextInput accessibilityLabel="お名前" style={s.input} value={name} onChangeText={setName} maxLength={120} editable={!busy} autoComplete="name" />
           <Text style={s.label}>メールアドレス（必須）</Text>
           <TextInput accessibilityLabel="登録するメールアドレス" style={s.input} value={email} onChangeText={setEmail} maxLength={254} editable={!busy} keyboardType="email-address" autoComplete="email" autoCapitalize="none" autoCorrect={false} />
-          <Check value={lineConsent} onChange={setLineConsent} disabled={Boolean(busy)} label={lineDisclosure} />
+          <Check value={lineConsent} onChange={setLineConsent} disabled={Boolean(busy)} label={linePrefill ? confirmedLineDisclosure : lineDisclosure} />
           <Check value={mailConsent} onChange={setMailConsent} disabled={Boolean(busy)} label="メールでメッセージ・オファー・おすすめ案件のお知らせを受け取る（任意）" />
           <Action label="確認コードを送る" disabled={!lineAllowed || Boolean(busy)} busy={busy === 'send'} onPress={() => void run('send')} />
         </>}
         {draft && !verified && <>
           <Text style={s.copy}>{email.trim()} に届いた6桁の確認コードを入力してください。コードは10分間有効です。</Text>
+          {!!linePrefill && <Text style={s.copy}>登録する名前：{name.trim()}。確定後は、表示名を読み込んだのと同じLINEで確認します。</Text>}
           <TextInput accessibilityLabel="6桁の確認コード" style={[s.input, s.code]} value={code} onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))} maxLength={6} keyboardType="number-pad" autoComplete="one-time-code" editable={!busy} />
-          <Action label="メールを確認してLINEへ進む" logo="line" disabled={Boolean(busy) || code.length !== 6} busy={busy === 'line'} onPress={() => void run('line')} />
+          <Action label={linePrefill ? '内容を確認して登録する' : 'メールを確認してLINEへ進む'} logo="line" disabled={Boolean(busy) || code.length !== 6} busy={busy === 'line'} onPress={() => void run('line')} />
           <Pressable accessibilityRole="button" disabled={Boolean(busy) || retrySeconds > 0} onPress={() => void run('send')} style={s.textButton}><Text style={retrySeconds > 0 ? s.note : s.link}>{retrySeconds > 0 ? `${retrySeconds}秒後に再送できます` : '確認コードを再送する'}</Text></Pressable>
         </>}
         {verified && <>
           <Text style={s.copy}>メール確認済みです。LINEの本人認証が終わるまで登録は完了しません。</Text>
-          <Action label="LINEの本人認証を続ける" logo="line" disabled={Boolean(busy)} busy={busy === 'line'} onPress={() => void run('line')} />
+          <Action label={linePrefill ? '同じLINEアカウントで登録を続ける' : 'LINEの本人認証を続ける'} logo="line" disabled={Boolean(busy)} busy={busy === 'line'} onPress={() => void run('line')} />
+        </>}
         </>}
         <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={resetLine} style={s.textButton}><Text style={s.link}>LINE登録を中断・入力し直す</Text></Pressable>
       </View>}
