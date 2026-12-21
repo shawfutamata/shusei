@@ -3,7 +3,7 @@ import { requireActiveMember } from '@/app/app-auth';
 import { recordProductEvent } from '@/db/product-events';
 import { notifyIndustryCap, updateMemberProfile } from '@/db/data';
 import { COMPANY_PR_MAX, prefectures, type Prefecture } from '@/app/profile-options';
-import { parseIndustryEntries } from '@/mobile/src/lib/industry-keywords';
+import { parseIndustryEntries } from '@/app/industry-keywords';
 import { cleanFacebookUrl } from '@/app/social-links';
 
 const allowedBands = ['', 'revenue_10_30', 'revenue_30_70', 'revenue_70_100', 'revenue_100_plus'];

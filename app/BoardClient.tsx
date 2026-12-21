@@ -1,6 +1,6 @@
 'use client';
 
-import { industryKeywordMatches } from '@/mobile/src/lib/industry-keywords';
+import { industryKeywordMatches } from '@/app/industry-keywords';
 import { requestLinkUrl } from './request-link';
 import LineConnectionCard from './LineConnectionCard';
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';

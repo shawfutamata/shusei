@@ -1,4 +1,4 @@
-// Shared by the native and Web recommendations. Keep the label the member typed for display.
+// Web and Expo ship separate copies checked by tests/industry-keyword-profile.test.mjs. Keep the member’s original label for display.
 export function normalizeIndustryKeyword(value: string) {
   return value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
 }

@@ -19,7 +19,7 @@ import { isAdminEmail } from '@/app/admin-emails';
 import { effectivePlanState, isPlanOverridden } from '@/app/effective-plan';
 import { freeCampaign } from '@/app/campaign';
 import { isIndustry, matchesIndustry, splitIndustryLabels } from '@/app/industry-options';
-import { industryKeywordMatches } from '@/mobile/src/lib/industry-keywords';
+import { industryKeywordMatches } from '@/app/industry-keywords';
 import { MESSAGE_IMAGE_DAYS } from '@/app/message-options';
 import { toBudgetBand } from '@/app/budget-options';
 import type { WorkIntent } from '@/app/work-intent';
