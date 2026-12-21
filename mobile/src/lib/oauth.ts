@@ -10,7 +10,7 @@ WebBrowser.maybeCompleteAuthSession();
 export const mobileAuthRedirect = 'memberhub://auth';
 
 const oauthErrors: Record<string, string> = {
-  notmember: 'このGoogleアカウントは会員登録されていません。初めての方は「無料アカウントを作成」から登録してください。',
+  notmember: 'このGoogleアカウントは会員登録されていません。登録済みのアカウントでお試しください。解決しない場合はサポートへお問い合わせください。',
   denied: '現在、このアカウントではご利用いただけません。運営窓口へお問い合わせください。',
   failed: 'ログインを完了できませんでした。もう一度お試しください。',
   unconfigured: 'ただいまこのログイン方法をご利用いただけません。運営窓口へお問い合わせください。',
