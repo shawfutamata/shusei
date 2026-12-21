@@ -3,6 +3,7 @@
 import { areaMatchesPrefecture, areaMatchesRegion } from '../constants/areas';
 import { budgetBands } from '../constants/budget-options';
 import { getIndustryGroup, matchesIndustry } from '../constants/industries';
+import { industryKeywordMatches } from './industry-keywords';
 
 export type WorkIntent = 'offer-work' | 'seek-work';
 
@@ -113,7 +114,8 @@ export function matchingRecommendationKeyword(
 
 export function recommendBoard<T extends BoardItem>(items: T[], notifyIndustries: readonly string[], keywords: RecommendationKeywords, now = Date.now()) {
   const inGroup = (item: BoardItem) => notifyIndustries.some((industry) =>
-    matchesIndustry(item.industryTags, getIndustryGroup(industry)?.name ?? industry));
+    (getIndustryGroup(industry) && matchesIndustry(item.industryTags, getIndustryGroup(industry)!.name))
+    || industryKeywordMatches([item.title, item.description, ...item.industryTags], industry));
   const offerable = items.filter((item) => !item.mine && isOpenRequest(item, now));
   const keywordMatches = new Set(offerable.filter((item) => !item.sample && matchingRecommendationKeyword(item, keywords)).map((item) => item.id));
   const matched = [

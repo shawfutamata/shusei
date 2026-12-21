@@ -20,9 +20,9 @@ try {
   const oauthCookie = start.headers.getSetCookie().map(x => x.split(';')[0]).join('; ');
   const callback = await fetch('/api/auth/google/callback?' + new URLSearchParams({ state, code: 'fake' }), { headers: { cookie: oauthCookie } });
   const cookie = callback.headers.get('set-cookie').match(/member_session=[^;]+/)[0];
-  async function save(industries) {
+  async function save(industries, notifyIndustries = ['イタリアン', '花屋']) {
     const form = new FormData();
-    for (const [key, value] of Object.entries({ displayName: 'Test Member', company: 'Test Company', industries: JSON.stringify(industries), notifyIndustries: JSON.stringify(['イタリアン', '花屋']), annualRevenueBand: '' })) form.set(key, value);
+    for (const [key, value] of Object.entries({ displayName: 'Test Member', company: 'Test Company', industries: JSON.stringify(industries), notifyIndustries: JSON.stringify(notifyIndustries), annualRevenueBand: '' })) form.set(key, value);
     return fetch('/api/profile', { method: 'PATCH', headers: { origin: base, cookie }, body: form });
   }
   const selected = ['花屋', '家具の組み立て', 'イタリアン', '楽器の修理'];
@@ -32,5 +32,13 @@ try {
   const page = await fetch('/', { headers: { cookie } }); assert.equal(page.status, 200); const html = await page.text(); for (const name of selected) assert.ok(html.includes(name), name);
   for (const invalid of [['x'.repeat(41)], ['悪い\n入力'], ['1','2','3','4','5','6','7']]) { result = await save(invalid); assert.equal(result.status, 400); }
   result = await save(['花屋', '和食']); assert.equal(result.status, 200); board = await fetch('/api/board', { headers: { cookie } }); data = await board.json(); assert.deepEqual(data.stats.industries, ['花屋', '和食']);
+  const preferred = ['楽器の修理', '　ＥＣ　', 'ec'];
+  result = await save(selected, preferred); assert.equal(result.status, 200, await result.clone().text());
+  assert.deepEqual((await result.json()).notifyIndustries, ['楽器の修理','ＥＣ']);
+  const rec = await fetch('/api/board', { headers: { cookie } }); assert.equal(rec.status, 200);
+  assert.deepEqual((await rec.json()).stats.notifyIndustries, ['楽器の修理','ＥＣ']);
+  for (const invalid of [['x'.repeat(41)], ['不正\n入力'], ['1','2','3','4','5','6','7','8','9','10','11']]) {
+    result = await save(selected, invalid); assert.equal(result.status, 400);
+  }
   console.log('PASS 実プロフィールAPI・D1: 自由記入/花屋/家具/料理ジャンルの保存と再表示、通知選択、長さ/制御文字/7件拒否、削除再保存');
 } finally { await mf.dispose(); }

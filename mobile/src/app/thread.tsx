@@ -174,7 +174,7 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
           <View style={styles.composer}>
             {!!photo && <View style={styles.draft}><Image source={{ uri: photo }} style={styles.draftImage} alt="" /><Pressable onPress={() => setPhoto('')}><Text style={styles.delete}>×</Text></Pressable></View>}
             <View style={styles.bar}>
-              <Pressable onPress={pickPhoto} accessibilityLabel="画像を選ぶ"><Text style={styles.pick}>画像</Text></Pressable>
+              <Pressable onPress={pickPhoto} accessibilityRole="button" accessibilityLabel="画像を追加" hitSlop={6}><Text style={[styles.pick, styles.pickPlus]}>+</Text></Pressable>
               <TextInput value={body} onChangeText={setBody} placeholder={`${partner}さんへのメッセージ`} placeholderTextColor="#8A97AB" multiline maxLength={1000} style={styles.input} />
               <Pressable style={[styles.send, (busy || (!body.trim() && !photo)) && { opacity: 0.45 }]} onPress={send} disabled={busy || (!body.trim() && !photo)} accessibilityLabel="送る"><Text style={styles.sendText}>送る</Text></Pressable>
             </View>
@@ -233,6 +233,7 @@ const styles = StyleSheet.create({
   draftImage: { width: 64, height: 48, borderRadius: 8 },
   bar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   pick: { color: AppColors.blue, fontWeight: '800', paddingVertical: 10 },
+  pickPlus: { fontSize: 23, lineHeight: 27, minWidth: 42, textAlign: 'center' },
   input: { flex: 1, maxHeight: 140, minHeight: 42, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 12, backgroundColor: '#F7F9FC', color: AppColors.ink, fontSize: 15 },
   send: { minHeight: 42, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: AppColors.blue },
   sendText: { color: '#fff', fontWeight: '800' },

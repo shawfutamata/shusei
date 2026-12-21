@@ -30,13 +30,19 @@ export function offerThreadParams(item: Pick<ReceivedIntroduction, 'id' | 'sourc
 
 export const threadPollIntervalMs = 9_000;
 
+// Webのタイマーは既定のグローバルから呼ぶ。別オブジェクトのメソッドとして渡すと会話表示時に失敗する。
+const threadScheduler = {
+  setInterval: (callback: () => void, delay: number) => globalThis.setInterval(callback, delay),
+  clearInterval: (timer: ReturnType<typeof setInterval>) => globalThis.clearInterval(timer),
+};
+
 // 通信が遅くても重ねて取得しない。停止した後に届いた応答は画面へ渡さない。
 export function startConversationPolling<T>(
   read: () => Promise<T>,
   onResult: (result: T) => void,
   onError: (error: unknown) => void,
   mayRead: () => boolean = () => true,
-  scheduler = { setInterval, clearInterval },
+  scheduler = threadScheduler,
 ) {
   let stopped = false;
   let inFlight = false;

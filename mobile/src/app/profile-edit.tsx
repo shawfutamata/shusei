@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
@@ -5,14 +6,13 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BackBar, ChoicePicker, PrimaryButton, Screen, TextField } from '@/components/chrome';
-import { MobileIndustryPicker } from '@/components/mobile-industry-picker';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors, prefectures } from '@/constants/app';
-import { industryCatalog } from '@/constants/industries';
 import { profileApi } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
 import { profileDraftFromStats, type ProfileDraft } from '@/lib/board-view';
-import { customIndustryInput, ownIndustryLimit, toggleIndustry } from '@/lib/consultation-view';
+import { ownIndustryLimit } from '@/lib/consultation-view';
+import { hasIndustryControlCharacter, normalizeIndustryKeyword } from '@/lib/industry-keywords';
 
 const revenues = [
   ['', '選択しない'],
@@ -27,24 +27,36 @@ export default function ProfileEditScreen() {
   const incoming = board.stats ? profileDraftFromStats(board.stats) : null;
   const [form, setForm] = useState<ProfileDraft | null>(incoming);
   const [avatar, setAvatar] = useState('');
-  const [customIndustry, setCustomIndustry] = useState('');
-  const [customIndustryError, setCustomIndustryError] = useState('');
-  const [notifyGroup, setNotifyGroup] = useState<string>(industryCatalog[0].name);
+  const [industryInput, setIndustryInput] = useState({ industries: '', notifyIndustries: '' });
+  const [industryError, setIndustryError] = useState({ industries: '', notifyIndustries: '' });
   const [busy, setBusy] = useState(false);
   if (!form && incoming) setForm(incoming);
   const limit = (board.stats?.level ?? 1) >= 2 ? 10 : 6;
 
   function patch(partial: Partial<ProfileDraft>) { setForm((current) => current ? { ...current, ...partial } : current); }
-  function toggle(key: 'industries' | 'notifyIndustries', value: string, max: number) {
-    setForm((current) => current ? { ...current, [key]: toggleIndustry(current[key], value, max) } : current);
-    if (key === 'industries') setCustomIndustryError('');
+  type IndustryField = 'industries' | 'notifyIndustries';
+  function changeIndustryInput(key: IndustryField, value: string) {
+    setIndustryInput((current) => ({ ...current, [key]: value }));
+    setIndustryError((current) => ({ ...current, [key]: '' }));
   }
-  function addCustomIndustry() {
-    if (!form) return;
-    const result = customIndustryInput(customIndustry, form.industries);
-    if (!result.ok) return setCustomIndustryError(result.error);
-    toggle('industries', result.value, ownIndustryLimit);
-    setCustomIndustry('');
+  function addIndustry(key: IndustryField, max: number) {
+    if (!form || busy) return;
+    const input = industryInput[key];
+    const name = input.trim();
+    const normalized = normalizeIndustryKeyword(name);
+    const error = !normalized ? '業種名を入力してください。'
+      : input.length > 40 || hasIndustryControlCharacter(input) ? '業種名は改行せず40文字以内で入力してください。'
+      : form[key].some((value) => normalizeIndustryKeyword(value) === normalized) ? 'その業種は追加済みです。'
+      : form[key].length >= max ? `業種は${max}個までです。登録済みの業種を削除してから追加してください。`
+      : '';
+    if (error) return setIndustryError((current) => ({ ...current, [key]: error }));
+    patch({ [key]: [...form[key], name] });
+    changeIndustryInput(key, '');
+  }
+  function removeIndustry(key: IndustryField, name: string) {
+    if (!form || busy) return;
+    patch({ [key]: form[key].filter((value) => value !== name) });
+    setIndustryError((current) => ({ ...current, [key]: '' }));
   }
   async function pickAvatar() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -56,6 +68,9 @@ export default function ProfileEditScreen() {
   }
   async function save() {
     if (!form?.displayName.trim() || !form.company.trim()) return Alert.alert('入力を確認してください', 'お名前と会社名・屋号は必須です。屋号がない方は「フリーランス」と入れられます。');
+    if (Object.values(industryInput).some((value) => value.trim())) {
+      return Alert.alert('入力した業種がまだ追加されていません', '「追加する」を押してから保存してください。');
+    }
     setBusy(true);
     try {
       const body = new FormData();
@@ -80,14 +95,22 @@ export default function ProfileEditScreen() {
     } finally { setBusy(false); }
   }
   if (!form) return <Screen><BackBar title="プロフィール設定" /><Text>読み込んでいます…</Text></Screen>;
-  const notifyChildren = industryCatalog.find((item) => item.name === notifyGroup)?.children ?? [];
   return (
     <Screen>
       <BackBar title="プロフィール設定" />
       <Text style={styles.lead}>ここで登録した内容が、案件やオファーのときに相手に見えます。</Text>
-      <Pressable style={styles.photo} onPress={pickAvatar}>
-        {avatar ? <Image source={{ uri: avatar }} style={styles.avatar} alt="" /> : form.avatarUrl ? <RemoteImage path={form.avatarUrl} style={styles.avatar} alt="" /> : <View style={styles.avatar}><Text style={styles.plus}>＋</Text></View>}
-        <Text style={styles.link}>顔写真（任意）　写真なしでも利用できます</Text>
+      <Pressable
+        style={styles.photo}
+        onPress={pickAvatar}
+        accessibilityRole="button"
+        accessibilityLabel={avatar || form.avatarUrl ? 'プロフィール写真を変更' : 'プロフィール写真を追加'}
+      >
+        {({ pressed }) => <>
+          {avatar ? <Image source={{ uri: avatar }} style={styles.avatar} contentFit="cover" alt="" /> : form.avatarUrl ? <RemoteImage path={form.avatarUrl} style={styles.avatar} alt="" /> : null}
+          <View pointerEvents="none" style={[styles.photoOverlay, pressed && styles.photoPressed]}>
+            <Ionicons name="add" size={32} color="#fff" accessible={false} />
+          </View>
+        </>}
       </Pressable>
       <TextField label="お名前（必須）" value={form.displayName} onChangeText={(displayName) => patch({ displayName })} />
       <TextField label="お名前のふりがな（任意）" value={form.nameKana} onChangeText={(nameKana) => patch({ nameKana })} placeholder="すずき たすき" />
@@ -98,16 +121,16 @@ export default function ProfileEditScreen() {
       <TextField label="役職（任意）" value={form.positionTitle} onChangeText={(positionTitle) => patch({ positionTitle })} placeholder="例：代表取締役" />
       <TextField label="会社名のふりがな（任意）" value={form.companyKana} onChangeText={(companyKana) => patch({ companyKana })} />
       <ChoicePicker label="活動エリア（任意）" value={form.businessArea} onChange={(businessArea) => patch({ businessArea })} options={[{ value: '', label: '選択しない' }, ...prefectures.map((name) => ({ value: name, label: name }))]} />
-      <MobileIndustryPicker label="自分の業種" selected={form.industries} limit={ownIndustryLimit} onToggle={(value) => toggle('industries', value, ownIndustryLimit)} />
-      <TextField label="業種を自由記入（40文字まで）" value={customIndustry} onChangeText={(value) => { setCustomIndustry(value); setCustomIndustryError(''); }} placeholder="例：楽器の修理" />
-      <Pressable style={styles.textAction} accessibilityRole="button" onPress={addCustomIndustry}>
-        <Text style={styles.actionLabel}>この業種を追加</Text>
-      </Pressable>
-      {!!customIndustryError && <Text accessibilityLiveRegion="polite" style={styles.error}>{customIndustryError}</Text>}
-      <Text style={styles.hint}>自由記入も含めて6個まで。追加したらプロフィールを保存してください。</Text>
-      <ChoicePicker label="おすすめ業種の分類" value={notifyGroup} onChange={setNotifyGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
-      <TagList values={notifyChildren} selected={form.notifyIndustries} onPress={(value) => toggle('notifyIndustries', value, limit)} />
-      <Text style={styles.hint}>おすすめに出したい業種は{limit}個まで。選んだ業種に合う案件と、その業種で活動している会員をホームに別々に表示します。</Text>
+      <IndustryEntries label="自分の業種" value={industryInput.industries} error={industryError.industries}
+        selected={form.industries} placeholder="例：内装工事" disabled={busy}
+        onChange={(value) => changeIndustryInput('industries', value)} onAdd={() => addIndustry('industries', ownIndustryLimit)}
+        onRemove={(value) => removeIndustry('industries', value)} />
+      <Text style={styles.hint}>{ownIndustryLimit}個まで。1件ずつ入力し、追加したらプロフィールを保存してください。</Text>
+      <IndustryEntries label="おすすめ業種" value={industryInput.notifyIndustries} error={industryError.notifyIndustries}
+        selected={form.notifyIndustries} placeholder="例：写真撮影" disabled={busy}
+        onChange={(value) => changeIndustryInput('notifyIndustries', value)} onAdd={() => addIndustry('notifyIndustries', limit)}
+        onRemove={(value) => removeIndustry('notifyIndustries', value)} />
+      <Text style={styles.hint}>{limit}個まで。入力した業種名をもとに、関連する案件と会員をホームに表示します。</Text>
       <Pressable style={styles.textAction} accessibilityRole="link" onPress={() => router.push('/keywords')}>
         <Text style={styles.actionLabel}>おすすめキーワードを設定する</Text>
       </Pressable>
@@ -120,23 +143,35 @@ export default function ProfileEditScreen() {
   );
 }
 
-function TagList({ values, selected, onPress }: { values: readonly string[]; selected: string[]; onPress: (value: string) => void }) {
-  return <View style={styles.tags}>{values.map((value) => <Pressable key={value} style={[styles.tag, selected.includes(value) && styles.tagOn]} onPress={() => onPress(value)}><Text style={[styles.tagText, selected.includes(value) && styles.tagTextOn]}>{value}</Text></Pressable>)}</View>;
+function IndustryEntries({ label, value, error, selected, placeholder, disabled, onChange, onAdd, onRemove }: {
+  label: string; value: string; error: string; selected: string[]; placeholder: string; disabled: boolean;
+  onChange: (value: string) => void; onAdd: () => void; onRemove: (value: string) => void;
+}) {
+  return <View style={styles.industryEntries}>
+    <TextField label={label} value={value} onChangeText={onChange} placeholder={placeholder} />
+    <Pressable style={styles.textAction} accessibilityRole="button" accessibilityLabel={`${label}に追加する`} onPress={onAdd} disabled={disabled}>
+      <Text style={styles.actionLabel}>追加する</Text>
+    </Pressable>
+    {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+    {selected.length > 0 && <View style={styles.tags}>{selected.map((name) =>
+      <Pressable key={name} style={styles.tag} accessibilityRole="button" accessibilityLabel={`${label}から${name}を削除`} onPress={() => onRemove(name)} disabled={disabled}>
+        <Text style={styles.tagText}>{name} ×</Text>
+      </Pressable>)}</View>}
+  </View>;
 }
 
 const styles = StyleSheet.create({
   lead: { color: '#4A5C76', fontSize: 14, lineHeight: 22 },
-  photo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 72, height: 72, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 36, backgroundColor: '#E9F0FB' },
-  plus: { color: AppColors.blueDark, fontSize: 28 },
-  link: { flex: 1, color: AppColors.blue, fontSize: 14, fontWeight: '700' },
+  photo: { width: 72, height: 72, alignSelf: 'flex-start', overflow: 'hidden', borderRadius: 36, backgroundColor: '#E9F0FB' },
+  avatar: { width: '100%', height: '100%' },
+  photoOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0, 0, 0, 0.48)' },
+  photoPressed: { backgroundColor: 'rgba(0, 0, 0, 0.62)' },
   textAction: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' },
   actionLabel: { color: AppColors.blueDark, fontSize: 15, fontWeight: '800' },
   error: { color: '#A22525', fontSize: 14, lineHeight: 20 },
   hint: { color: AppColors.muted, fontSize: 12, lineHeight: 18 },
+  industryEntries: { gap: 5 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tag: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 16, backgroundColor: '#fff' },
-  tagOn: { borderColor: AppColors.blue, backgroundColor: AppColors.paleBlue },
-  tagText: { color: '#5E6F86', fontSize: 12 },
-  tagTextOn: { color: AppColors.blueDark, fontWeight: '800' },
+  tag: { maxWidth: '100%', minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 16, backgroundColor: AppColors.paleBlue },
+  tagText: { color: AppColors.blueDark, fontSize: 13, fontWeight: '700' },
 });
