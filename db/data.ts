@@ -19,6 +19,7 @@ import { isAdminEmail } from '@/app/admin-emails';
 import { effectivePlanState, isPlanOverridden } from '@/app/effective-plan';
 import { freeCampaign } from '@/app/campaign';
 import { isIndustry, matchesIndustry, splitIndustryLabels } from '@/app/industry-options';
+import { industryKeywordMatches } from '@/mobile/src/lib/industry-keywords';
 import { MESSAGE_IMAGE_DAYS } from '@/app/message-options';
 import { toBudgetBand } from '@/app/budget-options';
 import type { WorkIntent } from '@/app/work-intent';
@@ -3262,7 +3263,7 @@ export async function listRecommendedMembers(viewerId: string): Promise<{ config
   // A candidate's interests are not their professional industries. Only read the viewer's preferences.
   const viewer = await env.DB.prepare('SELECT notify_industries AS preferences FROM members WHERE id = ?')
     .bind(viewerId).first<{ preferences: string }>();
-  const preferences = [...new Set(parseStringArray(viewer?.preferences ?? '[]').filter(isIndustry))];
+  const preferences = [...new Set(parseStringArray(viewer?.preferences ?? '[]').filter((value) => value.trim() && value.length <= 40))];
   if (!preferences.length) return { configured: false, members: [] };
 
   const members: RecommendedMember[] = [];
@@ -3293,8 +3294,9 @@ export async function listRecommendedMembers(viewerId: string): Promise<{ config
       FROM members m WHERE ${candidateWhere} ORDER BY m.id LIMIT ?`)
       .bind(viewerId, cursor, pageSize).all<Candidate>();
     for (const row of results) {
-      const industries = memberIndustryLabels(row.industriesJson, row.primaryIndustry).filter(isIndustry);
-      const matchedIndustry = preferences.find((preference) => matchesIndustry(industries, preference));
+      const industries = memberIndustryLabels(row.industriesJson, row.primaryIndustry);
+      const matchedIndustry = preferences.find((preference) =>
+        (isIndustry(preference) && matchesIndustry(industries, preference)) || industryKeywordMatches(industries, preference));
       if (!matchedIndustry) continue;
       members.push({ id: row.id, displayName: row.displayName, company: row.company, industries, matchedIndustry, avatarUrl: avatarUrl(row.id, row.avatarKey, Number(row.avatarVersion ?? 0)) });
       if (members.length === limit) break;

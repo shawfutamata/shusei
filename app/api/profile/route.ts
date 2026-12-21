@@ -3,7 +3,7 @@ import { requireActiveMember } from '@/app/app-auth';
 import { recordProductEvent } from '@/db/product-events';
 import { notifyIndustryCap, updateMemberProfile } from '@/db/data';
 import { COMPANY_PR_MAX, prefectures, type Prefecture } from '@/app/profile-options';
-import { isIndustry } from '@/app/industry-options';
+import { parseIndustryEntries } from '@/mobile/src/lib/industry-keywords';
 import { cleanFacebookUrl } from '@/app/social-links';
 
 const allowedBands = ['', 'revenue_10_30', 'revenue_30_70', 'revenue_70_100', 'revenue_100_plus'];
@@ -27,9 +27,10 @@ export async function PATCH(request: Request) {
   const businessArea = clean(body.get('businessArea'), 60);
   const rawIndustries = body.get('industries');
   const legacyIndustry = clean(body.get('primaryIndustry'), 40);
-  const industries = rawIndustries === null ? (legacyIndustry ? [legacyIndustry] : []) : parseOwnIndustries(rawIndustries);
+  const industries = rawIndustries === null ? (legacyIndustry ? [legacyIndustry] : []) : (typeof rawIndustries === 'string' ? parseIndustryEntries(rawIndustries, 6) : null);
   // 選べる数はランクで増える（app/rank-perks.ts）。画面の見た目ではなく、ここで止める。
-  const notifyIndustries = cleanIndustries(body.get('notifyIndustries'), await notifyIndustryCap(user.userId));
+  const rawNotify = body.get('notifyIndustries');
+  const notifyIndustries = rawNotify === null ? [] : typeof rawNotify === 'string' ? parseIndustryEntries(rawNotify, await notifyIndustryCap(user.userId)) : null;
   const annualRevenueBand = clean(body.get('annualRevenueBand'), 30);
   // 入力そのままではなく、Facebookのプロフィールとして通る形だけを保存する。
   // 自社のPR。**長さだけ止めて、中身には手を入れない。** 会社のことは
@@ -65,6 +66,9 @@ export async function PATCH(request: Request) {
   if (!industries || industries.length > 6 || industries.some((industry) => industry.length > 40)) {
     return NextResponse.json({ error: '業種の選択内容を確認してください。' }, { status: 400 });
   }
+  if (!notifyIndustries) {
+    return NextResponse.json({ error: 'おすすめ業種の文字数や登録数をご確認ください。' }, { status: 400 });
+  }
   let avatarUpload: { bytes: ArrayBuffer; contentType: string } | undefined;
   if (avatar instanceof File && avatar.size > 0) {
     if (avatar.size > 5 * 1024 * 1024) return NextResponse.json({ error: '顔写真は5MB以下にしてください。' }, { status: 400 });
@@ -79,26 +83,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ displayName, nameKana, company, companyKana, venue, positionTitle, businessArea, primaryIndustry: industries[0] ?? '', industries, notifyIndustries, annualRevenueBand, facebookUrl, companyPr, avatarUrl });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'プロフィールを保存できませんでした。' }, { status: 400 });
-  }
-}
-
-function parseOwnIndustries(value: FormDataEntryValue): string[] | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (!Array.isArray(parsed) || parsed.length > 6 || parsed.some((item) => typeof item !== 'string' || !item.trim() || item.length > 40 || /[\u0000-\u001f]/.test(item))) return null;
-    return [...new Set((parsed as string[]).map((item) => item.trim()))];
-  } catch { return null; }
-}
-
-function cleanIndustries(value: FormDataEntryValue | null, max: number) {
-  if (typeof value !== 'string') return [];
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return [...new Set(parsed.filter((item): item is string => typeof item === 'string' && isIndustry(item)))].slice(0, max);
-  } catch {
-    return [];
   }
 }
 

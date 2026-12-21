@@ -45,9 +45,8 @@ export default function ProfileScreen() {
     <Screen header>
       <View style={styles.heading}>
         <View><Text style={styles.eyebrow}>MY PAGE</Text><Text style={styles.title}>マイページ</Text></View>
-        <Pressable style={styles.settingsButton} onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="設定">
-          <Ionicons name="settings-outline" size={21} color={AppColors.blueDark} />
-          <Text style={styles.settingsLabel}>設定</Text>
+        <Pressable style={({ pressed }) => [styles.settingsButton, pressed && styles.settingsPressed]} onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="設定">
+          <Ionicons name="settings-outline" size={25} color={AppColors.blueDark} accessible={false} />
         </Pressable>
       </View>
       {!!board.dashboardHref && (
@@ -98,8 +97,8 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   eyebrow: { color: AppColors.blue, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
   title: { color: AppColors.ink, fontSize: 26, fontWeight: '900' },
-  settingsButton: { minHeight: 48, flexDirection: 'row', gap: 7, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 14, backgroundColor: '#fff' },
-  settingsLabel: { color: AppColors.blueDark, fontSize: 14, fontWeight: '800' },
+  settingsButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  settingsPressed: { opacity: 0.62 },
   dashboard: { minHeight: 48, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: '#D4E2F2', borderRadius: 12, backgroundColor: '#EDF5FF' },
   dashboardText: { color: '#174F8B', fontSize: 14, fontWeight: '800' },
   dashboardGo: { color: '#174F8B', fontSize: 20, fontWeight: '900' },

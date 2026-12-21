@@ -1,5 +1,6 @@
 'use client';
 
+import { industryKeywordMatches } from '@/mobile/src/lib/industry-keywords';
 import { requestLinkUrl } from './request-link';
 import LineConnectionCard from './LineConnectionCard';
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -536,7 +537,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   // 判定は名前ではなくIDで行う。同姓同名の会員がいると、名前では他人の投稿まで消える。
   const { recommended, recommendedAll, ownMatching, recommendFallback } = useMemo(() => {
     const inGroup = (item: BoardRequest) => stats.notifyIndustries.some((industry) =>
-      matchesIndustry(item.industryTags, getIndustryGroup(industry)?.name ?? industry));
+      (getIndustryGroup(industry) && matchesIndustry(item.industryTags, getIndustryGroup(industry)!.name))
+      || industryKeywordMatches([item.title, item.description, ...item.industryTags], industry));
     // オファーを出せる相手＝自分以外の、まだ募集中の投稿。
     const offerable = requests.filter((item) => !item.mine && isOpenRequest(item));
     const keywordMatches = new Set(offerable.filter((item) => !item.sample && matchingRecommendationKeyword(item, recommendationKeywords)).map((item) => item.id));
