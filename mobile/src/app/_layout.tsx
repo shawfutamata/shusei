@@ -13,14 +13,26 @@ export default function RootLayout() {
         <AdSheetProvider>
           <StatusBar style="dark" />
           <NotificationRouter />
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F6F8FC' } }}>
-            <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
-            <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
-            <Stack.Screen name="(tabs)" />
-          </Stack>
+          <AppStack />
         </AdSheetProvider>
       </BoardProvider>
     </AuthProvider>
+  );
+}
+
+function AppStack() {
+  const { user, membership, loading } = useAuth();
+  const canUseApp = loading || (!!user && membership?.canUseApp !== false);
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F6F8FC' } }}>
+      <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
+      <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
+      {/* タブや設定からログアウトした時は、子画面のリダイレクトではなくルートで履歴から取り除く。 */}
+      <Stack.Protected guard={canUseApp}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="settings" />
+      </Stack.Protected>
+    </Stack>
   );
 }
 

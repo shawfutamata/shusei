@@ -206,7 +206,12 @@ function NoAccessScreen() {
         <Text style={styles.lead}>{lapsedReason[membership?.status ?? ''] ?? 'このアカウントには現在利用権限がありません。'}ご利用の再開は運営窓口までお問い合わせください。</Text>
         <Text style={styles.label}>ログイン中のアカウント</Text>
         <Text style={styles.account}>{user?.email}</Text>
-        <Pressable style={[styles.emailButton, busy && styles.disabled]} onPress={signOut} disabled={busy} accessibilityRole="button">
+        <Pressable style={[styles.emailButton, busy && styles.disabled]} onPress={() => {
+          setBusy(true);
+          void signOut().catch((error: unknown) => {
+            Alert.alert('ログアウトできませんでした', error instanceof Error ? error.message : 'もう一度お試しください。');
+          }).finally(() => setBusy(false));
+        }} disabled={busy} accessibilityRole="button">
           <Text style={styles.emailButtonText}>別のアカウントでログイン</Text>
         </Pressable>
         <Pressable onPress={confirmDelete} disabled={busy} style={styles.textButton} accessibilityRole="button">

@@ -1,5 +1,5 @@
-import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { boardApi, keywordApi, messageApi, type AdSlot, type BoardRequest, type MemberStats, type MessageThread, type RecommendationKeywords } from '@/lib/api';
+import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { boardApi, keywordApi, messageApi, type AdSlot, type AppUser, type BoardRequest, type MemberStats, type MessageThread, type RecommendationKeywords } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { emptyRecommendationKeywords } from '@/lib/board-view';
 import { AppState } from 'react-native';
@@ -31,38 +31,45 @@ const BoardContext = createContext<BoardValue | null>(null);
 
 export function BoardProvider({ children }: PropsWithChildren) {
   const { user } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [requests, setRequests] = useState<BoardRequest[]>([]);
-  const [stats, setStats] = useState<MemberStats | null>(null);
-  const [ads, setAds] = useState<AdSlot[]>([]);
-  const [dashboardHref, setDashboardHref] = useState('');
-  const [threads, setThreads] = useState<MessageThread[]>([]);
-  const [unread, setUnread] = useState(0);
-  const [keywords, setKeywords] = useState<RecommendationKeywords>(emptyRecommendationKeywords);
+  const [snapshot, setSnapshot] = useState<{
+    session: AppUser; requests: BoardRequest[]; stats: MemberStats | null; ads: AdSlot[];
+    dashboardHref: string; threads: MessageThread[]; unread: number; keywords: RecommendationKeywords;
+  } | null>(null);
+  const [boardError, setBoardError] = useState<{ session: AppUser; message: string } | null>(null);
   const owner = user?.userId;
-  const [preferenceResult, setPreferenceResult] = useState<{ owner: string; value: PreferenceState | null; error: string } | null>(null);
+  const activeSession = useRef(user);
+  useLayoutEffect(() => {
+    activeSession.current = user;
+    return () => { activeSession.current = null; };
+  }, [user]);
+
+  // 前のログインの表示を新しい会員に引き継がない。同じ会員で入り直した場合も取り直す。
+  const current = snapshot?.session === user ? snapshot : null;
+  const error = boardError?.session === user ? boardError.message : '';
+  const [preferenceResult, setPreferenceResult] = useState<{ session: AppUser; value: PreferenceState | null; error: string } | null>(null);
   const latestPreferences = useRef<typeof preferenceResult>(null);
   const preferenceQueue = useRef<Promise<void>>(Promise.resolve());
-  const preferences = preferenceResult?.owner === owner ? preferenceResult?.value ?? null : null;
-  const preferenceError = preferenceResult?.owner === owner ? preferenceResult?.error ?? '' : '';
+  const preferences = preferenceResult?.session === user ? preferenceResult.value : null;
+  const preferenceError = preferenceResult?.session === user ? preferenceResult.error : '';
 
   const runPreference = useCallback((action: (id: string, current: PreferenceState | null) => Promise<PreferenceState>) => {
-    if (!owner) return Promise.resolve();
+    if (!owner || !user) return Promise.resolve();
     const next = preferenceQueue.current.then(async () => {
-      const current = latestPreferences.current?.owner === owner ? latestPreferences.current.value : null;
+      if (activeSession.current !== user) return;
+      const current = latestPreferences.current?.session === user ? latestPreferences.current.value : null;
       let result: NonNullable<typeof preferenceResult>;
-      try { result = { owner, value: await action(owner, current), error: '' }; }
-      catch (cause) { result = { owner, value: current, error: cause instanceof Error ? cause.message : '案件の同期を確認できません。' }; }
+      try { result = { session: user, value: await action(owner, current), error: '' }; }
+      catch (cause) { result = { session: user, value: current, error: cause instanceof Error ? cause.message : '案件の同期を確認できません。' }; }
+      if (activeSession.current !== user) return;
       latestPreferences.current = result;
       setPreferenceResult(result);
     });
     preferenceQueue.current = next;
     return next;
-  }, [owner]);
+  }, [owner, user]);
 
   const refresh = useCallback(async () => {
-    if (!user) return;
+    if (!user || activeSession.current !== user) return;
     try {
       const [board, messages, words] = await Promise.all([
         boardApi.load(),
@@ -70,18 +77,15 @@ export function BoardProvider({ children }: PropsWithChildren) {
         keywordApi.load().catch(() => ({ keywords: emptyRecommendationKeywords })),
         runPreference(loadPreferenceState),
       ]);
-      setRequests(board.requests);
-      setStats(board.stats);
-      setAds(board.ads ?? []);
-      setDashboardHref(board.dashboardHref ?? '');
-      setThreads(messages.threads);
-      setUnread(messages.unread);
-      setKeywords(words.keywords ?? emptyRecommendationKeywords);
-      setError('');
+      if (activeSession.current !== user) return;
+      setSnapshot({
+        session: user, requests: board.requests, stats: board.stats, ads: board.ads ?? [],
+        dashboardHref: board.dashboardHref ?? '', threads: messages.threads, unread: messages.unread,
+        keywords: words.keywords ?? emptyRecommendationKeywords,
+      });
+      setBoardError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '通信に失敗しました。');
-    } finally {
-      setLoading(false);
+      if (activeSession.current === user) setBoardError({ session: user, message: cause instanceof Error ? cause.message : '通信に失敗しました。' });
     }
   }, [runPreference, user]);
 
@@ -110,20 +114,20 @@ export function BoardProvider({ children }: PropsWithChildren) {
   const setPreferenceSync = useCallback((enabled: boolean) => runPreference(async (ownerId, current) =>
     changePreferenceSync(ownerId, current ?? await loadPreferenceState(ownerId), enabled)), [runPreference]);
 
-  const value = useMemo<BoardValue>(() => {
-    if (!user) {
-      return {
-        loading: false, error: '', requests: [], stats: null, ads: [], dashboardHref: '', threads: [], unread: 0,
-        keywords: emptyRecommendationKeywords, viewedIds: [], favoriteIds: [], preferences: null, preferenceError: '', setPreferenceSync, refresh, rememberView, toggleFavorite,
-        replaceThreads: () => undefined, replaceKeywords: () => undefined,
-      };
-    }
-    return {
-      loading, error, requests, stats, ads, dashboardHref, threads, unread, keywords, viewedIds: preferences?.viewedIds ?? [], favoriteIds: preferences?.favoriteIds ?? [], preferences, preferenceError, setPreferenceSync, refresh, rememberView, toggleFavorite,
-      replaceThreads: (next, nextUnread) => { setThreads(next); setUnread(nextUnread); },
-      replaceKeywords: setKeywords,
-    };
-  }, [ads, dashboardHref, error, keywords, loading, preferences, preferenceError, refresh, rememberView, requests, setPreferenceSync, stats, threads, toggleFavorite, unread, user]);
+  const value = useMemo<BoardValue>(() => ({
+    loading: !!user && !current && !error, error,
+    requests: current?.requests ?? [], stats: current?.stats ?? null, ads: current?.ads ?? [],
+    dashboardHref: current?.dashboardHref ?? '', threads: current?.threads ?? [], unread: current?.unread ?? 0,
+    keywords: current?.keywords ?? emptyRecommendationKeywords,
+    viewedIds: preferences?.viewedIds ?? [], favoriteIds: preferences?.favoriteIds ?? [],
+    preferences, preferenceError, setPreferenceSync, refresh, rememberView, toggleFavorite,
+    replaceThreads: (threads, unread) => {
+      if (user && activeSession.current === user) setSnapshot((prev) => prev?.session === user ? { ...prev, threads, unread } : prev);
+    },
+    replaceKeywords: (keywords) => {
+      if (user && activeSession.current === user) setSnapshot((prev) => prev?.session === user ? { ...prev, keywords } : prev);
+    },
+  }), [current, error, preferences, preferenceError, refresh, rememberView, setPreferenceSync, toggleFavorite, user]);
 
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
 }
