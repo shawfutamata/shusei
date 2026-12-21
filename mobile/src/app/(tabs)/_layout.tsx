@@ -1,4 +1,4 @@
-import { Redirect, Tabs } from 'expo-router';
+import { Tabs } from 'expo-router';
 import { ActivityIndicator, type ColorValue, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, ClipPath, Defs, Path, Rect } from 'react-native-svg';
@@ -89,8 +89,8 @@ export default function TabsLayout() {
   const { open: adsOpen, openAdSheet, closeAdSheet } = useAdSheet();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
-  if (loading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }}><ActivityIndicator color={AppColors.blue} /></View>;
-  if (!user || membership?.canUseApp === false) return <Redirect href="/" />;
+  // 直接開いた場合も初期認証が終わるまでは元の画面を維持し、会員データを描画しない。
+  if (loading || !user || membership?.canUseApp === false) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }}><ActivityIndicator color={AppColors.blue} /></View>;
   const adsLabel = mobileAdIntakeAllowed(stats) ? '広告を掲載' : '広告の管理';
   const quiet = '#8C98AA';
   const leave = () => { if (adsOpen) closeAdSheet(); };
