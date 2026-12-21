@@ -54,7 +54,7 @@ export default function HomeScreen() {
   }, [memberTry, panel]);
 
   return (
-    <Screen header>
+    <Screen header searchBorderless>
       <View style={styles.tabs}>
         {panels.map((item) => (
           <Pressable key={item.id} onPress={() => { if (item.id === 'members') setMembersError(false); setPanel(item.id); }} style={[styles.tab, panel === item.id && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: panel === item.id }}>

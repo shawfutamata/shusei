@@ -9,7 +9,7 @@ import { serviceName } from '@/constants/brand';
 import { useBoard } from '@/lib/board-store';
 import mark from '@/assets/mark.png';
 
-export function AppHeader({ searchActive = false }: { searchActive?: boolean }) {
+export function AppHeader({ searchActive = false, searchBorderless = false }: { searchActive?: boolean; searchBorderless?: boolean }) {
   const { stats } = useBoard();
   const name = stats?.displayName || '';
   return (
@@ -18,7 +18,7 @@ export function AppHeader({ searchActive = false }: { searchActive?: boolean }) 
         <Image source={mark} style={styles.mark} contentFit="contain" alt="" />
         <Text style={styles.brandName}>{serviceName}</Text>
       </Pressable>
-      <Pressable style={[styles.search, searchActive && styles.searchActive]} onPress={() => router.push('/search')} accessibilityRole="button" accessibilityLabel="案件を探す">
+      <Pressable style={[styles.search, searchActive && styles.searchActive, searchBorderless && !searchActive && styles.searchBorderless]} onPress={() => router.push('/search')} accessibilityRole="button" accessibilityLabel="案件を探す">
         <Ionicons name="search" size={16} color={searchActive ? AppColors.blue : '#41638F'} />
         <Text style={[styles.searchText, searchActive && styles.searchTextActive]}>案件を探す</Text>
       </Pressable>
@@ -33,10 +33,10 @@ export function AppHeader({ searchActive = false }: { searchActive?: boolean }) 
   );
 }
 
-export function Screen({ children, refreshControl, header = false, searchActive = false }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; searchActive?: boolean }>) {
+export function Screen({ children, refreshControl, header = false, searchActive = false, searchBorderless = false }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; searchActive?: boolean; searchBorderless?: boolean }>) {
   return (
     <SafeAreaView style={styles.safe}>
-      {header && <AppHeader searchActive={searchActive} />}
+      {header && <AppHeader searchActive={searchActive} searchBorderless={searchBorderless} />}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} refreshControl={refreshControl}>{children}</ScrollView>
     </SafeAreaView>
   );
@@ -54,13 +54,15 @@ export function PageHeading({ eyebrow, title, action }: { eyebrow?: string; titl
   );
 }
 
-export function BackBar({ title, onBack }: { title: string; onBack?: () => void }) {
+export function BackBar({ title, onBack, iconOnly = false }: { title: string; onBack?: () => void; iconOnly?: boolean }) {
   return (
     <View style={styles.backBar}>
-      <Pressable onPress={onBack ?? (() => router.back())} hitSlop={8} accessibilityRole="button" accessibilityLabel="戻る">
-        <Ionicons name="chevron-back" size={26} color={AppColors.ink} />
+      <Pressable style={iconOnly ? styles.backIconButton : undefined} onPress={onBack ?? (() => router.back())}
+        hitSlop={iconOnly ? undefined : 8} accessibilityRole="button" accessibilityLabel="戻る"
+        accessibilityHint={iconOnly ? `${title}から前の画面に戻ります` : undefined}>
+        <Ionicons name="chevron-back" size={26} color={AppColors.ink} accessible={false} />
       </Pressable>
-      <Text style={styles.backTitle} numberOfLines={1}>{title}</Text>
+      {!iconOnly && <Text style={styles.backTitle} numberOfLines={1}>{title}</Text>}
     </View>
   );
 }
@@ -127,6 +129,7 @@ const styles = StyleSheet.create({
   mark: { width: 32, height: 32 },
   brandName: { color: AppColors.ink, fontSize: 16, fontWeight: '800', letterSpacing: 0.4 },
   search: { marginLeft: 'auto', height: 38, paddingLeft: 11, paddingRight: 13, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: '#D7E0ED', borderRadius: 999, backgroundColor: '#fff' },
+  searchBorderless: { borderColor: 'transparent' },
   searchActive: { borderColor: AppColors.blue, backgroundColor: '#E6F0FD' },
   searchText: { color: '#41638F', fontSize: 12.5, fontWeight: '900', letterSpacing: -0.2 },
   searchTextActive: { color: AppColors.blue },
@@ -137,6 +140,7 @@ const styles = StyleSheet.create({
   eyebrow: { color: AppColors.blue, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
   backBar: { minHeight: 52, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 4, borderBottomWidth: 1, borderBottomColor: AppColors.line, backgroundColor: '#fff' },
+  backIconButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   backTitle: { flex: 1, color: AppColors.ink, fontSize: 17, fontWeight: '800' },
   empty: { padding: 22, gap: 6, alignItems: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: '#CBD5E1', borderRadius: 14, backgroundColor: '#fff' },
   emptyTitle: { color: AppColors.ink, fontSize: 15, fontWeight: '800', textAlign: 'center' },
