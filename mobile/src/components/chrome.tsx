@@ -55,14 +55,18 @@ export function PageHeading({ eyebrow, title, action }: { eyebrow?: string; titl
 }
 
 export function BackBar({ title, onBack, iconOnly = false }: { title: string; onBack?: () => void; iconOnly?: boolean }) {
+  const backButton = (
+    <Pressable style={iconOnly ? styles.backIconButton : undefined} onPress={onBack ?? (() => router.back())}
+      hitSlop={iconOnly ? undefined : 8} accessibilityRole="button" accessibilityLabel="戻る"
+      accessibilityHint={iconOnly ? `${title}から前の画面に戻ります` : undefined}>
+      <Ionicons name="chevron-back" size={26} color={AppColors.ink} accessible={false} />
+    </Pressable>
+  );
+  if (iconOnly) return backButton;
   return (
     <View style={styles.backBar}>
-      <Pressable style={iconOnly ? styles.backIconButton : undefined} onPress={onBack ?? (() => router.back())}
-        hitSlop={iconOnly ? undefined : 8} accessibilityRole="button" accessibilityLabel="戻る"
-        accessibilityHint={iconOnly ? `${title}から前の画面に戻ります` : undefined}>
-        <Ionicons name="chevron-back" size={26} color={AppColors.ink} accessible={false} />
-      </Pressable>
-      {!iconOnly && <Text style={styles.backTitle} numberOfLines={1}>{title}</Text>}
+      {backButton}
+      <Text style={styles.backTitle} numberOfLines={1}>{title}</Text>
     </View>
   );
 }
@@ -140,7 +144,7 @@ const styles = StyleSheet.create({
   eyebrow: { color: AppColors.blue, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
   backBar: { minHeight: 52, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 4, borderBottomWidth: 1, borderBottomColor: AppColors.line, backgroundColor: '#fff' },
-  backIconButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  backIconButton: { alignSelf: 'flex-start', marginLeft: 8, minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   backTitle: { flex: 1, color: AppColors.ink, fontSize: 17, fontWeight: '800' },
   empty: { padding: 22, gap: 6, alignItems: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: '#CBD5E1', borderRadius: 14, backgroundColor: '#fff' },
   emptyTitle: { color: AppColors.ink, fontSize: 15, fontWeight: '800', textAlign: 'center' },
