@@ -6,6 +6,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { getSessionCookieToken, SESSION_COOKIE } from '@/app/app-auth';
 import { LINE_BROWSER_COOKIE, LINE_SETTINGS_PATH, exchangeLineCode, lineLoginReady, lineSignupReady, lineRecoveryReady } from '@/app/line-auth';
+import { nativeRegistrationEnabled, readLineRegistrationBinding } from '@/app/mobile-registration';
 import { isMobileAppState, redirectToMobileApp } from '@/app/mobile-oauth';
 import { consumeLineFlow, linkLineAccount, loginWithLine, registerWithLine, setLinePreferences, removeLineAccount } from '@/db/line-accounts';
 import { storeLineAuthorization, recoverLineDeauthorization, requestLineDeauthorization } from '@/db/line-authorization';
@@ -22,11 +23,14 @@ export async function GET(request: Request) {
   const recovering = flow?.mode === 'unlink_recovery';
   const home = checking ? LINE_LINK_CHECK_PATH : testing ? '/admin/line-test' : recovering ? '/account/privacy' : settingFlow ? LINE_SETTINGS_PATH : flow?.mode === 'signup' ? '/register' : '/login/member';
   // ログイン用途の draft_id だけを、アプリが開始時に渡した照合値として扱う。登録用の下書きIDとは桁が違う。
-  const mobileState = flow?.mode === 'login' && isMobileAppState(flow.draftId) ? flow.draftId : '';
+  const registration = flow?.mode === 'signup' ? await readLineRegistrationBinding(flow.sessionHash) : null;
+  const mobileState = registration?.appState ?? (flow?.mode === 'login' && isMobileAppState(flow.draftId) ? flow.draftId : '');
   const fail = (error: string) => mobileState
     ? redirectApp({ error, state: mobileState })
     : redirect(request, `${home}?${settingFlow || recovering ? 'line' : 'login'}=${encodeURIComponent(error)}`);
-  if (!flow || !(recovering ? lineRecoveryReady() : checking ? lineLinkCheckReady(flow.memberId) : testing ? lineTestReadyForMember(flow.memberId) : lineLoginReady()) || (flow.mode === 'signup' && !lineSignupReady())) return fail('line_failed');
+  if (!flow || flow.mode === 'app_signup_start' || !(recovering ? lineRecoveryReady() : checking ? lineLinkCheckReady(flow.memberId) : testing ? lineTestReadyForMember(flow.memberId) : lineLoginReady()) || (flow.mode === 'signup' && !lineSignupReady())) return fail('line_failed');
+  if (flow.mode === 'signup' && flow.sessionHash && !registration) return fail('line_failed');
+  if (registration && !nativeRegistrationEnabled()) return fail('unconfigured');
   if (checking) {
     const owner = await getLineLinkCheckOwner(), token = await getSessionCookieToken();
     if (!owner || owner.userId !== flow.memberId || !token || await hashMobileSecret(token) !== flow.sessionHash
@@ -85,7 +89,7 @@ export async function GET(request: Request) {
     const session = flow.mode === 'signup' ? await registerWithLine(identity, flow.draftId) : await loginWithLine(identity);
     if (mobileState) {
       try {
-        const handoff = await createMobileOAuthHandoff(session.token, session.expiresAt, mobileState);
+        const handoff = await createMobileOAuthHandoff(session.token, session.expiresAt, registration?.exchangeProof ?? mobileState);
         return redirectApp({ code: handoff, state: mobileState });
       } catch {
         await revokeMobileSession(session.token);

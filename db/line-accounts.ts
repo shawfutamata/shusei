@@ -5,14 +5,14 @@ import { prepareLineAuthorization, storeLineAuthorization, requestLineDeauthoriz
 import { LINE_DATA_CONSENT_VERSION } from '@/app/line-data-consent';
 import { lineHash, lineReturnPath, randomLineSecret, type LineIdentity } from '@/app/line-auth';
 
-export type LineFlow = { mode: 'login' | 'link' | 'signup' | 'preferences' | 'unlink_recovery' | 'test_link' | 'owner_link_check'; memberId: string; sessionHash: string; returnTo: string; draftId: string; nonce: string; verifier: string };
-export async function createLineFlow(input: Omit<LineFlow, 'nonce' | 'verifier'>) {
+export type LineFlow = { mode: 'login' | 'link' | 'signup' | 'app_signup_start' | 'preferences' | 'unlink_recovery' | 'test_link' | 'owner_link_check'; memberId: string; sessionHash: string; returnTo: string; draftId: string; nonce: string; verifier: string };
+export async function createLineFlow(input: Omit<LineFlow, 'nonce' | 'verifier'>, maxAgeMs = 600000) {
   await ensureDatabase();
   const state = randomLineSecret(), browser = randomLineSecret(), nonce = randomLineSecret(), verifier = randomLineSecret();
   await env.DB.batch([
     env.DB.prepare('DELETE FROM line_oauth_flows WHERE expires_at < ?').bind(Date.now()),
     env.DB.prepare(`INSERT INTO line_oauth_flows (state_hash,browser_hash,nonce,verifier,mode,member_id,session_hash,return_to,draft_id,expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(await lineHash(state), await lineHash(browser), nonce, verifier, input.mode, input.memberId, input.sessionHash, lineReturnPath(input.returnTo), input.draftId, Date.now() + 600000),
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(await lineHash(state), await lineHash(browser), nonce, verifier, input.mode, input.memberId, input.sessionHash, lineReturnPath(input.returnTo), input.draftId, Date.now() + maxAgeMs),
   ]);
   return { state, browser, nonce, challenge: await lineHash(verifier) };
 }

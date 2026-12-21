@@ -23,6 +23,37 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (!response.ok) throw new Error(data.error || '通信に失敗しました。');
   return data;
 }
+type LineRegistrationInput = { name: string; email: string; invite?: string; consent: boolean; adult: boolean; lineConsent: boolean; mailConsent: boolean };
+export type LineRegistrationDraft = { draftId: string; browserToken: string };
+type RegistrationBinding = { appState: string; exchangeProof: string };
+async function registrationFetch<T>(body?: unknown) {
+  if (!apiBaseUrl) throw new Error('登録先が設定されていません。');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  try {
+    // 登録には既存会員のCookieやトークンを付けない。
+    const response = await fetch(`${apiBaseUrl}/api/mobile/auth/register`, {
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+      headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
+      credentials: 'omit', signal: controller.signal,
+    });
+    const data = await response.json().catch(() => ({})) as T & { error?: string };
+    if (!response.ok) throw new Error(data.error || '新規登録の通信に失敗しました。');
+    return data;
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('通信に時間がかかっています。少し待ってからもう一度お試しください。');
+    throw error;
+  } finally { clearTimeout(timeout); }
+}
+export const registrationApi = {
+  options: () => registrationFetch<{ google: boolean; line: boolean; email: boolean }>(),
+  requestEmail: (input: { name: string; email: string; invite?: string; consent: boolean; adult: boolean }) => registrationFetch<{ draftId: string }>({ action: 'email-request', ...input }),
+  verifyEmail: (email: string, draftId: string, code: string) => registrationFetch<{ token: string; expiresAt: string }>({ action: 'email-verify', email, draftId, code }),
+  google: (binding: RegistrationBinding, consent: boolean, adult: boolean, invite?: string) => registrationFetch<{ draft: string }>({ action: 'google', ...binding, consent, adult, invite }),
+  requestLine: (input: LineRegistrationInput, previous?: LineRegistrationDraft) => registrationFetch<LineRegistrationDraft>({ action: 'line-request', ...input, ...previous }),
+  verifyLine: (draft: LineRegistrationDraft, binding: RegistrationBinding, code: string) => registrationFetch<{ start: string }>({ action: 'line-verify', ...draft, ...binding, code }),
+  startLine: (draft: LineRegistrationDraft, binding: RegistrationBinding) => registrationFetch<{ start: string }>({ action: 'line-start', ...draft, ...binding }),
+};
 export const authApi = {
   requestCode: (email: string) => apiFetch<{ ok: true }>('/api/mobile/auth/request-code', { method: 'POST', body: JSON.stringify({ email }) }),
   verifyCode: (email: string, code: string) => apiFetch<{ token: string; expiresAt: string; user: AppUser }>('/api/mobile/auth/verify-code', { method: 'POST', body: JSON.stringify({ email, code }) }),

@@ -16,7 +16,7 @@ export const GOOGLE_APP_STATE_COOKIE = 'google_oauth_app_state';
 
 const MOBILE_AUTH_ERRORS = new Set([
   'failed', 'notmember', 'denied', 'unconfigured',
-  'line_unlinked', 'line_canceled', 'line_pending', 'line_conflict', 'line_failed',
+  'line_unlinked', 'line_canceled', 'line_pending', 'line_conflict', 'line_failed', 'line_draft', 'line_existing',
 ]);
 
 /** アプリが自分で作った照合値。OAuthのcodeとは別で、推測できない長さだけを許す。 */
