@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import { mobileAppStateFromBytes } from './app-state';
-import { apiBaseUrl, authApi } from './api';
+import { apiBaseUrl, authApi, registrationApi, type LineRegistrationDraft } from './api';
 
 // Googleはアプリ内WebViewのログインを拒否する。システムの認証ブラウザで開き、
 // 既存のWebコールバックのあと memberhub://auth へ戻す。スキームは app.config.ts と同じ。
@@ -16,6 +16,8 @@ const oauthErrors: Record<string, string> = {
   unconfigured: 'ただいまこのログイン方法をご利用いただけません。運営窓口へお問い合わせください。',
   line_unlinked: 'このLINEは連携されていません。登録したGoogleアカウントでログインしてください。',
   line_canceled: 'ログインを中断しました。',
+  line_draft: '確認の有効期限が切れました。新規登録をやり直してください。',
+  line_existing: '登録済みのLINEアカウントです。ログインからお進みください。',
   line_pending: 'LINEの確認が終わっていません。しばらくしてから、もう一度お試しください。',
   line_conflict: 'このLINEは別のアカウントに連携されています。登録したGoogleアカウントでログインしてください。',
   line_failed: 'LINEログインを完了できませんでした。もう一度お試しください。',
@@ -39,18 +41,41 @@ export async function signInWithProvider(provider: 'google' | 'line') {
   const start = provider === 'google'
     ? `${apiBaseUrl}/api/auth/google/start?client=app&app_state=${encodeURIComponent(state)}`
     : `${apiBaseUrl}/api/auth/line/start?client=app&app_state=${encodeURIComponent(state)}`;
+  return openProviderSession(start, state, state, false);
+}
+
+async function openProviderSession(start: string, state: string, exchangeProof: string, signup: boolean) {
+  const action = signup ? '登録' : 'ログイン';
   const result = await WebBrowser.openAuthSessionAsync(start, mobileAuthRedirect);
-  if (result.type === 'cancel' || result.type === 'dismiss') throw new Error('ログインを中断しました。');
-  if (result.type !== 'success' || !result.url.startsWith(mobileAuthRedirect)) {
-    throw new Error('ログインを完了できませんでした。もう一度お試しください。');
+  if (result.type === 'cancel' || result.type === 'dismiss') throw new Error(`${action}を中断しました。`);
+  if (result.type !== 'success' || !result.url.startsWith(mobileAuthRedirect + '?')) {
+    throw new Error(`${action}を完了できませんでした。もう一度お試しください。`);
   }
   const params = new URLSearchParams(result.url.split('?')[1] ?? '');
-  if (params.get('state') !== state) throw new Error('ログインの確認に失敗しました。もう一度お試しください。');
+  if (params.get('state') !== state) throw new Error(`${action}の確認に失敗しました。もう一度お試しください。`);
   const error = params.get('error');
-  if (error) throw new Error(authError(error));
+  if (error) throw new Error(signup && (error === 'failed' || error === 'line_failed') ? '登録を完了できませんでした。もう一度お試しください。' : authError(error));
   const code = params.get('code') ?? '';
-  if (!/^[A-Za-z0-9_-]{43,128}$/.test(code)) throw new Error('ログインを完了できませんでした。もう一度お試しください。');
-  return authApi.exchangeOAuth(code, state);
+  if (!/^[A-Za-z0-9_-]{43,128}$/.test(code)) throw new Error(`${action}を完了できませんでした。もう一度お試しください。`);
+  return authApi.exchangeOAuth(code, exchangeProof);
+}
+
+export async function registerWithGoogle(consent: boolean, adult: boolean, invite?: string) {
+  if (!apiBaseUrl) throw new Error('登録先が設定されていません。');
+  const [state, exchangeProof] = await Promise.all([appState(), appState()]);
+  const { draft } = await registrationApi.google({ appState: state, exchangeProof }, consent, adult, invite);
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(draft)) throw new Error('登録を開始できませんでした。');
+  return openProviderSession(`${apiBaseUrl}/api/auth/google/start?client=app&signup=1&draft=${draft}&app_state=${encodeURIComponent(state)}`, state, exchangeProof, true);
+}
+
+export async function registerWithLine(draft: LineRegistrationDraft, code: string | undefined, onEmailVerified: () => void) {
+  if (!apiBaseUrl) throw new Error('登録先が設定されていません。');
+  const [state, exchangeProof] = await Promise.all([appState(), appState()]);
+  const binding = { appState: state, exchangeProof };
+  const { start } = code === undefined ? await registrationApi.startLine(draft, binding) : await registrationApi.verifyLine(draft, binding, code);
+  if (!/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(start)) throw new Error('登録を開始できませんでした。');
+  if (code !== undefined) onEmailVerified();
+  return openProviderSession(`${apiBaseUrl}/api/auth/line/start?client=app&signup=1&start=${start}`, state, exchangeProof, true);
 }
 
 export async function lineLoginEnabled() {

@@ -36,11 +36,12 @@ export async function requestMeetingCode(eventId:string,rawEmail:string,draftId=
  }catch(error){await env.DB.prepare('DELETE FROM meeting_registration_codes WHERE email=? AND code_hash=?').bind(email,codeHash).run();throw error;}
 }
 /** Called only after Google or email ownership has been verified. Attendance controls event activation. */
-export async function startMeetingAccount(rawEmail:string,name='',eventId='',draftId='') {
+export async function startMeetingAccount(rawEmail:string,name='',eventId='',draftId='', consumedNativeDraft?: {profile: string; rosterId: string; walkIn: number}) {
  await ensureDatabase();const email=emailOf(rawEmail);
- const draft=draftId?await signupDraft(eventId,draftId):null;
+ const draft=consumedNativeDraft ?? (draftId?await signupDraft(eventId,draftId):null);
  if(draftId&&!draft)throw new Error('会社情報を確認し直してください。');
  const directProfile=eventId==='direct'&&draft?JSON.parse(draft.profile):null;
+ if(directProfile?.nativeRegistration&&!consumedNativeDraft)throw new Error('アプリから登録をやり直してください。');
  if(draft?.rosterId&&eventId!=='direct'){await ensureMeetings();const owner=await env.DB.prepare('SELECT m.email FROM meeting_member_links l JOIN members m ON m.id=l.member_id WHERE l.event_id=? AND l.roster_id=?').bind(eventId,draft.rosterId).first<{email:string}>();if(owner&&owner.email!==email)throw new Error('この方は登録済みです。登録したアカウントでお進みください。');}
  if(directProfile?.invite&&!await findInviterByCode(directProfile.invite))throw new Error('紹介リンクを確認してください。');
  const invited=directProfile?.invite?await registerInvitedMember(email,name,directProfile.invite):null;
@@ -58,7 +59,7 @@ export async function startMeetingAccount(rawEmail:string,name='',eventId='',dra
   throw new Error('このアカウントは利用できません。運営へお問い合わせください。');
  }
  if(draftId){
-  const draft=await signupDraft(eventId,draftId);
+  const draft=consumedNativeDraft ?? await signupDraft(eventId,draftId);
   if(!draft){await env.DB.prepare('DELETE FROM mobile_sessions WHERE token_hash=?').bind(await hash(token)).run();throw new Error('会社情報の確認期限が切れています。');}
   try{if(eventId==='direct'){
     // Existing members keep their established profiles and membership status.
@@ -102,7 +103,7 @@ async function checkedProfile(eventId:string,input:Record<string,unknown>) {
  return {event,rosterId,walkIn:!base,profile:{...profile,table:'',...(eventId==='direct'?{invite,venue:typeof input.venue==='string'?input.venue.trim().slice(0,120):''}:{})}};
 }
 /** LPでは同じ会社情報を二度入力させず、認証後のプロフィール設定にまとめる。 */
-export async function createDirectSignupDraft(input:Record<string,unknown>) {
+export async function createDirectSignupDraft(input:Record<string,unknown>, nativeRegistration?: { appState: string; iv: string; ciphertext: string }) {
  if(input.consent!==true)throw new Error('規約への同意をご確認ください。');
  if(input.authProvider==='line'&&input.lineConsent!==true)throw new Error('LINE情報の取得・保存への同意をご確認ください。');
  await schema();
@@ -112,7 +113,7 @@ export async function createDirectSignupDraft(input:Record<string,unknown>) {
  // 同意と紹介コードだけを短期間預かる。会員作成は従来どおり本人認証後に限る。
  await env.DB.batch([
   env.DB.prepare('DELETE FROM meeting_signup_drafts WHERE expires_at<?').bind(new Date().toISOString()),
-  env.DB.prepare('INSERT INTO meeting_signup_drafts VALUES(?,?,?,?,?,?)').bind(id,'direct','',JSON.stringify({profileDeferred:true,invite,lineConsent:input.authProvider==='line'&&input.lineConsent===true,mailConsent:input.authProvider==='line'&&input.mailConsent===true}),1,new Date(Date.now()+1200000).toISOString()),
+  env.DB.prepare('INSERT INTO meeting_signup_drafts VALUES(?,?,?,?,?,?)').bind(id,'direct','',JSON.stringify({profileDeferred:true,invite,...(nativeRegistration ? {nativeRegistration} : {}),lineConsent:input.authProvider==='line'&&input.lineConsent===true,mailConsent:input.authProvider==='line'&&input.mailConsent===true}),1,new Date(Date.now()+1200000).toISOString()),
  ]);
  return id;
 }
@@ -121,6 +122,15 @@ export async function createSignupDraft(eventId:string,input:Record<string,unkno
  await env.DB.batch([env.DB.prepare('DELETE FROM meeting_signup_drafts WHERE expires_at<?').bind(new Date().toISOString()),env.DB.prepare('INSERT INTO meeting_signup_drafts VALUES(?,?,?,?,?,?)').bind(id,eventId,data.rosterId,JSON.stringify(data.profile),data.walkIn?1:0,new Date(Date.now()+1200000).toISOString())]);
  return id;
 }
+/** アプリの同じ登録下書きで再登録されないよう、本人認証後に照合と消費を原子的に行う。 */
+export async function consumeNativeGoogleSignupDraft(id: string, appState: string) {
+ await schema();
+ return env.DB.prepare(`DELETE FROM meeting_signup_drafts WHERE event_id='direct' AND id=? AND expires_at>?
+   AND json_extract(profile,'$.nativeRegistration.appState')=?
+   RETURNING roster_id AS rosterId, profile, walk_in AS walkIn`)
+   .bind(id,new Date().toISOString(),appState).first<{rosterId:string;profile:string;walkIn:number}>();
+}
+
 export async function signupDraft(eventId:string,id:string) {
  await schema();
  return env.DB.prepare('SELECT roster_id AS rosterId,profile,walk_in AS walkIn FROM meeting_signup_drafts WHERE event_id=? AND id=? AND expires_at>?').bind(eventId,id,new Date().toISOString()).first<{rosterId:string;profile:string;walkIn:number}>();

@@ -1,5 +1,5 @@
 import {meeting} from '@/db/meetings';
-import {startMeetingAccount} from '@/db/meeting-accounts';
+import {consumeNativeGoogleSignupDraft, startMeetingAccount} from '@/db/meeting-accounts';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { SESSION_COOKIE } from '@/app/app-auth';
@@ -7,6 +7,7 @@ import { GOOGLE_PROFILE_COOKIE, GOOGLE_MEETING_COOKIE, GOOGLE_INVITE_COOKIE, GOO
 import { GOOGLE_APP_STATE_COOKIE, GOOGLE_CLIENT_COOKIE, isMobileAppState, redirectToMobileApp } from '@/app/mobile-oauth';
 import { createMobileOAuthHandoff, revokeMobileSession, startMemberSessionByEmail } from '@/db/data';
 import { memberLoginPath } from '@/app/auth-return';
+import { nativeRegistrationEnabled, openRegistrationBinding } from '@/app/mobile-registration';
 import { SIGNUP_HOME_INSTALL_COOKIE, signupHomeInstallCookieOptions } from '@/app/signup-home-install';
 
 export async function GET(request: Request) {
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
     : redirectHome(request, 'failed', back);
 
   // stateが一致しなければ、こちらが始めたログインではない。
-  if (!code || !state || state !== expectedState) {
+  if (!code || !state || state !== expectedState || (clientApp && directSignup && !nativeRegistrationEnabled())) {
     return authFailure();
   }
 
@@ -53,6 +54,24 @@ export async function GET(request: Request) {
       response.cookies.set(SESSION_COOKIE,started.token,{httpOnly:true,secure:true,sameSite:'lax',path:'/',expires:new Date(started.expiresAt)});
       return response;
     }catch{return redirectHome(request,'denied',destination);}
+  }
+  if (clientApp && directSignup) {
+    if (!mobileState || meetingId || inviteCode) return authFailure();
+    const draftId = jar.get(GOOGLE_PROFILE_COOKIE)?.value || '';
+    let token = '';
+    try {
+      const draft = await consumeNativeGoogleSignupDraft(draftId, mobileState);
+      const binding = draft && await openRegistrationBinding((JSON.parse(draft.profile) as { nativeRegistration?: unknown }).nativeRegistration);
+      if (!draft || binding?.appState !== mobileState) return authFailure();
+      const session = await startMeetingAccount(account.email, account.name, 'direct', draftId, draft);
+      token = session.token;
+      // 戻りURLに公開する値とは別の、アプリ内にだけ保持した照合値で交換する。
+      const handoff = await createMobileOAuthHandoff(token, session.expiresAt, binding.exchangeProof);
+      return redirectToApp({ code: handoff, state: mobileState });
+    } catch {
+      if (token) await revokeMobileSession(token).catch(() => undefined);
+      return authFailure();
+    }
   }
   if(!clientApp && directSignup&&jar.get(GOOGLE_PROFILE_COOKIE)?.value) {
     try{const started=await startMeetingAccount(account.email,account.name,'direct',jar.get(GOOGLE_PROFILE_COOKIE)!.value);
