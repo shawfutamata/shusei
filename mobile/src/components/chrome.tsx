@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { PropsWithChildren, useState } from 'react';
-import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, type RefreshControlProps } from 'react-native';
+import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, type RefreshControlProps, type TextInputProps } from 'react-native';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import { serviceName } from '@/constants/brand';
@@ -77,10 +77,12 @@ export function Field({ label, children }: { label: string; children: React.Reac
   return <View style={styles.field}><Text style={styles.label}>{label}</Text>{children}</View>;
 }
 
-export function TextField({ label, value, onChangeText, placeholder, multiline }: { label: string; value: string; onChangeText: (value: string) => void; placeholder?: string; multiline?: boolean }) {
+export function TextField({ label, multiline, ...inputProps }: {
+  label: string;
+} & Pick<TextInputProps, 'value' | 'onChangeText' | 'placeholder' | 'multiline' | 'accessibilityLabel' | 'editable' | 'returnKeyType' | 'submitBehavior' | 'blurOnSubmit' | 'onSubmitEditing'>) {
   return (
     <Field label={label}>
-      <TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor="#8A97AB" multiline={multiline} textAlignVertical={multiline ? 'top' : 'center'} style={[styles.input, multiline && styles.textarea]} />
+      <TextInput {...inputProps} placeholderTextColor="#8A97AB" multiline={multiline} textAlignVertical={multiline ? 'top' : 'center'} style={[styles.input, multiline && styles.textarea]} />
     </Field>
   );
 }
