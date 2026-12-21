@@ -1,23 +1,52 @@
-import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { BackBar, EmptyState, Screen } from '@/components/chrome';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackBar, EmptyState, PrimaryButton, Screen } from '@/components/chrome';
 import { AppColors } from '@/constants/app';
-import { adHistoryApi, requestApi, type AdSlot, type MyRequest } from '@/lib/api';
+import { adHistoryApi, requestApi, type AdSlot, type AppUser, type MyRequest } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
 import { adState, placementName, workIntentLabel } from '@/lib/board-view';
 
 export default function PostsScreen() {
   const board = useBoard();
+  const { user } = useAuth();
   const [kind, setKind] = useState<'request' | 'ad'>('request');
-  const [requests, setRequests] = useState<MyRequest[]>([]);
-  const [ads, setAds] = useState<AdSlot[] | null>(null);
+  const [requestResult, setRequestResult] = useState<PostResult<MyRequest> | null>(null);
+  const [adResult, setAdResult] = useState<PostResult<AdSlot> | null>(null);
   const [filter, setFilter] = useState<'all' | 'open' | 'closed'>('all');
-  function load() {
-    requestApi.mine().then((result) => setRequests(result.requests)).catch(() => setRequests([]));
-    adHistoryApi.mine().then((result) => setAds(result.ads)).catch(() => setAds([]));
-  }
-  useEffect(() => { load(); }, []);
+  const refreshRef = useRef<(() => void) | null>(null);
+  const currentRequests = requestResult?.session === user ? requestResult : null;
+  const currentAds = adResult?.session === user ? adResult : null;
+  const requests = currentRequests?.items ?? emptyRequests;
+  const ads = currentAds?.items ?? null;
+  const stale = kind === 'request' ? currentRequests?.failed : currentAds?.failed;
+
+  // Webで追加・編集した投稿は、同じ会員が戻ってくるたびに共有サーバーから再取得する。
+  useFocusEffect(useCallback(() => {
+    if (!user) return;
+    let generation = 0;
+    let active = true;
+    const refresh = () => {
+      const attempt = ++generation;
+      const isLatest = () => active && generation === attempt;
+      void requestApi.mine().then(({ requests }) => {
+        if (isLatest()) setRequestResult({ session: user, items: requests, failed: false });
+      }).catch(() => {
+        if (isLatest()) setRequestResult((previous) => ({ session: user, items: previous?.session === user ? previous.items : null, failed: true }));
+      });
+      void adHistoryApi.mine().then(({ ads }) => {
+        if (isLatest()) setAdResult({ session: user, items: ads, failed: false });
+      }).catch(() => {
+        if (isLatest()) setAdResult((previous) => ({ session: user, items: previous?.session === user ? previous.items : null, failed: true }));
+      });
+    };
+    refreshRef.current = refresh;
+    refresh();
+    const listener = AppState.addEventListener('change', (state) => { if (state === 'active') refresh(); });
+    return () => { active = false; refreshRef.current = null; listener.remove(); };
+  }, [user]));
+  const load = () => { refreshRef.current?.(); };
   const today = new Date().toISOString().slice(0, 10);
   const openCount = requests.filter((item) => item.status !== 'closed' && item.deadline >= today).length;
   const shown = useMemo(() => requests.filter((item) => filter === 'all' || (filter === 'open') === (item.status !== 'closed' && item.deadline >= today)), [filter, requests, today]);
@@ -41,10 +70,11 @@ export default function PostsScreen() {
       <BackBar title="自分の投稿" />
       <Text style={styles.lead}>掲示板への投稿と、広告とを切り替えて見られます。</Text>
       <View style={styles.row}>
-        <Tab label={`掲示板への投稿 ${requests.length}`} selected={kind === 'request'} onPress={() => setKind('request')} />
+        <Tab label={currentRequests?.items ? `掲示板への投稿 ${requests.length}` : '掲示板への投稿'} selected={kind === 'request'} onPress={() => setKind('request')} />
         <Tab label={`広告 ${ads?.length ?? ''}`} selected={kind === 'ad'} onPress={() => setKind('ad')} />
       </View>
-      {kind === 'request' ? <>
+      {stale && <EmptyState title="最新の情報を取得できませんでした" text="通信状態を確認して、もう一度お試しください。" action={<PrimaryButton label="再読み込み" onPress={load} />} />}
+      {kind === 'request' ? !currentRequests?.items ? !stale && <Text style={styles.lead}>読み込んでいます…</Text> : <>
         <Text style={styles.meta}>投稿 {requests.length}件　募集中 {openCount}件　届いたオファー {requests.reduce((sum, item) => sum + item.introCount, 0)}件</Text>
         <View style={styles.row}>
           {([['all', 'すべて'], ['open', '募集中'], ['closed', '終わった募集']] as const).map(([key, label]) => <Tab key={key} label={label} selected={filter === key} onPress={() => setFilter(key)} />)}
@@ -64,7 +94,7 @@ export default function PostsScreen() {
             </View>
           </View>
         )) : <EmptyState title={requests.length ? 'この条件に当てはまる投稿はありません' : 'まだ投稿がありません'} text="下の投稿から、探している人を書いてみてください。" />}
-      </> : ads === null ? <Text style={styles.lead}>読み込んでいます…</Text> : ads.length ? ads.map((ad) => {
+      </> : ads === null ? !stale && <Text style={styles.lead}>読み込んでいます…</Text> : ads.length ? ads.map((ad) => {
         const state = adState(ad);
         return (
           <View key={ad.id} style={styles.card}>
@@ -78,6 +108,9 @@ export default function PostsScreen() {
     </Screen>
   );
 }
+
+type PostResult<T> = { session: AppUser; items: T[] | null; failed: boolean };
+const emptyRequests: MyRequest[] = [];
 
 function postState(item: MyRequest, today: string) {
   if (item.status === 'closed') return '募集終了';

@@ -8,12 +8,15 @@ import { resolve } from 'node:path';
 
 const root = resolve('.');
 const subject = `U${'a'.repeat(32)}`;
-let email = 'member@example.com';
+let email = 'member@example.invalid';
 let nonce = '';
 let challenge = '';
 const tokens = new Map();
+const mockLoginCodes = new Map();
 const bindings = {
   AUTH_CODE_PEPPER: 'test-pepper',
+  RESEND_API_KEY: 'test-resend',
+  AUTH_FROM_EMAIL: 'auth@example.invalid',
   GOOGLE_CLIENT_ID: 'fake-client',
   GOOGLE_CLIENT_SECRET: 'fake-secret',
   LINE_DATA_POLICY_READY: 'true',
@@ -37,6 +40,15 @@ const mf = new Miniflare({
     const url = new URL(request.url);
     if (url.hostname === 'oauth2.googleapis.com') {
       return Response.json({ id_token: `x.${Buffer.from(JSON.stringify({ email, email_verified: true, name: 'Member' })).toString('base64url')}.x` });
+    }
+    if (url.hostname === 'api.resend.com' && url.pathname === '/emails') {
+      const body = await request.json();
+      assert.equal(body.subject, '会員アプリ ログイン認証コード');
+      assert.equal(body.to.length, 1);
+      const code = body.html.match(/>([0-9]{6})<\/p>/)?.[1];
+      assert.match(code, /^[0-9]{6}$/);
+      mockLoginCodes.set(body.to[0], code);
+      return Response.json({ id: 'fictional-delivery' });
     }
     if (url.hostname !== 'api.line.me') return new Response('Denied', { status: 403 });
     if (url.pathname.endsWith('/token')) {
@@ -131,7 +143,7 @@ try {
   assert.equal(unknownBack.protocol, 'memberhub:');
   assert.equal(unknownBack.searchParams.get('error'), 'notmember');
   assert.equal(unknownBack.searchParams.get('code'), null);
-  email = 'member@example.com';
+  email = 'member@example.invalid';
 
   assert.deepEqual(await (await fetch('/api/auth/line/config')).json(), { login: true, signup: false });
   const lineState = appState(3);
@@ -174,7 +186,77 @@ try {
   assert.equal(webLineCallback.headers.get('location'), `${base}/`);
   assert.ok(webLineCallback.headers.getSetCookie().some((item) => item.startsWith('member_session=') && !item.includes('Max-Age=0')));
 
-  console.log('PASS mobile Google/LINE login reuses web callbacks, exchanges a one-time code, and leaves web login unchanged.');
+  // 実際のWeb投稿送信はFormData、アプリの標準投稿はJSON。同じ投稿IDを相互に読み書きする。
+  const webGoogleHeaders = { cookie: jar(webCallback) };
+  const webLineHeaders = { cookie: jar(webLineCallback) };
+  const bearer = (token) => ({ authorization: `Bearer ${token}` });
+  const appGoogleHeaders = bearer(session.token);
+  const appLineHeaders = bearer(lineBody.token);
+  const authEmailApp = async (address) => {
+    assert.equal((await post('/api/mobile/auth/request-code', { email: address })).status, 200);
+    const response = await post('/api/mobile/auth/verify-code', { email: address, code: mockLoginCodes.get(address) });
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  };
+  const emailSession = await authEmailApp(email);
+  const appEmailHeaders = bearer(emailSession.token);
+  for (const headers of [webGoogleHeaders, webLineHeaders, appGoogleHeaders, appLineHeaders, appEmailHeaders]) {
+    const current = await fetch('/api/mobile/auth/session', { headers });
+    assert.equal(current.status, 200);
+    assert.equal((await current.json()).user.userId, 'existing');
+  }
+  const my = async (headers) => {
+    const response = await fetch('/api/my-requests', { headers });
+    assert.equal(response.status, 200);
+    return (await response.json()).requests;
+  };
+  const write = async (path, method, authHeaders, fields) => {
+    const headers = { origin: base, ...authHeaders };
+    if (fields instanceof FormData) {
+      const encoded = new Request(base + path, { method, body: fields });
+      return fetch(path, { method, headers: { ...headers, 'content-type': encoded.headers.get('content-type') }, body: await encoded.arrayBuffer() });
+    }
+    return fetch(path, { method, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(fields) });
+  };
+  const webForm = new FormData();
+  const firstTitle = '架空のWeb案件をブラウザから投稿';
+  webForm.set('intent', 'offer-work'); webForm.set('title', firstTitle);
+  const webPost = await write('/api/board', 'POST', webGoogleHeaders, webForm);
+  assert.equal(webPost.status, 201, await webPost.clone().text());
+  const webId = (await webPost.json()).id;
+  for (const headers of [appGoogleHeaders, appLineHeaders, appEmailHeaders, webLineHeaders]) {
+    assert.equal((await my(headers)).find((item) => item.id === webId)?.title, firstTitle);
+  }
+  const revisedTitle = '過去のWeb投稿をアプリで編集';
+  const revised = await write('/api/requests/' + webId, 'PATCH', appLineHeaders, { intent: 'offer-work', title: revisedTitle, status: 'closed' });
+  assert.equal(revised.status, 200, await revised.clone().text());
+  assert.equal((await my(webGoogleHeaders)).find((item) => item.id === webId)?.title, revisedTitle);
+  assert.equal((await my(webLineHeaders)).find((item) => item.id === webId)?.status, 'closed');
+
+  const appTitle = '架空のアプリ案件を投稿';
+  const appPost = await write('/api/board', 'POST', appEmailHeaders, { intent: 'seek-work', title: appTitle });
+  assert.equal(appPost.status, 201, await appPost.clone().text());
+  const appId = (await appPost.json()).id;
+  assert.equal((await my(webGoogleHeaders)).find((item) => item.id === appId)?.title, appTitle);
+  const webEdit = new FormData();
+  webEdit.set('intent','seek-work'); webEdit.set('title','アプリ投稿をWebで編集');
+  assert.equal((await write('/api/requests/' + appId, 'PATCH', webLineHeaders, webEdit)).status, 200);
+  assert.equal((await my(appGoogleHeaders)).find((item) => item.id === appId)?.title, 'アプリ投稿をWebで編集');
+  assert.deepEqual((await db.prepare('SELECT DISTINCT author_id FROM requests WHERE id IN (?, ?)').bind(webId, appId).all()).results, [{ author_id: 'existing' }]);
+
+  const otherEmail = 'other@example.invalid';
+  await db.prepare('INSERT INTO members(id,email,display_name,membership_status,created_at) VALUES(?,?,?,?,?)').bind('other', otherEmail, 'Other', 'active', new Date().toISOString()).run();
+  const other = await authEmailApp(otherEmail);
+  const otherHeaders = bearer(other.token);
+  assert.equal((await my(otherHeaders)).some(({ id }) => id === webId || id === appId), false);
+  const board = await (await fetch('/api/board', { headers: otherHeaders })).json();
+  assert.equal(board.requests.find(({ id }) => id === appId)?.mine, false);
+  assert.notEqual((await write('/api/requests/' + appId, 'PATCH', otherHeaders, { intent: 'seek-work', title: '別会員の編集' })).status, 200);
+  assert.equal((await my(webGoogleHeaders)).find((item) => item.id === appId)?.title, 'アプリ投稿をWebで編集');
+  assert.equal((await fetch('/api/my-requests')).status, 401);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM members WHERE id IN (?, ?)').bind('existing','other').first()).n, 2);
+
+  console.log('PASS mobile Google/LINE login reuses web callbacks, exchanges a one-time code, and leaves web login unchanged; Web and mobile Google/LINE/email all share member ownership, real posting endpoints, edits, and account separation.');
 } finally {
   await mf.dispose();
 }
