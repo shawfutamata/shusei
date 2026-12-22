@@ -109,7 +109,7 @@ rmSync(dir, { recursive: true, force: true });
 
 async function verifyUI() {
   const output = join(dir, 'client.js');
-  await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import RegisterForm from './app/register/RegisterForm'; import './app/globals.css'; import './app/meeting/meeting.css'; createRoot(document.getElementById('root')).render(<RegisterForm invite="" />);`, resolveDir: resolve('.'), loader: 'tsx' }, outfile: output, bundle: true, format: 'esm', platform: 'browser', tsconfig: resolve('tsconfig.json'), define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.woff2': 'dataurl' } });
+  await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import RegisterForm from './app/register/RegisterForm'; createRoot(document.getElementById('root')).render(<RegisterForm invite="" />);`, resolveDir: resolve('.'), loader: 'tsx' }, outfile: output, bundle: true, format: 'esm', platform: 'browser', tsconfig: resolve('tsconfig.json'), define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.woff2': 'dataurl', '.css': 'css' } });
   const server = createServer((req, res) => {
     if (req.url === '/client.js') { res.setHeader('content-type', 'text/javascript'); res.end(readFileSync(output)); }
     else if (req.url === '/client.css') { res.setHeader('content-type', 'text/css'); res.end(readFileSync(join(dir, 'client.css'))); }
@@ -131,33 +131,45 @@ async function verifyUI() {
         if (body.action === 'request') await route.fulfill({ json: { draftId: '12345678-abcd-1234-abcd-123456789abc' } });
         else await route.fulfill({ status: 400, json: { error: '確認コードが正しくありません。再入力してください。' } });
       });
-      await page.goto(base); await page.getByRole('heading', { name: 'LINEで登録する方へ' }).waitFor();
-      assert.equal(await page.getByLabel(/登録メールで/).isChecked(), false);
+      await page.goto(base); await page.getByRole('heading', { name: '新規会員登録' }).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Googleで登録', exact: true }).isDisabled(), true);
+      assert.equal(await page.getByRole('button', { name: 'LINEで登録', exact: true }).isDisabled(), true);
       await page.getByRole('checkbox').first().check();
       assert.equal(await page.getByRole('button', { name: 'Googleで登録', exact: true }).isEnabled(), true, 'Google needs no extra name/email');
-      await page.getByLabel('お名前（必須）').fill('入力した本人'); await page.getByLabel('メールアドレス（必須）').fill('person@example.com');
-      await page.getByRole('checkbox').nth(1).check();
-      const lineButton = page.getByRole('button', { name: 'LINE登録の確認コードを送る' });
-      assert.equal(await lineButton.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(6, 123, 53)', 'LINE stays green');
+      const googleButton = page.getByRole('button', { name: 'Googleで登録', exact: true });
+      assert.equal(await googleButton.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(18, 107, 195)', 'Google stays TASUKI blue');
+      await page.getByRole('button', { name: 'LINEで登録', exact: true }).click();
+      await page.getByRole('heading', { name: 'LINEで登録' }).waitFor();
+      assert.equal(await page.getByLabel(/おすすめ案件のお知らせ/).isChecked(), false);
+      await page.locator('#line-register-name').fill('入力した本人'); await page.locator('#line-register-email').fill('person@example.com');
+      await page.getByRole('checkbox').nth(0).check();
+      const lineButton = page.getByRole('button', { name: '確認コードを送る' });
+      assert.equal(await lineButton.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(18, 107, 195)', 'send stays TASUKI blue');
       assert.ok(await lineButton.evaluate(el => el.getBoundingClientRect().height >= 44));
       await page.screenshot({ path: join(shots, `signup-${width}.png`), fullPage: true });
       delayed = true;
       await lineButton.click(); await page.getByRole('button', { name: '確認コードを送信中…' }).waitFor();
       assert.equal(requests.length, 1); assert.equal(await page.getByRole('button', { name: '確認コードを送信中…' }).isDisabled(), true);
-      await page.getByRole('button', { name: 'LINE登録を中断・入力し直す' }).click();
+      await page.getByRole('button', { name: '‹ 戻る' }).click();
       release(); delayed = false;
-      await page.getByRole('button', { name: 'LINE登録の確認コードを送る' }).click();
-      const otp = page.getByLabel('メールの6桁の確認コード'); await otp.waitFor();
+      await page.getByRole('button', { name: 'LINEで登録', exact: true }).click();
+      await page.getByRole('button', { name: '確認コードを送る' }).click();
+      const otp = page.locator('#line-register-code'); await otp.waitFor();
       assert.equal(await otp.getAttribute('inputmode'), 'numeric'); assert.equal(await otp.getAttribute('autocomplete'), 'one-time-code');
-      await otp.fill('000000'); await page.getByRole('button', { name: 'メールを確認してLINEへ進む' }).click();
+      await otp.fill('000000'); await page.getByRole('button', { name: '確認してLINEへ進む' }).click();
       await page.getByRole('alert').filter({ hasText: '確認コードが正しくありません' }).waitFor();
-      assert.equal(await page.getByRole('button', { name: 'メールを確認してLINEへ進む' }).isEnabled(), true, 'retry enabled after error');
+      assert.equal(await page.getByRole('button', { name: '確認してLINEへ進む' }).isEnabled(), true, 'retry enabled after error');
       assert.equal(await page.getByRole('button', { name: /秒後に再送できます/ }).isDisabled(), true);
+      await otp.click(); await page.keyboard.press('Backspace');
+      assert.equal(await otp.inputValue(), '00000');
+      await otp.fill(''); await otp.evaluate((el, value) => { const data = new DataTransfer(); data.setData('text', value); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true })); }, '12 34 56');
+      assert.equal(await otp.inputValue(), '123456');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}: no horizontal overflow`);
       await page.screenshot({ path: join(shots, `code-error-${width}.png`), fullPage: true });
-      await page.getByRole('button', { name: 'LINE登録を中断・入力し直す' }).click();
-      await page.getByLabel('お名前（必須）').waitFor(); assert.equal(await page.getByLabel('お名前（必須）').inputValue(), '入力した本人');
+      await page.getByRole('button', { name: 'メールアドレスを直す' }).click();
+      await page.locator('#line-register-name').waitFor(); assert.equal(await page.locator('#line-register-name').inputValue(), '入力した本人');
+      await page.getByRole('button', { name: '‹ 戻る' }).click();
+      await page.getByRole('heading', { name: '新規会員登録' }).waitFor();
       assert.equal(await page.getByRole('checkbox').first().isEnabled(), true, 'cancel restores editable consent');
       await page.route('**/api/register', async route => { const body = route.request().postDataJSON(); assert.deepEqual(Object.keys(body).sort(), ['action', 'authProvider', 'consent', 'invite']); await route.fulfill({ status: 400, json: { error: 'Googleの試験エラー' } }); });
       await page.getByRole('button', { name: 'Googleで登録', exact: true }).click();
@@ -167,8 +179,8 @@ async function verifyUI() {
     const context = await browser.newContext(); const page = await context.newPage();
     await page.route('**/api/auth/line/config', route => route.fulfill({ json: { login: false, signup: false } }));
     await page.goto(base); await page.getByRole('button', { name: 'Googleで登録' }).waitFor();
-    assert.equal(await page.getByRole('heading', { name: 'LINEで登録する方へ' }).count(), 0, 'OFF gate keeps legacy Google signup');
+    assert.equal(await page.getByRole('button', { name: 'LINEで登録' }).count(), 0, 'OFF gate keeps Google signup only');
     await context.close();
-    console.log('PASS: Actual RegisterForm at 360/390/430px: green 44px+ action, labels/input modes, optional notice OFF, pending/cancel, OTP retry, resend cooldown, no overflow, unchanged Google payload, and hidden LINE when OFF. Screenshots: artifacts/line-signup/.');
+    console.log('PASS: Actual RegisterForm at 360/390/430px: blue 44px+ action, labels/input modes, optional notice OFF, pending/cancel, OTP paste/backspace/retry, resend cooldown, no overflow, unchanged Google payload, and hidden LINE when OFF. Screenshots: artifacts/line-signup/.');
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
 }

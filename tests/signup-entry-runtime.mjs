@@ -79,7 +79,7 @@ try {
       await page.route('**/api/register', route => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: '通信テスト：もう一度お進みください。' }) }));
       await register.click(); await page.getByRole('alert').waitFor(); assert.ok(await register.isEnabled());
       await page.screenshot({ path: `/tmp/signup-entry-qa/register-${width}.png` });
-      await page.getByRole('link', { name: 'ログインはこちら' }).click();
+      await page.getByRole('link', { name: 'すでに会員の方はこちら（ログイン）' }).click();
       await page.getByRole('heading', { name: '会員ログイン', exact: true }).waitFor();
       await page.goBack(); await page.getByRole('heading', { name: '新規会員登録', exact: true }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
