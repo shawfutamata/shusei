@@ -1,12 +1,11 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, Ellipse, G, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { RemoteImage } from '@/components/remote-image';
-import { AppColors, industryGroups } from '@/constants/app';
+import { RequestFallbackCover } from '@/components/request-fallback-cover';
+import { AppColors } from '@/constants/app';
 import { serviceName } from '@/constants/brand';
-import { getIndustryGroup } from '@/constants/industries';
 import type { BoardRequest } from '@/lib/api';
 import { budgetText, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
 import { listingCardStatusLabel } from '@/lib/listing-deadline';
@@ -41,9 +40,6 @@ export function AdBannerView({ title, description, imageUrl, by, radius = 16 }: 
 
 export function HomeRequestCard({ item, favorite, onOpen, onFavorite, grid = false }: { item: BoardRequest; favorite: boolean; onOpen: () => void; onFavorite: () => void; grid?: boolean }) {
   const intent = workIntentOptions[workIntentFor(item.workIntent)];
-  const industry = item.industryTags[0] || 'その他';
-  const groupName = getIndustryGroup(industry)?.name ?? 'その他';
-  const icon = industryGroups.find(([name]) => name === groupName)?.[1] ?? 'ellipsis-horizontal';
   return (
     <View style={[styles.homeCard, grid && styles.homeCardGrid]}>
       <Pressable style={[styles.homeHeart, favorite && styles.homeHeartOn]} onPress={onFavorite} accessibilityLabel={favorite ? 'お気に入りから外す' : 'お気に入りに保存'}>
@@ -53,7 +49,7 @@ export function HomeRequestCard({ item, favorite, onOpen, onFavorite, grid = fal
         <View style={styles.homeCover}>
           {item.thumbUrl
             ? <RemoteImage path={item.thumbUrl} style={styles.homePhoto} alt="" />
-            : <View style={styles.homeFallback}><Ionicons name={icon} size={28} color="#0F5FC4" /><Text style={styles.homeIndustryLabel}>{industry}</Text></View>}
+            : <RequestFallbackCover industryTags={item.industryTags} style={styles.homePhoto} />}
         </View>
         <View style={styles.homeCopy}>
           <View style={styles.homeBadges}>
@@ -195,11 +191,8 @@ const styles = StyleSheet.create({
   homeCardGrid: { width: '48.5%' },
   homeHeart: { position: 'absolute', zIndex: 2, top: 8, right: 8, width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.92)' },
   homeHeartOn: { backgroundColor: '#FFF0F3' },
-  homeCover: { height: 104, backgroundColor: '#E8EEF7' },
+  homeCover: { width: '100%', aspectRatio: 3 / 2, overflow: 'hidden', backgroundColor: '#E8EEF7' },
   homePhoto: { width: '100%', height: '100%' },
-  homeFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: '#DBEAFE' },
-  homeIndustry: { fontSize: 22 },
-  homeIndustryLabel: { paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden', borderRadius: 99, backgroundColor: 'rgba(255,255,255,0.76)', color: '#335C98', fontSize: 10, fontWeight: '900' },
   homeCopy: { minHeight: 128, padding: 12, gap: 4 },
   homeMeta: { color: AppColors.accentInk, fontSize: 11, fontWeight: '800' },
   homeBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
