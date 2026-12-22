@@ -25,6 +25,7 @@ import { MESSAGE_IMAGE_DAYS } from '@/app/message-options';
 import { toBudgetBand } from '@/app/budget-options';
 import type { WorkIntent } from '@/app/work-intent';
 import { readRecommendationKeywords, type RecommendationKeywords } from '@/app/recommendation-keywords';
+import { scoreMemberKeyword } from '@/app/board-search';
 
 export type BoardRequest = {
   id: string;
@@ -3506,39 +3507,49 @@ export async function searchMembers(viewerId: string, filter: { keyword?: string
   await ensureDatabase();
   const today = new Date().toISOString().slice(0, 10);
   const keyword = (filter.keyword ?? '').trim();
-  const like = `%${keyword}%`;
   const where: string[] = [...memberDirectoryVisibility];
   const binds: string[] = [];
   if (!import.meta.env.DEV) where.push(...memberDirectorySampleFilter);
-  if (keyword) {
-    // メールでは探させない。**会員どうしの画面なので、連絡先は伏せたまま。**
-    // メールでは探させない。ふりがな・会社の読み・紹介文・おすすめキーワードまで見る。
-    where.push('(m.display_name LIKE ? OR m.name_kana LIKE ? OR m.company LIKE ? OR m.company_kana LIKE ? OR m.primary_industry LIKE ? OR m.industries_json LIKE ? OR m.notify_industries LIKE ? OR m.company_pr LIKE ? OR m.recommendation_keywords LIKE ? OR m.business_area LIKE ?)');
-    binds.push(like, like, like, like, like, like, like, like, like, like);
-  }
   if (filter.prefecture) { where.push('m.business_area = ?'); binds.push(filter.prefecture); }
 
-  const rows = await env.DB.prepare(`SELECT m.id, m.display_name AS displayName, m.company,
-    m.position_title AS positionTitle, m.business_area AS businessArea,
+  // 表記ゆれは SQL の LIKE では拾えない。候補を読んでから、案件検索と同じ判定にかける。
+  // メールでは探させない。**会員どうしの画面なので、連絡先は伏せたまま。**
+  const rows = await env.DB.prepare(`SELECT m.id, m.display_name AS displayName, m.name_kana AS nameKana, m.company,
+    m.company_kana AS companyKana, m.position_title AS positionTitle, m.venue, m.business_area AS businessArea,
     m.primary_industry AS primaryIndustry, m.industries_json AS industriesJson, m.notify_industries AS notifyIndustriesJson,
+    m.company_pr AS companyPr, m.recommendation_keywords AS recommendationKeywords,
     m.avatar_key AS avatarKey, m.avatar_version AS avatarVersion, m.email,
     (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = m.id) AS inviteCount,
     (SELECT COUNT(*) FROM requests r WHERE r.author_id = m.id AND r.status = 'open' AND r.deadline >= ?) AS openRequests
     FROM members m WHERE ${where.join(' AND ')}
-    ORDER BY openRequests DESC, m.created_at DESC LIMIT 200`)
+    ORDER BY openRequests DESC, m.created_at DESC LIMIT ${keyword ? 5000 : 200}`)
     .bind(today, ...binds)
-    .all<{ id: string; displayName: string; company: string; positionTitle: string; businessArea: string;
-      primaryIndustry: string; industriesJson: string; notifyIndustriesJson: string; avatarKey: string; avatarVersion: number;
+    .all<{ id: string; displayName: string; nameKana: string; company: string; companyKana: string; positionTitle: string;
+      venue: string; businessArea: string; primaryIndustry: string; industriesJson: string; notifyIndustriesJson: string;
+      companyPr: string; recommendationKeywords: string; avatarKey: string; avatarVersion: number;
       email: string; inviteCount: number; openRequests: number }>();
 
   // 業種は「自分の業種」と「おすすめに出したい業種」の両方を見る。片方だけだと、
   // 大分類で探した人に細かい業種の人が当たらない。
   const industry = (filter.industry ?? '').trim();
   const blockedIds = await (await import('./moderation')).blockedMemberIds(viewerId);
-  return rows.results
+  const matched = rows.results
     .filter((row) => !blockedIds.has(row.id))
     .filter((row) => !industry || matchesIndustry([...memberIndustryLabels(row.industriesJson, row.primaryIndustry), ...parseStringArray(row.notifyIndustriesJson)], industry))
     .map((row) => ({
+      row,
+      score: keyword ? scoreMemberKeyword({
+        displayName: row.displayName, nameKana: row.nameKana, company: row.company, companyKana: row.companyKana,
+        positionTitle: row.positionTitle, venue: row.venue, businessArea: row.businessArea, primaryIndustry: row.primaryIndustry,
+        industries: memberIndustryLabels(row.industriesJson, row.primaryIndustry),
+        notifyIndustries: parseStringArray(row.notifyIndustriesJson),
+        companyPr: row.companyPr, recommendationKeywords: row.recommendationKeywords,
+      }, keyword) : 3,
+    }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 200);
+  return matched.map(({ row }) => ({
       id: row.id, displayName: row.displayName, company: row.company, positionTitle: row.positionTitle,
       businessArea: row.businessArea, primaryIndustry: row.primaryIndustry, industries: memberIndustryLabels(row.industriesJson, row.primaryIndustry),
       avatarUrl: avatarUrl(row.id, row.avatarKey, row.avatarVersion),
