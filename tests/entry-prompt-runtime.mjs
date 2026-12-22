@@ -35,6 +35,7 @@ try {
       await page.getByRole('heading',{name:'こんな人を探しています',exact:true}).waitFor();
       assert.equal(await page.getByRole('dialog').count(),1);
       assert.ok(await page.locator('.modal').evaluate(e=>e.scrollWidth<=e.clientWidth));
+      assert.ok(await page.locator('.modal-scroll').evaluate(e=>e.scrollWidth<=e.clientWidth && getComputedStyle(e).overflowX==='hidden'));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await page.screenshot({path:'/tmp/tasuki-post-width-'+width+'.png'});
       await page.getByRole('button',{name:'閉じる',exact:true}).click();
