@@ -1,6 +1,6 @@
-import { ensureDatabase, getMobileSessionAccess, requestMobileAuthCode, verifyMobileAuthCode } from '../db/data';
+import { assignMissingMemberNumbers, createRequest, ensureDatabase, getMobileSessionAccess, requestMobileAuthCode, verifyMobileAuthCode } from '../db/data';
 import { isAdminEmail } from '../app/admin-emails';
-import { requestAccountDeletion } from '../db/moderation';
+import { agreeToTerms, requestAccountDeletion } from '../db/moderation';
 import { env } from 'cloudflare:workers';
 
 const worker = { async fetch(request: Request) {
@@ -40,9 +40,42 @@ const worker = { async fetch(request: Request) {
       return Response.json({ ok: true });
     }
     if (body.action === 'member') {
-      const row = await env.DB.prepare('SELECT id, membership_status AS status, display_name AS displayName, invite_code AS inviteCode FROM members WHERE email = ?')
+      const row = await env.DB.prepare('SELECT id, membership_status AS status, display_name AS displayName, invite_code AS inviteCode, member_no AS memberNo, created_at AS createdAt, avatar_key AS avatarKey FROM members WHERE email = ?')
         .bind(body.email).first();
       return Response.json({ member: row });
+    }
+    if (body.action === 'seed-numbered') {
+      await env.DB.prepare(`INSERT INTO members (id, email, display_name, membership_status, member_no, created_at)
+        VALUES (?, ?, ?, 'active', ?, ?)`).bind(body.id, body.email, body.id, Number(body.memberNo), body.createdAt).run();
+      return Response.json({ ok: true });
+    }
+    if (body.action === 'seed-unnumbered') {
+      await env.DB.prepare(`INSERT INTO members (id, email, display_name, membership_status, member_no, created_at)
+        VALUES (?, ?, ?, 'active', 0, ?)`).bind(body.id, body.email, body.id, body.createdAt).run();
+      return Response.json({ ok: true });
+    }
+    if (body.action === 'legacy-rank') {
+      const row = await env.DB.prepare(`SELECT (
+          SELECT COUNT(*) FROM members AS earlier
+          WHERE earlier.created_at < members.created_at
+             OR (earlier.created_at = members.created_at AND earlier.id <= members.id)
+        ) AS rank FROM members WHERE id = ?`).bind(body.id).first<{ rank: number }>();
+      const taken = await env.DB.prepare('SELECT id FROM members WHERE member_no = ? AND id != ?').bind(row?.rank ?? 0, body.id).first();
+      return Response.json({ rank: row?.rank ?? 0, collides: Boolean(taken) });
+    }
+    if (body.action === 'renumber') {
+      await assignMissingMemberNumbers();
+      const rows = await env.DB.prepare('SELECT id, member_no AS memberNo FROM members ORDER BY member_no, id').all();
+      return Response.json({ members: rows.results });
+    }
+    if (body.action === 'post-without-avatar') {
+      const member = await env.DB.prepare('SELECT id, email, display_name AS displayName, avatar_key AS avatarKey FROM members WHERE email = ?')
+        .bind(body.email).first<{ id: string; email: string; displayName: string; avatarKey: string }>();
+      if (!member) return Response.json({ error: 'missing' }, { status: 400 });
+      const user = { userId: member.id, email: member.email, displayName: member.displayName, fullName: member.displayName };
+      await agreeToTerms(user);
+      const created = await createRequest(user, { category: 'project', title: '審査用の投稿確認', description: '写真なしで投稿できるかの確認です', budgetLabel: '応相談', budgetBand: 'negotiable', area: '東京', industryTags: [], deadline: '2099-01-01' });
+      return Response.json({ id: created.id, avatarKey: member.avatarKey });
     }
     if (body.action === 'delete') {
       const member = await env.DB.prepare('SELECT id, email, display_name AS displayName FROM members WHERE email = ?')
