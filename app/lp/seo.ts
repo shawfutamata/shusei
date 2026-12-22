@@ -3,7 +3,7 @@ import { serviceUrl } from '../brand';
 import { company } from '../company';
 export const lpUrl = `${serviceUrl}/lp`;
 const title = 'TASUKI｜経営者・事業者向けの招待制ビジネスマッチング';
-const description = 'TASUKIは経営者・事業者向けの招待制ビジネスマッチングサービス。案件の投稿・会員検索・知り合いの紹介から、新しい商売や協業のきっかけをつなぎます。無料プランあり。招待コードとGoogleアカウントで登録できます。';
+const description = 'TASUKIは経営者・事業者向けの招待制ビジネスマッチングサービス。案件の投稿・会員検索・知り合いの紹介から、新しい商売や協業のきっかけをつなぎます。無料プランあり。招待コードなしでGoogleまたはLINEから登録でき、ログインはメールの認証コードも使えます。';
 export const lpMetadata: Metadata = {
   title, description, alternates: { canonical: lpUrl },
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },

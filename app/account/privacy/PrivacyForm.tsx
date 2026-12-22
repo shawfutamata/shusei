@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { requestLineAuthorization } from '@/app/line-authorization-client';
 import { serviceName } from '@/app/brand';
+import { LOGIN_AFTER_LINE_UNLINK } from '@/app/line-notification-copy';
 import '@/app/line.css';
 export default function PrivacyForm({initialMessage='',initialPending=false,withdrawalReady=false}:{initialMessage?:string;initialPending?:boolean;withdrawalReady?:boolean}) {
   const [email,setEmail]=useState(''),[code,setCode]=useState(''),[purpose,setPurpose]=useState<'unlink'|'withdraw'>('unlink'),[sent,setSent]=useState(false),[pending,setPending]=useState(initialPending),[recover,setRecover]=useState(initialPending),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(initialMessage);
@@ -46,7 +47,7 @@ export default function PrivacyForm({initialMessage='',initialPending=false,with
     finally{if(current===operation.current&&!navigating){oauth.current=null;setStartingOAuth(false);submitting.current=false;setBusy(false);}}
   }
   return <main className="line-settings-page"><a href="/login/member">← ログイン画面へ戻る</a><h1>LINE連携の解除・退会</h1><p>{serviceName}に登録したメールアドレスで本人確認します。LINEでログインできない場合も、この画面から確認できます。</p>
-    <section><h2>手続きの内容</h2><p>LINE連携を解除すると通知が停止し、LINE側の{serviceName}との連動も解除します。会員登録・投稿・ご自身で入力した名前やメールは残ります。再ログインには、登録メールと同じGoogleアカウントが必要です。ご用意できない場合は、先に運営窓口へご相談ください。</p>
+    <section><h2>手続きの内容</h2><p>LINE連携を解除すると通知が停止し、LINE側の{serviceName}との連動も解除します。会員登録・投稿・ご自身で入力した名前やメールは残ります。{LOGIN_AFTER_LINE_UNLINK}</p>
       {withdrawalReady?<label>手続き<select disabled={busy||sent||pending} value={purpose} onChange={e=>setPurpose(e.target.value as 'unlink'|'withdraw')}><option value="unlink">LINE連携を解除</option><option value="withdraw">TASUKIを退会</option></select></label>:<p>退会・削除は、この画面から依頼できます。</p>}
       {purpose==='withdraw'&&<p>退会は元に戻せません。ほかの会員とのやり取りや請求の記録がない場合はすぐに削除します。記録がある場合は依頼を受け付け、投稿とログインを止め、残す記録を運営が確認します。</p>}
       {!pending&&<form onSubmit={e=>{e.preventDefault();void act('request');}}><label className="line-privacy-code">登録メールアドレス<input type="email" autoComplete="email" required maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} disabled={busy||sent}/></label><p>この操作の確認コードを、登録メールアドレスへ送ることを依頼します。</p><button className="line-unlink" disabled={busy}>{sent?'確認コードを再送':'確認コードを送る'}</button></form>}

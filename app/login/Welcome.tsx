@@ -12,8 +12,8 @@ type IconName = 'search' | 'briefcase' | 'chat' | 'ads' | 'send' | 'check';
 const campaignUntil = campaignUntilLabel();
 const faqItems = [
   { question: 'TASUKIはどんなサービスですか？', answer: '経営者・事業者が、仕事を探す、依頼を投稿する、会員を探す、オファーや紹介を送る、メッセージで相談するといった商談のきっかけをつくれるビジネスマッチングサービスです。' },
-  { question: 'アカウント登録に招待コードは必要ですか？', answer: 'このLPから登録する場合、招待コードは必要ありません。Googleアカウントで本人認証を済ませると、すぐに利用を開始できます。' },
-  { question: '登録後、すぐに利用できますか？', answer: 'Googleで本人認証を済ませると利用できます。会社名や業種などは、登録後のプロフィール設定で一度だけ入力します。' },
+  { question: 'アカウント登録に招待コードは必要ですか？', answer: 'このページから登録する場合、招待コードは必要ありません。GoogleまたはLINEで本人確認を済ませると、すぐに利用を開始できます。登録後のログインは、メールに届く6桁の認証コードでも行えます。' },
+  { question: '登録後、すぐに利用できますか？', answer: '本人確認を済ませると利用できます。会社名や業種などは、登録後のプロフィール設定で一度だけ入力します。ログインはGoogle、LINE、メールの認証コードから選べます。' },
   { question: '全機能無料キャンペーンでは何が使えますか？', answer: `${campaignUntil}までは、通常のスタンダードプランで提供するオファーの送受信、新規メッセージ無制限、案件投稿、会員検索などの全機能と広告掲載を無料で利用できます。` },
   { question: 'キャンペーン終了後、自動で課金されますか？', answer: '自動で有料プランに切り替わることはありません。キャンペーン終了後も無料プランを利用でき、スタンダードを希望する場合だけご自身で申し込みます。' },
   { question: '無料プランでは何ができますか？', answer: '掲示板の閲覧、会員検索、リファラル、案件投稿、メッセージの返信などを利用できます。はじめての相手への新規メッセージは月3人までです。オファーの送受信はスタンダードで利用できます。' },
@@ -196,7 +196,7 @@ export default function Welcome({ children, initialMessage }: { children: ReactN
       <p className="welcome-faq-contact">解決しない場合は、<a href={`mailto:${company.email}`}>{company.email}</a> までお問い合わせください。</p>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqItems.map(item => ({ '@type': 'Question', name: item.question, acceptedAnswer: { '@type': 'Answer', text: item.answer } })) }) }} />
     </section>
-    <section className="welcome-start" id="start"><div><p className="welcome-kicker"><WelcomeIcon name="check" />全機能無料キャンペーン</p><h2>つながりを、商売の機会に。</h2><p>招待コードは必要ありません。<br />Googleアカウントで本人認証後、すぐにご利用いただけます。</p><small>{campaignUntil}まで全機能・広告掲載料が完全無料。終了後も自動課金はありません。</small></div><div className="welcome-signup"><a className="welcome-primary" href="/register"><GoogleMark />新規会員登録 <span aria-hidden="true">→</span></a><p className="welcome-note">新規登録は、本人認証後すぐにご利用いただけます。</p></div></section>
+    <section className="welcome-start" id="start"><div><p className="welcome-kicker"><WelcomeIcon name="check" />全機能無料キャンペーン</p><h2>つながりを、商売の機会に。</h2><p>招待コードは必要ありません。<br />GoogleまたはLINEで本人確認したあと、すぐにご利用いただけます。ログインはメールの認証コードでも行えます。</p><small>{campaignUntil}まで全機能・広告掲載料が完全無料。終了後も自動課金はありません。</small></div><div className="welcome-signup"><a className="welcome-primary" href="/register"><GoogleMark />新規会員登録 <span aria-hidden="true">→</span></a><p className="welcome-note">新規登録は、本人認証後すぐにご利用いただけます。</p></div></section>
     <section id="member-login" className="welcome-login"><button className="welcome-login-toggle" onClick={() => setLogin(!login)} aria-expanded={login} aria-controls="login-content">すでに会員の方はこちら <span>{login ? '−' : 'ログイン →'}</span></button><div id="login-content" hidden={!login}>{children}</div></section>
     <footer className="welcome-footer"><a href="#features-heading">TASUKIについて</a><a href={`mailto:${company.email}`}>お問い合わせ</a><span>© TASUKI</span><LegalLinks /></footer>
     <nav className="welcome-mobile-account-bar" aria-label="いつでも会員登録・ログイン">

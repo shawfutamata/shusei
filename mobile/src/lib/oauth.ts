@@ -10,14 +10,14 @@ WebBrowser.maybeCompleteAuthSession();
 export const mobileAuthRedirect = 'memberhub://auth';
 
 const oauthErrors: Record<string, string> = {
-  notmember: 'このGoogleアカウントは会員登録されていません。登録済みのアカウントでお試しください。解決しない場合はサポートへお問い合わせください。',
+  notmember: 'このアカウントは会員登録されていません。登録済みのGoogle・LINE・メールでお試しください。解決しない場合はサポートへお問い合わせください。',
   denied: '現在、このアカウントではご利用いただけません。運営窓口へお問い合わせください。',
   failed: 'ログインを完了できませんでした。もう一度お試しください。',
   unconfigured: 'ただいまこのログイン方法をご利用いただけません。運営窓口へお問い合わせください。',
-  line_unlinked: 'このLINEは連携されていません。登録したGoogleアカウントでログインしてください。',
+  line_unlinked: 'このLINEは連携されていません。登録したGoogleアカウント、またはメールの認証コードでログインしてください。',
   line_canceled: 'ログインを中断しました。',
   line_pending: 'LINEの確認が終わっていません。しばらくしてから、もう一度お試しください。',
-  line_conflict: 'このLINEは別のアカウントに連携されています。登録したGoogleアカウントでログインしてください。',
+  line_conflict: 'このLINEは別のアカウントに連携されています。登録したGoogleアカウント、またはメールの認証コードでログインしてください。',
   line_failed: 'LINEログインを完了できませんでした。もう一度お試しください。',
 };
 

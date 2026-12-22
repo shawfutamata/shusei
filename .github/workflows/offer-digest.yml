@@ -24,14 +24,18 @@ jobs:
         env:
           BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
         run: |
+          set -euo pipefail
           if [ -z "$BACKUP_TOKEN" ]; then
             echo "BACKUP_TOKEN が設定されていません。リポジトリのSecretsに入れてください。"
             exit 1
           fi
+          # -f でHTTP失敗を落とし、pipefail で curl の失敗を tee 成功に隠さない。
           curl -fsS --retry 3 --retry-delay 20 --max-time 300 \
             -X POST \
             -H "authorization: Bearer $BACKUP_TOKEN" \
             https://tasuki.club/api/admin/offer-digest | tee result.json
+          test -s result.json
+          python3 -c 'import json,sys; json.load(open("result.json"))'
           echo
           echo "### オファーのまとめメールを送りました" >> "$GITHUB_STEP_SUMMARY"
           echo '```json' >> "$GITHUB_STEP_SUMMARY"

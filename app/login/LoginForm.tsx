@@ -6,7 +6,7 @@ import Welcome from './Welcome';
 import BrandMark from '../BrandMark';
 import LegalLinks from '../LegalLinks';
 
-export default function LoginForm({ initialMessage = '', standalone = false, returnTo = '/', purpose = 'member', emailLogin = false }: { initialMessage?: string; standalone?: boolean; returnTo?: string; purpose?: 'member' | 'admin'; emailLogin?: boolean }) {
+export default function LoginForm({ initialMessage = '', standalone = false, returnTo = '/', purpose = 'member', emailLogin = true }: { initialMessage?: string; standalone?: boolean; returnTo?: string; purpose?: 'member' | 'admin'; emailLogin?: boolean }) {
   const line = useLineAvailability();
   const googleReturn = standalone ? returnTo : '/';
   const showEmailLogin = purpose === 'member' && emailLogin;
@@ -24,7 +24,7 @@ export default function LoginForm({ initialMessage = '', standalone = false, ret
       if (step === 'email') {
         await post('/api/auth/request-code', { email });
         setStep('code');
-        setMessage('6桁の認証コードを入力してください。');
+        setMessage('登録されているメールアドレスであれば、6桁の認証コードを送りました。届かない場合は、迷惑メールフォルダもご確認ください。コードの有効期限は10分です。');
       } else {
         await post('/api/auth/session', { email, code });
         window.location.href = returnTo;
@@ -41,10 +41,10 @@ export default function LoginForm({ initialMessage = '', standalone = false, ret
   const intro = purpose === 'admin'
     ? '運営用として登録されたメールアドレスのGoogleアカウントでログインしてください。ログイン後、この管理画面に戻ります。'
     : step === 'code' && showEmailLogin
-      ? '審査用など、案内された6桁を入力してください。'
+      ? 'メールに届いた6桁を入力してください。審査用など、案内された番号がある場合はそちらを使います。'
       : line.login
-        ? '登録時のGoogleアカウント、または連携済みのLINEでログインしてください。'
-        : '登録したメールアドレスと同じGoogleアカウントでログインしてください。';
+        ? 'Google、連携済みのLINE、または登録メールに届く6桁の認証コードでログインできます。'
+        : 'Google、または登録メールに届く6桁の認証コードでログインできます。';
 
   const card = <>
     <BrandMark />
@@ -65,8 +65,8 @@ export default function LoginForm({ initialMessage = '', standalone = false, ret
       </form>
     </>}
     {!showEmailLogin && !!message && <p className="login-message" role="status">{message}</p>}
-    {purpose === 'member' && <section className="login-registration" aria-label="新規登録のご案内"><h3>初めてTASUKIを使う方へ</h3><p>こちらは登録済みの方のログイン画面です。</p><a className="secondary-link" href="/register">無料アカウントを作成 →</a><p>{line.signup ? 'GoogleまたはLINEで登録できます。' : 'Googleアカウントで登録できます。'}<br />新規登録は、本人認証後すぐに利用できます。</p></section>}
-    <small>{purpose === 'admin' ? '運営用アカウントでログインできない場合は運営窓口へお問い合わせください。' : line.login ? '登録済みでログインできない方は、登録時のGoogleアカウント・連携済みのLINEをご確認ください。解決しない場合は運営窓口へお問い合わせください。' : '登録済みで利用できない方：登録したメールアドレスのGoogleアカウントがない場合や、運営確認待ちの場合は運営窓口へお問い合わせください。'}</small>
+    {purpose === 'member' && <section className="login-registration" aria-label="新規登録のご案内"><h3>初めてTASUKIを使う方へ</h3><p>こちらは登録済みの方のログイン画面です。</p><a className="secondary-link" href="/register">無料アカウントを作成 →</a><p>{line.signup ? 'GoogleまたはLINEで登録できます。' : 'Googleで登録できます。'}登録後のログインは、Google・LINE・メールの認証コードが使えます。<br />新規登録は、本人認証後すぐに利用できます。</p></section>}
+    <small>{purpose === 'admin' ? '運営用アカウントでログインできない場合は運営窓口へお問い合わせください。' : line.login ? '登録済みでログインできない方は、Google・連携済みのLINE・登録メールの認証コードをお試しください。解決しない場合は運営窓口へお問い合わせください。' : '登録済みでログインできない方は、Googleまたは登録メールの認証コードをお試しください。運営確認待ちの場合は運営窓口へお問い合わせください。'}</small>
     {purpose === 'member' && <p><a href="/account/privacy">LINE連携の解除・退会について</a></p>}
     <LegalLinks />
   </>;
@@ -81,7 +81,7 @@ export function GoogleMark() {
 }
 
 async function post(path: string, body: Record<string, string>) {
-  const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({})) as { error?: string };
   if (!response.ok) throw new Error(data.error || '通信に失敗しました。');
   return data;
