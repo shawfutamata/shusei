@@ -20,6 +20,41 @@ export function hasIndustryControlCharacter(value: string) {
   return Array.from(value).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
 }
 
+/** 案件に付ける具体キーワード。業種の選択とは別に持ち、検索とおすすめに使う。 */
+export const MAX_REQUEST_KEYWORDS = 8;
+export const MAX_REQUEST_KEYWORD_LENGTH = 40;
+
+export function parseRequestKeywords(value: unknown): string[] {
+  let items: unknown[] = [];
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        items = Array.isArray(parsed) ? parsed : trimmed.split(/[、,，\r\n]+/u);
+      } catch {
+        items = trimmed.split(/[、,，\r\n]+/u);
+      }
+    } else {
+      items = trimmed.split(/[、,，\r\n]+/u);
+    }
+  } else if (Array.isArray(value)) {
+    items = value;
+  }
+  const labels = new Map<string, string>();
+  for (const item of items) {
+    if (typeof item !== 'string') continue;
+    const text = item.trim();
+    if (!text || text.length > MAX_REQUEST_KEYWORD_LENGTH || hasIndustryControlCharacter(text)) continue;
+    const key = normalizeIndustryKeyword(text);
+    if (!key || labels.has(key)) continue;
+    labels.set(key, text);
+    if (labels.size >= MAX_REQUEST_KEYWORDS) break;
+  }
+  return [...labels.values()];
+}
+
 export function parseIndustryEntries(value: string, maximum: number): string[] | null {
   try {
     const entries: unknown = JSON.parse(value);

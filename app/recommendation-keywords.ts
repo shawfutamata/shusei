@@ -46,9 +46,9 @@ export function readRecommendationKeywords(raw: unknown): RecommendationKeywords
 
 /** A single registered phrase can match. Only text already visible in the posted request is used. */
 export function matchingRecommendationKeyword(
-  request: { title: string; description: string; industryTags: readonly string[] },
+  request: { title: string; description: string; industryTags: readonly string[]; keywords?: readonly string[] },
   prefs: RecommendationKeywords,
 ): string | undefined {
-  const text = [request.title, request.description, ...request.industryTags].map(normalize);
+  const text = [request.title, request.description, ...request.industryTags, ...(request.keywords ?? [])].map(normalize);
   return [...prefs.collaboration, ...prefs.customer].find(keyword => keyword && text.some(field => field.includes(keyword)));
 }

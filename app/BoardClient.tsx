@@ -2,7 +2,8 @@
 
 import { requestLinkUrl } from './request-link';
 import LineConnectionCard from './LineConnectionCard';
-import { AccountDeletionPanel, BlockedMembersPanel, MemberSafetyActions, TermsAgreePanel } from './SafetyActions';
+import { AccountDeletionPanel, BlockedMembersPanel, MemberSafetyActions } from './SafetyActions';
+import RequestKeywordField, { addRequestKeywords } from './RequestKeywordField';
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import IndustryPicker from './IndustryPicker';
 import { workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from './work-intent';
@@ -275,7 +276,7 @@ type MyTab = HomeBoardTab | 'search' | 'messages' | 'mypage' | 'settings' | 'pro
 /** マイページの「自分の投稿」に出す1件。掲示板の一覧とは別に読む。 */
 type MyRequest = {
   id: string; category: string; workIntent?: WorkIntent; title: string; description: string; budgetLabel: string; budgetBand: string;
-  area: string; industryTags: string[]; deadline: string; status: string; createdAt: string;
+  area: string; industryTags: string[]; keywords: string[]; deadline: string; status: string; createdAt: string;
   extendedAt: string; introCount: number; offerCount: number; referralCount: number;
   thumbUrl: string; imageCount: number; hasVideo: boolean;
 };
@@ -419,6 +420,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [profileCompanyPr, setProfileCompanyPr] = useState(initialStats.companyPr);
   const [requestIndustries, setRequestIndustries] = useState<string[]>([]);
   const [requestIndustryGroup, setRequestIndustryGroup] = useState('IT・システム');
+  const [requestKeywords, setRequestKeywords] = useState<string[]>([]);
+  const [requestKeywordDraft, setRequestKeywordDraft] = useState('');
+  const [requestKeywordError, setRequestKeywordError] = useState('');
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState(initialStats.avatarUrl);
   const [cropSource, setCropSource] = useState('');
@@ -429,7 +433,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [cropping, setCropping] = useState(false);
   /** 選んだ写真が端末で読めるか確かめているあいだ。大きい写真だと少し待つ。 */
   const [photoChecking, setPhotoChecking] = useState(false);
-  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'perks' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | 'keywordSettings' | 'terms' | null>(initialRequest ? 'detail' : initialMemberId ? 'member' : initialPost ? 'request' : null);
+  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'perks' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | 'keywordSettings' | null>(initialRequest ? 'detail' : initialMemberId ? 'member' : initialPost ? 'request' : null);
   /**
    * オファーの種類。**知り合いの紹介は無料、自社で請け負う（受注）は有料。**
    * 画面はここで出し分けるだけで、実際に止めているのは `createIntroduction()`。
@@ -565,7 +569,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const { recommended, recommendedAll, ownMatching, recommendFallback } = useMemo(() => {
     const inGroup = (item: BoardRequest) => stats.notifyIndustries.some((industry) =>
       (getIndustryGroup(industry) && matchesIndustry(item.industryTags, getIndustryGroup(industry)!.name))
-      || industryKeywordMatches([item.title, item.description, ...item.industryTags], industry));
+      || industryKeywordMatches([item.title, item.description, ...item.industryTags, ...(item.keywords ?? [])], industry));
     // オファーを出せる相手＝自分以外の、まだ募集中の投稿。
     const offerable = requests.filter((item) => !item.mine && isOpenRequest(item));
     const keywordMatches = new Set(offerable.filter((item) => !item.sample && matchingRecommendationKeyword(item, recommendationKeywords)).map((item) => item.id));
@@ -1061,6 +1065,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     const body = new FormData(form);
     body.delete('photo');
     body.set('industryTags', JSON.stringify(requestIndustries));
+    const keywordsForSave = requestKeywordDraft.trim()
+      ? addRequestKeywords(requestKeywords, requestKeywordDraft).next
+      : requestKeywords;
+    body.set('keywords', JSON.stringify(keywordsForSave));
     // 一覧用と詳細用を端末で作ってから送る。サーバーは変換しない。
     for (const photo of requestPhotos) {
       const [thumb, full] = await Promise.all([listThumbnail(photo), detailImage(photo)]);
@@ -1083,7 +1091,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     const adSeed = { title: String(body.get('title') ?? ''), description: String(body.get('description') ?? '') };
     if (requestDraftId) void fetch(`/api/drafts/${encodeURIComponent(requestDraftId)}`, { method: 'DELETE' }).catch(() => undefined);
     setRequestDraftId(''); setRequestDraftPayload(null);
-    setModal(null); setEditingRequest(null); form.reset(); setRequestIndustries([]); clearRequestPhoto();
+    setModal(null); setEditingRequest(null); form.reset(); setRequestIndustries([]); setRequestKeywords([]); setRequestKeywordDraft(''); setRequestKeywordError(''); clearRequestPhoto();
     setPostAsAd(false);
     await refreshBoard();
     await loadMyRequests().catch(() => {});
@@ -1213,8 +1221,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }
 
   function beginRequest() {
-    if (!stats.termsAgreedAt) { setModal('terms'); return; }
-    setEditingRequest(null); setRequestIndustries([]); clearRequestPhoto(); removeRequestVideo();
+    setEditingRequest(null); setRequestIndustries([]); setRequestKeywords([]); setRequestKeywordDraft(''); setRequestKeywordError(''); clearRequestPhoto(); removeRequestVideo();
     setRequestDraftId(''); setRequestDraftPayload(null);
     setRequestDetail(false);
     setModal('request');
@@ -1226,6 +1233,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     setRequestDetail(true);
     setEditingRequest(item);
     setRequestIndustries(item.industryTags);
+    setRequestKeywords(item.keywords ?? []);
+    setRequestKeywordDraft('');
+    setRequestKeywordError('');
     setRequestIndustryGroup(getIndustryGroup(item.industryTags[0] ?? '')?.name ?? 'IT・システム');
     clearRequestPhoto(); removeRequestVideo();
     setModal('request');
@@ -1281,6 +1291,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       area: String(body.get('area') ?? ''),
       deadline: String(body.get('deadline') ?? ''),
       industryTags: requestIndustries,
+      keywords: requestKeywordDraft.trim() ? addRequestKeywords(requestKeywords, requestKeywordDraft).next : requestKeywords,
     };
     const response = await fetch('/api/drafts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: requestDraftId || undefined, kind: 'request', payload }) });
     const result = await response.json() as { draft?: { id: string }; error?: string };
@@ -2458,7 +2469,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         <header className="profile-page-heading mypage-heading">
           <div><p>MY PAGE</p><h1 id="profile-page-title">マイページ</h1></div>
           <button className="mypage-settings" onClick={() => goTab('settings')} aria-label="設定">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1" /><path d="M19.4 13.5v-3l-2-.4a7.4 7.4 0 0 0-.6-1.5l1.2-1.6-2.1-2.1-1.6 1.2a7.4 7.4 0 0 0-1.5-.6L12.5 3h-3l-.4 2a7.4 7.4 0 0 0-1.5.6L5.9 4.4 3.8 6.5l1.2 1.6a7.4 7.4 0 0 0-.6 1.5L2.5 10v3l2 .4c.1.5.3 1 .6 1.5L3.8 16.5l2.1 2.1 1.6-1.2c.5.3 1 .5 1.5.6l.4 2h3l.4-2c.5-.1 1-.3 1.5-.6l1.6 1.2 2.1-2.1-1.2-1.6c.3-.5.5-1 .6-1.5z" /></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
           </button>
         </header>
         {dashboardHref && <a className="mypage-owner-dashboard" href={dashboardHref}>
@@ -2692,6 +2703,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                   setRequestDraftId(draft.id);
                   setRequestDraftPayload(draft.payload);
                   setRequestIndustries(Array.isArray(draft.payload.industryTags) ? draft.payload.industryTags.filter((item): item is string => typeof item === 'string') : []);
+                  setRequestKeywords(Array.isArray(draft.payload.keywords) ? draft.payload.keywords.filter((item): item is string => typeof item === 'string') : []);
+                  setRequestKeywordDraft('');
+                  setRequestKeywordError('');
                   setMeetingDraft(String(draft.payload.title ?? ''));
                   setRequestDetail(true);
                   setModal('request');
@@ -2912,7 +2926,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <b>詳しく書く</b><small>業種・予算・期限・写真　どれも任意です</small><i>開く</i>
         </button>}
         <div className="request-detail" hidden={!requestDetail}>
-        <label>詳しい内容 <small>任意</small>{descriptionLimit(stats.level) > 600 && <small className="req">上限なし</small>}<textarea name="description" maxLength={descriptionLimit(stats.level)} rows={4} placeholder="どんな課題があり、どんな人をオファーしてほしいか" defaultValue={editingRequest?.description ?? String(requestDraftPayload?.description ?? meetingDraft)} /></label><IndustryPicker legend="関連する業種" note="任意・3個まで。選ぶとその業種の会員にお知らせが届きます" selected={requestIndustries} activeGroup={requestIndustryGroup} onGroupChange={setRequestIndustryGroup} onToggle={(industry) => toggleIndustry(industry, requestIndustries, setRequestIndustries, 3)} /><label>予算 <small>任意・選ばないと「応相談」</small><select name="budgetBand" defaultValue={editingRequest?.budgetBand ?? String(requestDraftPayload?.budgetBand ?? '')}><option value="">選ばない（応相談）</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>予算のくわしい書き方 <small>任意</small><input name="budgetLabel" maxLength={60} placeholder="例：月額20〜40万円／初回は50万円まで" defaultValue={editingRequest?.budgetLabel ?? String(requestDraftPayload?.budgetLabel ?? '')} /></label><label>希望エリア <small>任意</small><select name="area" defaultValue={editingRequest?.area ?? String(requestDraftPayload?.area ?? '')}><option value="">指定しない</option>{requestAreaOptions.map((area) => <option value={area} key={area}>{area}</option>)}</select></label><label>募集期限 <small>任意・決めないと期限なし。期限を過ぎても投稿は残り、募集終了になります</small><input name="deadline" type="date" min="2026-08-27" defaultValue={editingRequest && !isUnlimitedListingDeadline(editingRequest.deadline) ? editingRequest.deadline : (typeof requestDraftPayload?.deadline === 'string' && !isUnlimitedListingDeadline(requestDraftPayload.deadline) ? requestDraftPayload.deadline : '')} /></label>{editingRequest && <label>募集状況<select name="status" defaultValue={editingRequest.status}><option value="open">募集中</option><option value="closed">募集を終了する</option></select></label>}{/* 写真と動画の枠は、**使えない人にも見せておく**。隠してしまうと
+        <label>詳しい内容 <small>任意</small>{descriptionLimit(stats.level) > 600 && <small className="req">上限なし</small>}<textarea name="description" maxLength={descriptionLimit(stats.level)} rows={4} placeholder="どんな課題があり、どんな人をオファーしてほしいか" defaultValue={editingRequest?.description ?? String(requestDraftPayload?.description ?? meetingDraft)} /></label><IndustryPicker legend="関連する業種" note="任意・3個まで。選ぶとその業種の会員にお知らせが届きます" selected={requestIndustries} activeGroup={requestIndustryGroup} onGroupChange={setRequestIndustryGroup} onToggle={(industry) => toggleIndustry(industry, requestIndustries, setRequestIndustries, 3)} /><RequestKeywordField selected={requestKeywords} draft={requestKeywordDraft} error={requestKeywordError} onDraft={(value) => { setRequestKeywordDraft(value); setRequestKeywordError(''); }} onAdd={(value) => { const result = addRequestKeywords(requestKeywords, value ?? requestKeywordDraft); setRequestKeywords(result.next); setRequestKeywordError(result.error); if (!result.error) setRequestKeywordDraft(''); }} onRemove={(value) => setRequestKeywords((current) => current.filter((item) => item !== value))} /><label>予算 <small>任意・選ばないと「応相談」</small><select name="budgetBand" defaultValue={editingRequest?.budgetBand ?? String(requestDraftPayload?.budgetBand ?? '')}><option value="">選ばない（応相談）</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>予算のくわしい書き方 <small>任意</small><input name="budgetLabel" maxLength={60} placeholder="例：月額20〜40万円／初回は50万円まで" defaultValue={editingRequest?.budgetLabel ?? String(requestDraftPayload?.budgetLabel ?? '')} /></label><label>希望エリア <small>任意</small><select name="area" defaultValue={editingRequest?.area ?? String(requestDraftPayload?.area ?? '')}><option value="">指定しない</option>{requestAreaOptions.map((area) => <option value={area} key={area}>{area}</option>)}</select></label><label>募集期限 <small>任意・決めないと期限なし。期限を過ぎても投稿は残り、募集終了になります</small><input name="deadline" type="date" min="2026-08-27" defaultValue={editingRequest && !isUnlimitedListingDeadline(editingRequest.deadline) ? editingRequest.deadline : (typeof requestDraftPayload?.deadline === 'string' && !isUnlimitedListingDeadline(requestDraftPayload.deadline) ? requestDraftPayload.deadline : '')} /></label>{editingRequest && <label>募集状況<select name="status" defaultValue={editingRequest.status}><option value="open">募集中</option><option value="closed">募集を終了する</option></select></label>}{/* 写真と動画の枠は、**使えない人にも見せておく**。隠してしまうと
           「そんな機能がある」ことに気づかないので、上のランクへ上がる理由が
           伝わらない。掲示板の絞り込みと同じで、鍵の札を出して押せなくする。 */}
         <div className="request-photos"><p><b>写真を付ける <em>任意</em></b><small>{photoLimit(stats.level) > 1 ? `${stats.rank}は${photoLimit(stats.level)}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります'}<br />
@@ -3580,7 +3594,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           : selected.imageUrl && <img className="need-photo" src={selected.imageUrl} alt={`${selected.title}に添えられた写真`} loading="lazy" decoding="async" />}
         <p>{selected.description}</p>
         {selected.videoUrl && <video className="need-video" src={selected.videoUrl} controls playsInline preload="metadata" />}
-        <div className="industry-tags">{selected.industryTags.map((industry) => <span key={industry}>{industry}</span>)}</div>
+        <div className="industry-tags">{selected.industryTags.map((industry) => <span key={industry}>{industry}</span>)}{(selected.keywords ?? []).map((keyword) => <span key={`kw-${keyword}`}>{keyword}</span>)}</div>
         <ActivityCounts need={selected} size="detail" />
         <dl><div><dt>予算</dt><dd>{budgetText(selected)}</dd></div><div><dt>希望エリア</dt><dd>{selected.area || '指定なし'}</dd></div><div><dt>募集期限</dt><dd>{listingDeadlineLabel(selected.deadline)}</dd></div><div><dt>状態</dt><dd>{recruitmentStatusLabel(selected)}</dd></div></dl>
         <div className="detail-author"><Avatar src={selected.authorAvatarUrl} name={selected.authorName} className="member-avatar" /><p><b>{selected.authorName}</b><span>{selected.authorPositionTitle && `${selected.authorPositionTitle}｜`}{selected.authorCompany || '会社名未設定'}</span>{!!selected.authorBusinessArea && <small>{selected.authorBusinessArea}</small>}</p><FacebookLink url={selected.authorFacebookUrl} name={selected.authorName} /></div>
@@ -3607,10 +3621,6 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           {selected.mine && <button type="button" onClick={() => { setSelected(null); setModal('responses'); }}>届いたオファーを見る</button>}
         </div>}
       </article></Modal>}
-      {modal === 'terms' && <Modal title="利用規約への同意" lead="投稿の前に、禁止事項を確認してください。" onClose={() => setModal(null)}>
-        <TermsAgreePanel onAgreed={() => { setStats((current) => ({ ...current, termsAgreedAt: new Date().toISOString() })); setEditingRequest(null); setRequestIndustries([]); clearRequestPhoto(); removeRequestVideo(); setRequestDetail(false); setModal('request'); }} />
-      </Modal>}
-
       {modal === 'report' && selected && <Modal title="この案件への異議申し立て" lead="内容を運営が確認します。申し立てたことや、申し立てた方のお名前は投稿者には表示されません。" onClose={() => setModal('detail')}>
         {reportSent ? <div className="report-success"><b>運営へ送信しました</b><p>内容を確認し、必要に応じて掲載停止などの対応を行います。</p><button onClick={() => setModal('detail')}>案件へ戻る</button></div>
           : <form className="form report-form" onSubmit={submitRequestReport}>
@@ -3998,7 +4008,7 @@ function ActivityCounts({ need, size = 'card' }: { need: BoardRequest; size?: 'c
  * 絵と結果とボタンが縦に並んで初めて成り立つものは、いつもの高さ（画面の
  * 9割）だと中身が見切れて、回した結果を見るのにスクロールが要る。
  */
-function Modal({ title, lead, onClose, children, full = false, iconOnly = false, action }: { title: React.ReactNode; lead: string; onClose: () => void; children: React.ReactNode; full?: boolean; iconOnly?: boolean; action?: React.ReactNode }) { return <div className="modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><section className={`modal${full ? ' is-full' : ''}${iconOnly ? ' is-icon-only' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-top"><button className="modal-back" onClick={onClose} aria-label={iconOnly ? '戻る' : '閉じる'}>‹</button>{action}</div>{iconOnly ? <h2 id="modal-title" className="visually-hidden">{title}</h2> : <><h2 id="modal-title">{title}</h2><p className="modal-lead">{lead}</p></>}{children}</section></div>; }
+function Modal({ title, lead, onClose, children, full = false, iconOnly = false, action }: { title: React.ReactNode; lead: string; onClose: () => void; children: React.ReactNode; full?: boolean; iconOnly?: boolean; action?: React.ReactNode }) { return <div className="modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><section className={`modal${full ? ' is-full' : ''}${iconOnly ? ' is-icon-only' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-top"><button className="modal-back" onClick={onClose} aria-label={iconOnly ? '戻る' : '閉じる'}>‹</button>{action}</div><div className="modal-scroll">{iconOnly ? <h2 id="modal-title" className="visually-hidden">{title}</h2> : <><h2 id="modal-title">{title}</h2><p className="modal-lead">{lead}</p></>}{children}</div></section></div>; }
 function Avatar({ src, name, className }: { src: string; name: string; className: string }) { return <span className={className}>{src ? <img src={src} alt={`${name}さんの顔写真`} /> : <span>{name.slice(0, 1)}</span>}</span>; }
 /**
  * 画面に出すプラン名。**管理画面の一覧と同じ言い方にそろえる。**

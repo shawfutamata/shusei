@@ -45,7 +45,7 @@ export const columnLabels: Record<string, string> = {
   activated_at: '利用を始めた日時', created_at: '登録日時', updated_at: '更新日時',
   member_no: '会員番号', intro_count: 'オファー数', deal_count: '成約数',
   title: '見出し', description: '本文', category: '区分', work_intent: '募集の向き',
-  budget_label: '予算の表示', budget_band: '予算の帯', area: 'エリア', industry_tags: '業種',
+  budget_label: '予算の表示', budget_band: '予算の帯', area: 'エリア', industry_tags: '業種', keywords: 'キーワード',
   deadline: '期限', status: '状態', author_id: '投稿した会員', member_id: '会員',
   body: '本文', thread_with: 'やり取りの相手', visibility: '公開の範囲',
   request_id: '案件', reporter_id: '申し立てた会員', reason: '理由', details: '詳しい内容',

@@ -59,7 +59,7 @@ export default function RequestDetailScreen() {
         <Fact label="募集期限" value={listingDeadlineLabel(current.deadline)} />
         <Fact label="状態" value={isOpenRequest(item) ? '募集中' : '募集終了'} />
       </View>
-      <View style={styles.tags}>{current.industryTags.map((tag) => <Text key={tag} style={styles.tag}>{tag}</Text>)}</View>
+      <View style={styles.tags}>{current.industryTags.map((tag) => <Text key={tag} style={styles.tag}>{tag}</Text>)}{(current.keywords ?? []).map((keyword) => <Text key={`kw-${keyword}`} style={styles.tag}>{keyword}</Text>)}</View>
       <View style={styles.person}>
         <Avatar path={current.authorAvatarUrl} name={current.authorName} size={44} />
         <View style={{ flex: 1 }}>

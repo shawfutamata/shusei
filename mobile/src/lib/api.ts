@@ -54,7 +54,7 @@ export type BoardRequest = {
   id: string; thumbUrl: string; imageUrl: string; imageUrls: string[]; videoUrl: string;
   category: 'project' | 'collaboration' | 'consultation'; workIntent?: 'offer-work' | 'seek-work';
   title: string; description: string; budgetLabel: string; budgetBand: string; area: string;
-  industryTags: string[]; deadline: string; status: string; createdAt: string; myIntroCount: number;
+  industryTags: string[]; keywords: string[]; deadline: string; status: string; createdAt: string; myIntroCount: number;
   pinnedUntil: string; extendedAt: string; promoIndustry: string; promoUntil: string; mine: boolean;
   authorName: string; authorCompany: string; authorVenue: string; authorPositionTitle: string;
   authorBusinessArea: string; authorRevenueBand: string; authorAvatarUrl: string; authorFacebookUrl: string;
@@ -99,7 +99,7 @@ export type MemberProfile = {
 
 export type MyRequest = {
   id: string; category: string; workIntent?: string; title: string; description: string; budgetLabel: string;
-  budgetBand: string; area: string; industryTags: string[]; deadline: string; status: string; createdAt: string;
+  budgetBand: string; area: string; industryTags: string[]; keywords: string[]; deadline: string; status: string; createdAt: string;
   extendedAt: string; introCount: number; offerCount: number; referralCount: number; thumbUrl: string;
   imageCount: number; hasVideo: boolean;
 };

@@ -14,7 +14,7 @@ export type RecordActor = { userId: string; email: string };
 
 type Column = { name: string; type: string; pk: number };
 
-const LONG = new Set(['body', 'description', 'details', 'fit_reason', 'message_text', 'company_pr', 'memo', 'note', 'answer', 'profile', 'candidates', 'result', 'matches', 'schedule', 'ocr_text', 'preparations', 'industry_tags', 'industries_json', 'notify_industries', 'recommendation_keywords', 'source']);
+const LONG = new Set(['body', 'description', 'details', 'fit_reason', 'message_text', 'company_pr', 'memo', 'note', 'answer', 'profile', 'candidates', 'result', 'matches', 'schedule', 'ocr_text', 'preparations', 'industry_tags', 'keywords', 'industries_json', 'notify_industries', 'recommendation_keywords', 'source']);
 const BOOL = new Set(['mail_on_message', 'mail_on_request', 'mail_on_offer', 'mail_on_newsletter', 'notify_message', 'notify_offer', 'consent_confirmed', 'is_important', 'is_favorite', 'friend', 'enabled', 'present', 'analyzed', 'shared', 'walk_in', 'closed', 'email_from_line', 'name_from_line', 'email_notice_consent', 'mail_consent', 'notified']);
 const SEARCH = ['title', 'display_name', 'email', 'company', 'body', 'description', 'details', 'fit_reason', 'message_text', 'person_name', 'subject', 'name', 'reason', 'memo', 'line_user_id', 'venue', 'member_id'];
 

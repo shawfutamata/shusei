@@ -104,41 +104,6 @@ export function AccountDeletionPanel() {
   );
 }
 
-export function TermsAgreePanel({ onAgreed }: { onAgreed: () => void }) {
-  const [agree, setAgree] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!agree || busy) return;
-    setBusy(true);
-    try {
-      const response = await fetch('/api/terms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agree: true }) });
-      const data = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(data.error || '同意を保存できませんでした。');
-      onAgreed();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '同意を保存できませんでした。');
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <form onSubmit={(event) => void submit(event)}>
-      <ul>
-        <li>法令や公序良俗に反する投稿はできません。</li>
-        <li>宗教・ネットワークビジネスへの勧誘、外部コミュニティへの誘導は禁止です。</li>
-        <li>ほかの会員を威圧したり、不快にさせたりする行為は禁止です。</li>
-        <li>他人になりすますこと、本人の同意なく個人情報を載せることは禁止です。</li>
-      </ul>
-      <p><a href="/terms" target="_blank" rel="noreferrer">利用規約を読む</a></p>
-      <label><input type="checkbox" checked={agree} onChange={(event) => setAgree(event.target.checked)} /> 利用規約と禁止事項に同意します</label>
-      {error && <p role="alert">{error}</p>}
-      <button className="submit-button" disabled={!agree || busy}>{busy ? '保存しています…' : '同意して投稿へ進む'}</button>
-    </form>
-  );
-}
-
 function ReportForm({ targetKind, targetId, title, onClose }: {
   targetKind: 'member' | 'message'; targetId: string; title: string; onClose: () => void;
 }) {

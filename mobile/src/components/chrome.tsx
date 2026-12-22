@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   eyebrow: { color: AppColors.blue, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
-  backBar: { minHeight: 48, marginLeft: -8, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent' },
+  backBar: { minHeight: 48, marginLeft: -8, marginRight: -16, paddingRight: 16, flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: AppColors.line },
   backIconButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   backTitle: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
   empty: { padding: 22, gap: 6, alignItems: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: '#CBD5E1', borderRadius: 14, backgroundColor: '#fff' },

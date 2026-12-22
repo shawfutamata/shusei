@@ -9,6 +9,7 @@ import { resolveWorkPost } from '@/app/work-intent';
 // 動画の上限は、圧縮する側（app/compress-video.ts）と同じ値を使う。ずれると片側だけ通る。
 import { VIDEO_MAX_BYTES } from '@/app/compress-video';
 import { isIndustry } from '@/app/industry-options';
+import { parseRequestKeywords } from '@/app/industry-keywords';
 import { descriptionLimit } from '@/app/rank-perks';
 import { objectionableContentMessage } from '@/app/request-policy';
 
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
   const budgetBand = toBudgetBand(field('budgetBand'));
   const area = clean(field('area'), 60);
   const industryTags = multipart ? parseIndustries(field('industryTags'), 3) : cleanIndustries(field('industryTags'), 3);
+  const keywords = parseRequestKeywords(field('keywords'));
   const deadline = clean(field('deadline'), 10);
   // **必須はカテゴリとタイトルだけ。**
   //
@@ -101,7 +103,7 @@ export async function POST(request: Request) {
 
   try {
     // reached … その業種を待っている会員の数。画面が「〇人に届きました」と返す。
-    const { id, reached } = await createRequest(user, { ...direction, title, description, budgetLabel, budgetBand: filledBand, area, industryTags, deadline: filledDeadline, images, video });
+    const { id, reached } = await createRequest(user, { ...direction, title, description, budgetLabel, budgetBand: filledBand, area, industryTags, keywords, deadline: filledDeadline, images, video });
     return NextResponse.json({ id, reached }, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : '投稿できませんでした。' }, { status: 400 });
