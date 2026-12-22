@@ -40,10 +40,10 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: '#DBEAFE',
   },
-  thumb: { width: 96, height: 64, gap: 2, borderRadius: 10 },
+  thumb: { width: 110, height: 110, gap: 4, borderRadius: 10 },
   detail: { width: '100%', aspectRatio: 3 / 2, borderRadius: 14 },
   icon: { width: 36, height: 36 },
-  iconThumb: { width: 22, height: 22 },
+  iconThumb: { width: 32, height: 32 },
   label: {
     maxWidth: '86%',
     paddingHorizontal: 8,
@@ -55,5 +55,5 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '900',
   },
-  labelThumb: { paddingHorizontal: 6, paddingVertical: 2, fontSize: 8 },
+  labelThumb: { paddingHorizontal: 7, paddingVertical: 3, fontSize: 10 },
 });

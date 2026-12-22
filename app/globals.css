@@ -3149,6 +3149,43 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .modal-scroll { flex:1 1 auto; min-width:0; min-height:0; max-width:100%; overflow-x:hidden; overflow-y:auto; overscroll-behavior-x:none; overscroll-behavior-y:contain; padding:12px 20px calc(var(--nav-h) + 18px + env(safe-area-inset-bottom)); }
 .modal.is-icon-only .modal-top { background:#FFFFFF; border-bottom:1px solid var(--line); }
 .request-keyword-field p { margin:0 0 10px; color:#4a5c76; font-size:13px; line-height:1.6; }
+
+/* 掲示板の案件カード。右上は正方形のサムネイル、募集状況とハートは下段の右端へ。
+   3:2の案件画像は見出し文字が入ることが多いので、正方形でも contain で全体を見せる。
+   写真がないときも同じ枠に、ホームと同じ輪・業種アイコン・業種ラベルを収める。 */
+.board-listing-card .need-row,
+.board-listing-card .need-row:has(.need-thumb-mini) {
+  grid-template-columns:minmax(0,1fr) 110px;
+  align-items:start;
+  gap:10px;
+}
+.board-listing-card .need-thumb-mini {
+  width:110px; height:110px; aspect-ratio:1; object-fit:contain;
+  border-radius:10px; background:#eef2f8;
+}
+.board-listing-card .need-thumb-fallback {
+  display:grid; place-items:center; align-content:center; gap:5px; overflow:hidden;
+  background-image:url('/request-fallback-03b.webp'),linear-gradient(135deg,#dbeafe,#e0f2fe);
+  background-position:center; background-size:cover; background-repeat:no-repeat; color:#0f5fc4;
+}
+.board-listing-card .need-thumb-fallback .industry-icon { width:32px; height:32px; }
+.board-listing-card .need-thumb-fallback small {
+  max-width:86%; overflow:hidden; padding:3px 7px; border-radius:99px;
+  background:rgba(255,255,255,.76); color:#335c98; font-size:10px; font-weight:900;
+  text-overflow:ellipsis; white-space:nowrap;
+}
+.board-listing-card .card-topline { justify-content:flex-start; }
+.board-listing-card .need-foot { grid-template-columns:26px minmax(0,1fr) auto; }
+.board-listing-card .need-foot p { min-width:0; }
+.board-listing-card .need-foot b,
+.board-listing-card .need-foot small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.board-listing-card .need-foot b { flex:0 1 auto; }
+.board-listing-card .card-top-actions { display:flex; align-items:center; flex:none; gap:5px; white-space:nowrap; }
+@media (max-width:360px) {
+  .board-listing-card .need-row,
+  .board-listing-card .need-row:has(.need-thumb-mini) { grid-template-columns:minmax(0,1fr) 104px; }
+  .board-listing-card .need-thumb-mini { width:104px; height:104px; }
+}
 @media (min-width:481px) {
   .modal-top { padding-top:10px; min-height:56px; }
 }
