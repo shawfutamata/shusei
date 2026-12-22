@@ -13,7 +13,7 @@ export type AdBannerContent = {
 
 export default function AdBanner({ ad, className = '' }: { ad: AdBannerContent; className?: string }) {
   return <div className={`ad-banner${ad.imageUrl ? '' : ' is-plain'} ${className}`.trim()}>
-    {ad.imageUrl && <img src={ad.imageUrl} alt="" aria-hidden="true" />}
+    {ad.imageUrl && <img src={ad.imageUrl} alt="" aria-hidden="true" draggable={false} />}
     <span className="ad-banner-tag">PR<em>{ad.by}</em></span>
     <div className="ad-banner-copy">
       <b>{ad.title || 'こんな人を探しています'}</b>

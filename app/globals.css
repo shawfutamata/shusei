@@ -57,7 +57,7 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 .ad-detail-offer:active { filter:brightness(.94); }
 .ad-detail-mine { margin:0; padding:12px 13px; border-radius:11px; background:#f4f7fc; color:#5b6b80; font-size:12px; font-weight:700; line-height:1.7; }
 .hero-image-slide { width:100%; aspect-ratio:3/2; padding:0; display:block; overflow:hidden; border:0; border-radius:23px; background:#1478d6; animation:hero-in .32s ease; }
-.hero-image-slide img { width:100%; height:100%; display:block; object-fit:cover; }
+.hero-image-slide img { width:100%; height:100%; display:block; object-fit:cover; -webkit-user-drag:none; user-select:none; }
 .hero-image-slide:focus-visible { outline:4px solid #93c5fd; outline-offset:3px; }
 /* 広告のバナー。出す人は絵を作らない。写真の上に、入れてもらった文字を重ねる。
    写真が無いときは紺のままでも成立するようにしてある。 */

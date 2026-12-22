@@ -2237,7 +2237,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <div className="hero-swipe-area" {...bannerSwipe.handlers}>
           <button key={carouselIndex} className={`hero-image-slide${slide?.ad ? ' is-ad' : ''}${slide?.sample ? ' is-sample' : ''}`} onClick={openCurrentBanner} aria-label={`${slide?.alt ?? ''}を開く`}>{slide?.sample && <span className="sample-flag">サンプル</span>}{slide?.ad
             ? <AdBanner ad={{ title: slide.ad.title, description: slide.ad.description, imageUrl: slide.ad.imageUrl, by: slide.ad.memberCompany || slide.ad.memberName }} />
-            : <img src={slide?.src} alt={slide?.alt ?? ''} />}</button>
+            : <img src={slide?.src} alt={slide?.alt ?? ''} draggable={false} />}</button>
           </div>
           {slides.length > 1 && <div className="carousel-dots" aria-label="バナーを切り替える">{slides.map((entry, index) => <button key={index} aria-label={`${index + 1}枚目${entry.ad ? '（広告）' : ''}`} className={`${carouselIndex === index ? 'active' : ''}${entry.ad ? ' is-ad' : ''}`} onClick={() => { setCarouselPaused(true); setCarouselIndex(index); }} />)}</div>}
         </section>
