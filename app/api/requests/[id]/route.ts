@@ -113,6 +113,7 @@ function parseIndustries(value: unknown, max: number) {
 
 function cleanIndustries(value: unknown, max: number) {
   if (!Array.isArray(value)) return [];
+  // 件数だけ見る。別ジャンルの業種を混ぜても、通知は選んだ業種ごとに届く。
   return [...new Set(value.filter((item): item is string => typeof item === 'string' && isIndustry(item)))].slice(0, max);
 }
 
