@@ -11,9 +11,14 @@ export async function GET(request: Request) {
   const appState = query.get('app_state') ?? '';
   const mobile = query.get('client') === 'app';
   // アプリはWebと同じ redirect_uri を使う。戻り先だけ、ログイン完了後にアプリのスキームへ渡す。
+  const signup = query.get('signup') === '1';
+  const draft=query.get('draft')||'';
   if (mobile) {
-    const mixed = Boolean(query.get('meeting') || query.get('draft') || query.get('signup') === '1' || (query.get('invite') ?? '').trim());
-    if (mixed || !isMobileAppState(appState)) return redirectToMobileApp({ error: 'failed', ...(isMobileAppState(appState) ? { state: appState } : {}) });
+    // ログインは登録と混ぜない。アプリ起点の新規登録だけ、同意済みの下書きを持ってGoogleへ進める。
+    const mixedLogin = Boolean(query.get('meeting') || (query.get('invite') ?? '').trim() || (!signup && (draft || query.get('signup') === '1')));
+    const mixedSignup = signup && (!draft || Boolean(query.get('meeting') || (query.get('invite') ?? '').trim()));
+    if (mixedLogin || mixedSignup || !isMobileAppState(appState)) return redirectToMobileApp({ error: 'failed', ...(isMobileAppState(appState) ? { state: appState } : {}) });
+    if (signup && !await signupDraft('direct', draft)) return redirectToMobileApp({ error: 'failed', state: appState });
     if (!env.GOOGLE_CLIENT_ID) return redirectToMobileApp({ error: 'unconfigured', state: appState });
   }
   const meetingId=query.get('meeting')||'';
@@ -23,7 +28,6 @@ export async function GET(request: Request) {
   if (!env.GOOGLE_CLIENT_ID) {
     return NextResponse.redirect(new URL(surveyBack?surveyBack+'?login=unconfigured':memberLoginPath(new URL(request.url).searchParams.get('return_to') ?? '', 'unconfigured'), request.url));
   }
-  const draft=query.get('draft')||'';
   if(draft&&!await signupDraft(survey?.id||'direct',draft))return NextResponse.redirect(new URL(surveyBack+'?login=failed',request.url));
   const state = crypto.randomUUID();
   const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -59,7 +63,6 @@ export async function GET(request: Request) {
     httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: invite ? 600 : 0,
   });
   // LPの登録と通常ログインを区別し、ログイン操作だけで会員登録しない。
-  const signup = new URL(request.url).searchParams.get('signup') === '1';
   response.cookies.set(GOOGLE_SIGNUP_COOKIE, signup ? '1' : '', {
     httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: signup ? 600 : 0,
   });

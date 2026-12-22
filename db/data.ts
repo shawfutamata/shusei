@@ -942,6 +942,16 @@ export async function ensureDatabase() {
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN image_key TEXT NOT NULL DEFAULT ''`).run();
     }
   }
+  // 既存のLINE登録下書きへ、アプリ復帰用の照合値を後から足す。古い行は空のままWeb登録として扱う。
+  const lineSignupColumns = await env.DB.prepare('PRAGMA table_info(line_signup_drafts)').all<{ name: string }>();
+  if (!lineSignupColumns.results.some((column) => column.name === 'app_state')) {
+    try {
+      await env.DB.prepare("ALTER TABLE line_signup_drafts ADD COLUMN app_state TEXT NOT NULL DEFAULT ''").run();
+    } catch (error) {
+      const current = await env.DB.prepare('PRAGMA table_info(line_signup_drafts)').all<{ name: string }>();
+      if (!current.results.some((column) => column.name === 'app_state')) throw error;
+    }
+  }
   // 会員番号は、すでに振った人を動かさず、0の人へ最大値の次を振る。
   // created_at の文字列比較で順位を出すと、ISO形式と datetime('now') が混ざったときに
   // 既存番号とぶつかり、 unique index でログイン全体が止まる。

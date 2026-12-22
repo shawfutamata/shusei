@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isMobileLineSignupClient, lineLiffId, lineLiffReady, lineSignupReady } from '@/app/line-auth';
+import { mobileSignupAppState } from '@/app/mobile-oauth';
 import { allowLineSignupSubmission, issueLineSignupHandoff, isSafeLineSignupNext, LINE_SIGNUP_BROWSER_COOKIE, lineLiffSignupUrl, lineSignupStartPath, startLineSignup } from '@/db/line-signup';
 
 const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
@@ -11,7 +12,9 @@ export async function POST(request: Request) {
     if (body.action !== 'start' && body.action !== 'request') throw new Error('登録操作を確認してください。');
     if (!await allowLineSignupSubmission(request.headers.get('cf-connecting-ip') || 'local', 'start')) return NextResponse.json({ error: '操作が集中しています。10分ほど待ってから再試行してください。' }, { status: 429, headers });
     const browser = request.headers.get('cookie')?.split(';').map(value => value.trim()).find(value => value.startsWith(`${LINE_SIGNUP_BROWSER_COOKIE}=`))?.slice(LINE_SIGNUP_BROWSER_COOKIE.length + 1) || '';
-    const result = await startLineSignup({ name: body.name, email: body.email, invite: body.invite, consent: body.consent, lineConsent: body.lineConsent, mailConsent: body.mailConsent, draftId: body.draftId }, browser);
+    const appState = mobileSignupAppState(typeof body.client === 'string' ? body.client : '', typeof body.appState === 'string' ? body.appState : '');
+    if ((body.client === 'app' || body.appState) && !appState) throw new Error('登録を最初からやり直してください。');
+    const result = await startLineSignup({ name: body.name, email: body.email, invite: body.invite, consent: body.consent, lineConsent: body.lineConsent, mailConsent: body.mailConsent, draftId: body.draftId, appState }, browser);
     const mobile = isMobileLineSignupClient(request.headers.get('user-agent') || '');
     const liffId = lineLiffId();
     const next = mobile && lineLiffReady()

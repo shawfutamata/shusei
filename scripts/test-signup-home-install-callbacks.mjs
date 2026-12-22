@@ -75,6 +75,7 @@ async function line({ signup, reject = false }) {
     '@/app/mobile-oauth': {
       isMobileAppState: () => false,
       redirectToMobileApp: () => { throw new Error('unexpected mobile redirect'); },
+      redirectToMobileAppReturnPage: () => { throw new Error('unexpected mobile redirect'); },
     },
     '@/db/line-accounts': {
       consumeLineFlow: async () => ({ mode: signup ? 'signup' : 'login', returnTo: '/', draftId: 'synthetic' }),
@@ -84,7 +85,7 @@ async function line({ signup, reject = false }) {
     },
     '@/db/line-authorization': { storeLineAuthorization: null, recoverLineDeauthorization: null, requestLineDeauthorization: null },
     '@/db/line-privacy': { LINE_PRIVACY_COOKIE: 'privacy', readLinePrivacyGrant: null, removeLinePrivacyGrants: null },
-    '@/db/line-signup': { LINE_SIGNUP_BROWSER_COOKIE: 'signup' },
+    '@/db/line-signup': { LINE_SIGNUP_BROWSER_COOKIE: 'signup', lineSignupAppState: async () => '' },
     '@/db/data': {
       hashMobileSecret: null, getMobileSessionAccess: null,
       createMobileOAuthHandoff: async () => { throw new Error('unexpected mobile handoff'); },

@@ -40,8 +40,14 @@ for (const file of sourceFiles(mobileSrc)) {
 const oauth = readFileSync(join(mobileSrc, 'lib/oauth.ts'), 'utf8');
 assert.match(oauth, /getRandomBytesAsync\(32\)/);
 assert.match(oauth, /signInWithProvider\(provider: 'google' \| 'line'\)/);
+assert.match(oauth, /registerFromApp\(/);
+assert.match(oauth, /completePendingAppAuth\(/);
 assert.match(oauth, /exchangeOAuth\(code, state\)/);
 assert.match(oauth, /memberhub:\/\/auth/);
+assert.match(oauth, /\/register\?client=app&app_state=/);
+const loginScreen = readFileSync(join(mobileSrc, 'app/index.tsx'), 'utf8');
+assert.match(loginScreen, /registerFromApp/);
+assert.doesNotMatch(loginScreen, /openPage\('\/register'\)/);
 
 for (let sample = 0; sample < 64; sample += 1) {
   const bytes = Uint8Array.from({ length: 32 }, (_, index) => (sample * 17 + index * 13) & 255);

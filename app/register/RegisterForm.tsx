@@ -15,7 +15,7 @@ function safeLineNext(next: string) {
     || /^https:\/\/liff\.line\.me\/\d{8,12}-[A-Za-z0-9]+\?t=[a-f0-9]{64}$/.test(next);
 }
 
-export default function RegisterForm({ invite, initialMessage = '' }: { invite: string; initialMessage?: string }) {
+export default function RegisterForm({ invite, initialMessage = '', appState = '' }: { invite: string; initialMessage?: string; appState?: string }) {
   const [consent, setConsent] = useState(false);
   const [lineConsent, setLineConsent] = useState(false);
   const [mailConsent, setMailConsent] = useState(false);
@@ -48,7 +48,7 @@ export default function RegisterForm({ invite, initialMessage = '' }: { invite: 
         method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal,
         body: JSON.stringify(action === 'google'
           ? { action: 'draft', consent, invite, authProvider: 'google' }
-          : { action: 'start', consent, invite, name, email, lineConsent, mailConsent }),
+          : { action: 'start', consent, invite, name, email, lineConsent, mailConsent, ...(appState ? { client: 'app', appState } : {}) }),
       });
       const result = await response.json() as { draft?: string; next?: string; error?: string };
       if (pending.current !== controller) return;
@@ -56,7 +56,7 @@ export default function RegisterForm({ invite, initialMessage = '' }: { invite: 
       if (action === 'google') {
         if (!result.draft) throw new Error('登録できませんでした。');
         navigating = true;
-        window.location.assign(`/api/auth/google/start?signup=1&draft=${encodeURIComponent(result.draft)}`);
+        window.location.assign(`/api/auth/google/start?signup=1&draft=${encodeURIComponent(result.draft)}${appState ? `&client=app&app_state=${encodeURIComponent(appState)}` : ''}`);
       } else {
         if (!result.next || !safeLineNext(result.next)) throw new Error('登録を最初からやり直してください。');
         navigating = true;

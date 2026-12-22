@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoginWaveCurtain, LoginWaveHeader, loginIntroState, smooth, useLoginProgress, useReducedLoginMotion } from '@/components/login-wave';
+import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { StatusBar } from 'expo-status-bar';
 import { Image } from 'expo-image';
@@ -10,7 +11,7 @@ import { AppColors } from '@/constants/app';
 import { serviceName } from '@/constants/brand';
 import { apiBaseUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { lineLoginEnabled, signInWithProvider } from '@/lib/oauth';
+import { completePendingAppAuth, lineLoginEnabled, registerFromApp, signInWithProvider } from '@/lib/oauth';
 import mark from '@/assets/mark.png';
 import googleLogo from '@/assets/login/google.png';
 import lineLogo from '@/assets/login/line.png';
@@ -33,11 +34,12 @@ export default function SignInScreen() {
   const [code, setCode] = useState('');
   const [emailOpen, setEmailOpen] = useState(false);
   const [step, setStep] = useState<'email' | 'code'>('email');
-  const [busy, setBusy] = useState<'google' | 'line' | 'email' | null>(null);
+  const [busy, setBusy] = useState<'google' | 'line' | 'email' | 'register' | null>(null);
   const [message, setMessage] = useState('');
   const [lineLogin, setLineLogin] = useState<boolean | null>(null);
   const [covered, setCovered] = useState(false);
   const loginInProgress = useRef(false);
+  const sessionReady = useRef(false);
   const [submittedHere, setSubmittedHere] = useState(false);
   const insets = useSafeAreaInsets();
   const reduced = useReducedLoginMotion();
@@ -58,6 +60,27 @@ export default function SignInScreen() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    async function takeReturn(url: string | null) {
+      // LIFFのボタン復帰は、認証ブラウザがまだ開いていても先に届くことがある。
+      if (!url || sessionReady.current) return;
+      try {
+        const result = await completePendingAppAuth(url);
+        if (!active || !result || sessionReady.current) return;
+        sessionReady.current = true;
+        setCovered(false);
+        setSubmittedHere(true);
+        await completeSession(result.token);
+      } catch (error) {
+        if (active && !sessionReady.current) setMessage(error instanceof Error ? error.message : '登録を完了できませんでした。');
+      }
+    }
+    Linking.getInitialURL().then((url) => { void takeReturn(url); }).catch(() => undefined);
+    const subscription = Linking.addEventListener('url', ({ url }) => { void takeReturn(url); });
+    return () => { active = false; subscription.remove(); };
+  }, [completeSession]);
+
+  useEffect(() => {
     if (showCurtain) Keyboard.dismiss();
   }, [showCurtain]);
 
@@ -74,9 +97,10 @@ export default function SignInScreen() {
     setMessage('');
     try {
       const result = await signInWithProvider(provider);
+      sessionReady.current = true;
       await completeSession(result.token);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'ログインできませんでした。');
+      if (!sessionReady.current) setMessage(error instanceof Error ? error.message : 'ログインできませんでした。');
     } finally {
       loginInProgress.current = false;
       setBusy(null);
@@ -96,10 +120,30 @@ export default function SignInScreen() {
       } else {
         setCovered(false);
         setSubmittedHere(true);
+        sessionReady.current = true;
         await verifyCode(email, code);
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '処理できませんでした。');
+    } finally {
+      loginInProgress.current = false;
+      setBusy(null);
+    }
+  }
+
+  async function startRegistration() {
+    if (loginInProgress.current) return;
+    loginInProgress.current = true;
+    setCovered(false);
+    setSubmittedHere(true);
+    setBusy('register');
+    setMessage('');
+    try {
+      const result = await registerFromApp();
+      sessionReady.current = true;
+      await completeSession(result.token);
+    } catch (error) {
+      if (!sessionReady.current) setMessage(error instanceof Error ? error.message : '登録を完了できませんでした。');
     } finally {
       loginInProgress.current = false;
       setBusy(null);
@@ -127,8 +171,8 @@ export default function SignInScreen() {
                   <ProviderButton provider="line" onPress={() => signIn('line')} busy={busy === 'line'} disabled={lineLogin !== true || controlsDisabled || showCurtain} muted={lineLogin !== true} />
                   <ProviderButton provider="email" onPress={() => { setEmailOpen(true); setMessage(''); }} disabled={controlsDisabled || showCurtain} />
                 </View>
-                <Pressable onPress={() => openPage('/register')} disabled={controlsDisabled || showCurtain} accessibilityRole="link" accessibilityLabel="初めての方は、新規登録" style={({ pressed }) => [styles.registration, pressed && styles.pressed]}>
-                  <Text style={styles.registrationCopy}>初めての方は　<Text style={styles.registrationLink}>新規登録 →</Text></Text>
+                <Pressable onPress={() => { void startRegistration(); }} disabled={controlsDisabled || showCurtain} accessibilityRole="button" accessibilityLabel="初めての方は、新規登録" accessibilityState={{ disabled: controlsDisabled || showCurtain, busy: busy === 'register' }} style={({ pressed }) => [styles.registration, pressed && styles.pressed]}>
+                  {busy === 'register' ? <ActivityIndicator color="#2867A6" /> : <Text style={styles.registrationCopy}>初めての方は　<Text style={styles.registrationLink}>新規登録 →</Text></Text>}
                 </Pressable>
                 {lineLogin === false && <Text style={styles.help}>現在、LINEではログインできません。Googleまたはメールをご利用ください。</Text>}
                 {!!message && <Text style={styles.message} accessibilityLiveRegion="polite">{message}</Text>}

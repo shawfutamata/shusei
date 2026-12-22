@@ -6,11 +6,11 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { getSessionCookieToken, SESSION_COOKIE } from '@/app/app-auth';
 import { LINE_BROWSER_COOKIE, LINE_SETTINGS_PATH, exchangeLineCode, lineLoginReady, lineSignupReady, lineRecoveryReady } from '@/app/line-auth';
-import { isMobileAppState, redirectToMobileApp } from '@/app/mobile-oauth';
+import { isMobileAppState, redirectToMobileApp, redirectToMobileAppReturnPage } from '@/app/mobile-oauth';
 import { consumeLineFlow, linkLineAccount, loginWithLine, registerWithLine, setLinePreferences, removeLineAccount } from '@/db/line-accounts';
 import { storeLineAuthorization, recoverLineDeauthorization, requestLineDeauthorization } from '@/db/line-authorization';
 import { LINE_PRIVACY_COOKIE, readLinePrivacyGrant, removeLinePrivacyGrants } from '@/db/line-privacy';
-import { LINE_SIGNUP_BROWSER_COOKIE } from '@/db/line-signup';
+import { LINE_SIGNUP_BROWSER_COOKIE, lineSignupAppState } from '@/db/line-signup';
 import { createMobileOAuthHandoff, getMobileSessionAccess, hashMobileSecret, revokeMobileSession } from '@/db/data';
 import { SIGNUP_HOME_INSTALL_COOKIE, signupHomeInstallCookieOptions } from '@/app/signup-home-install';
 export async function GET(request: Request) {
@@ -23,8 +23,12 @@ export async function GET(request: Request) {
   const home = checking ? LINE_LINK_CHECK_PATH : testing ? '/admin/line-test' : recovering ? '/account/privacy' : settingFlow ? LINE_SETTINGS_PATH : flow?.mode === 'signup' ? '/register' : '/login/member';
   // ログイン用途の draft_id だけを、アプリが開始時に渡した照合値として扱う。登録用の下書きIDとは桁が違う。
   const mobileState = flow?.mode === 'login' && isMobileAppState(flow.draftId) ? flow.draftId : '';
+  // LIFFでは元ブラウザのCookieが無い。登録下書きに残した照合値だけでアプリ起点かを判断する。
+  const signupAppState = flow?.mode === 'signup' ? await lineSignupAppState(flow.draftId) : '';
   const fail = (error: string) => mobileState
     ? redirectApp({ error, state: mobileState })
+    : signupAppState
+    ? redirectAppSignup(request, { error, state: signupAppState })
     : redirect(request, `${home}?${settingFlow || recovering ? 'line' : 'login'}=${encodeURIComponent(error)}`);
   if (!flow || !(recovering ? lineRecoveryReady() : checking ? lineLinkCheckReady(flow.memberId) : testing ? lineTestReadyForMember(flow.memberId) : lineLoginReady()) || (flow.mode === 'signup' && !lineSignupReady())) return fail('line_failed');
   if (checking) {
@@ -92,6 +96,15 @@ export async function GET(request: Request) {
         return redirectApp({ error: 'failed', state: mobileState });
       }
     }
+    if (signupAppState) {
+      try {
+        const handoff = await createMobileOAuthHandoff(session.token, session.expiresAt, signupAppState);
+        return redirectAppSignup(request, { code: handoff, state: signupAppState });
+      } catch {
+        await revokeMobileSession(session.token);
+        return redirectAppSignup(request, { error: 'failed', state: signupAppState });
+      }
+    }
     const response = redirect(request, flow.mode === 'signup' ? '/register/complete' : flow.returnTo);
     response.cookies.set(LINE_SIGNUP_BROWSER_COOKIE, '', {httpOnly:true,secure:true,sameSite:'lax',path:'/',maxAge:0});
     response.cookies.set(SESSION_COOKIE, session.token, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', expires: new Date(session.expiresAt) });
@@ -112,5 +125,11 @@ function redirect(request: Request, path: string) {
 function redirectApp(params: { code?: string; state?: string; error?: string }) {
   const response = redirectToMobileApp(params);
   response.cookies.set(LINE_BROWSER_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
+  return response;
+}
+function redirectAppSignup(request: Request, params: { code?: string; state?: string; error?: string }) {
+  const response = redirectToMobileAppReturnPage(request, params);
+  response.cookies.set(LINE_BROWSER_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
+  response.cookies.set(LINE_SIGNUP_BROWSER_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
   return response;
 }

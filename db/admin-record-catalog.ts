@@ -204,7 +204,7 @@ export const recordKinds: RecordKind[] = [
     note: 'メールや名前をLINEから受け取ったか、同意の日時です。', deleteWarning: `この同意の記録を消します。${gone}` },
   { key: 'line-signup-drafts', table: 'line_signup_drafts', group: '連携', label: 'LINE登録の下書き', access: 'content', order: 'requested_at',
     note: '登録が完了する前の氏名とメールです。確認コードは出しません。',
-    deleteWarning: `この登録の下書きを消します。${gone}`, secret: ['code_hash', 'browser_hash'] },
+    deleteWarning: `この登録の下書きを消します。${gone}`, secret: ['code_hash', 'browser_hash', 'app_state'] },
   { key: 'line-signup-handoffs', table: 'line_signup_handoffs', group: '連携', label: 'LINE登録の引継ぎ', access: 'session', order: 'created_at',
     note: 'スマホからLINEアプリへ登録を渡す一時チケットです。チケットそのものは出しません。',
     secret: ['token_hash'], deleteWarning: 'この引継ぎを無効にして消します。元に戻せません。' },

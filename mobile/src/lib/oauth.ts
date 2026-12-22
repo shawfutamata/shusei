@@ -1,4 +1,5 @@
 import * as Crypto from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { mobileAppStateFromBytes } from './app-state';
 import { apiBaseUrl, authApi } from './api';
@@ -8,6 +9,7 @@ import { apiBaseUrl, authApi } from './api';
 WebBrowser.maybeCompleteAuthSession();
 
 export const mobileAuthRedirect = 'memberhub://auth';
+const pendingStateKey = 'member-hub-pending-auth-state';
 
 const oauthErrors: Record<string, string> = {
   notmember: 'このアカウントは会員登録されていません。登録済みのGoogle・LINE・メールでお試しください。解決しない場合はサポートへお問い合わせください。',
@@ -33,24 +35,64 @@ function authError(code: string) {
   return oauthErrors[code] ?? oauthErrors.failed;
 }
 
-export async function signInWithProvider(provider: 'google' | 'line') {
-  if (!apiBaseUrl) throw new Error('ログイン先が設定されていません。');
-  const state = await appState();
-  const start = provider === 'google'
-    ? `${apiBaseUrl}/api/auth/google/start?client=app&app_state=${encodeURIComponent(state)}`
-    : `${apiBaseUrl}/api/auth/line/start?client=app&app_state=${encodeURIComponent(state)}`;
-  const result = await WebBrowser.openAuthSessionAsync(start, mobileAuthRedirect);
-  if (result.type === 'cancel' || result.type === 'dismiss') throw new Error('ログインを中断しました。');
-  if (result.type !== 'success' || !result.url.startsWith(mobileAuthRedirect)) {
-    throw new Error('ログインを完了できませんでした。もう一度お試しください。');
-  }
-  const params = new URLSearchParams(result.url.split('?')[1] ?? '');
+async function savePendingAppState(state: string) {
+  await SecureStore.setItemAsync(pendingStateKey, state, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+}
+
+async function loadPendingAppState() {
+  return (await SecureStore.getItemAsync(pendingStateKey)) ?? '';
+}
+
+async function clearPendingAppState() {
+  await SecureStore.deleteItemAsync(pendingStateKey);
+}
+
+async function exchangeAuthReturn(url: string, state: string) {
+  if (!url.startsWith(mobileAuthRedirect)) throw new Error('ログインを完了できませんでした。もう一度お試しください。');
+  const params = new URLSearchParams(url.split('?')[1] ?? '');
   if (params.get('state') !== state) throw new Error('ログインの確認に失敗しました。もう一度お試しください。');
   const error = params.get('error');
   if (error) throw new Error(authError(error));
   const code = params.get('code') ?? '';
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(code)) throw new Error('ログインを完了できませんでした。もう一度お試しください。');
-  return authApi.exchangeOAuth(code, state);
+  const session = await authApi.exchangeOAuth(code, state);
+  await clearPendingAppState();
+  return session;
+}
+
+async function openAppAuthSession(start: string, cancelMessage: string) {
+  if (!apiBaseUrl) throw new Error('ログイン先が設定されていません。');
+  const state = await appState();
+  await savePendingAppState(state);
+  const result = await WebBrowser.openAuthSessionAsync(start.replace('APP_STATE', encodeURIComponent(state)), mobileAuthRedirect);
+  if (result.type === 'cancel' || result.type === 'dismiss') throw new Error(cancelMessage);
+  if (result.type !== 'success') throw new Error('ログインを完了できませんでした。もう一度お試しください。');
+  return exchangeAuthReturn(result.url, state);
+}
+
+export async function signInWithProvider(provider: 'google' | 'line') {
+  const start = provider === 'google'
+    ? `${apiBaseUrl}/api/auth/google/start?client=app&app_state=APP_STATE`
+    : `${apiBaseUrl}/api/auth/line/start?client=app&app_state=APP_STATE`;
+  return openAppAuthSession(start, 'ログインを中断しました。');
+}
+
+/** アプリから始めた新規登録。完了後はログインと同じワンタイムコードで戻す。 */
+export async function registerFromApp() {
+  return openAppAuthSession(
+    `${apiBaseUrl}/register?client=app&app_state=APP_STATE`,
+    '登録画面を閉じました。LINEで登録を続けている場合は、登録後に「TASUKIアプリを開く」を押してください。',
+  );
+}
+
+/** LIFFのボタンなど、認証ブラウザの外から戻ったとき用。保存した照合値と一致したときだけ通す。 */
+export async function completePendingAppAuth(url: string | null) {
+  if (!url) return null;
+  const pending = await loadPendingAppState();
+  if (!pending) return null;
+  const normalized = url.startsWith('memberhub:') ? url : `memberhub://${url.replace(/^\/+/, '')}`;
+  if (!normalized.startsWith(mobileAuthRedirect)) return null;
+  return exchangeAuthReturn(normalized, pending);
 }
 
 export async function lineLoginEnabled() {
