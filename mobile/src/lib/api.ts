@@ -197,11 +197,18 @@ export type AdOfferInfo = {
   rank?: string; discountRate?: number;
   placements: AdPlacementInfo[]; calendars: Record<string, AdCalendarDay[]>; slots: AdSlot[];
 };
+export type AdExtendPreview = {
+  id: string; startDate: string; endDate: string; placement: string;
+  canExtend: boolean; reason: string; extraDaysMax: number;
+  days: AdCalendarDay[];
+};
 
 export const adOfferApi = {
   info: () => apiFetch<AdOfferInfo>('/api/ads'),
   checkout: (body: FormData) => apiFetch<{ free?: boolean; message?: string; url?: string }>('/api/ads/checkout', { method: 'POST', body }),
   update: (id: string, body: FormData) => apiFetch<{ ok: true }>(`/api/ads/${encodeURIComponent(id)}`, { method: 'POST', body }),
+  extendPreview: (id: string) => apiFetch<AdExtendPreview>(`/api/ads/${encodeURIComponent(id)}/extend`),
+  extend: (id: string, extraDays: number) => apiFetch<{ free?: boolean; message?: string; url?: string; endDate?: string }>(`/api/ads/${encodeURIComponent(id)}/extend`, { method: 'POST', body: JSON.stringify({ extraDays }) }),
   stats: (id: string) => apiFetch<{ slot: AdSlot; days: AdDay[] }>(`/api/ads/${encodeURIComponent(id)}/stats`),
 };
 

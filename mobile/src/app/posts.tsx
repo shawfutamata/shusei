@@ -108,6 +108,10 @@ export default function PostsScreen() {
                 <Text style={styles.meta}>{state.label}　{placementName(ad.placement)}</Text>
                 <Text style={styles.title}>{ad.title || '（内容が未入力）'}</Text>
                 <Text style={styles.meta}>{ad.startDate} 〜 {ad.endDate}　表示 {ad.viewCount}回　クリック {ad.clickCount}回</Text>
+                {state.label !== '掲載終了' && state.label !== '掲載停止中' && <View style={styles.adActions}>
+                  <Pressable style={styles.adAction} onPress={() => openAdSheet({ editId: ad.id })}><Text style={styles.adActionText}>編集する</Text></Pressable>
+                  <Pressable style={styles.adAction} onPress={() => openAdSheet({ extendId: ad.id })}><Text style={styles.adActionText}>掲載期間を延長する</Text></Pressable>
+                </View>}
               </View>
               <Pressable style={styles.more} onPress={() => setMenu({ kind: 'ad', id: ad.id, title: ad.title })} accessibilityRole="button" accessibilityLabel={`${ad.title || '広告'}の操作`}>
                 <Text style={styles.moreText}>⋯</Text>
@@ -126,6 +130,10 @@ export default function PostsScreen() {
               <Pressable style={styles.menuItem} onPress={() => { const id = menu.id; setMenu(null); confirmRemove(id); }}><Text style={styles.danger}>削除する</Text></Pressable>
             </>}
             {menu?.kind === 'ad' && <>
+              {ads?.some((ad) => ad.id === menu.id && adState(ad).label !== '掲載終了' && adState(ad).label !== '掲載停止中') && <>
+                <Pressable style={styles.menuItem} onPress={() => { const id = menu.id; setMenu(null); openAdSheet({ editId: id }); }}><Text style={styles.link}>編集する</Text></Pressable>
+                <Pressable style={styles.menuItem} onPress={() => { const id = menu.id; setMenu(null); openAdSheet({ extendId: id }); }}><Text style={styles.link}>掲載期間を延長する</Text></Pressable>
+              </>}
               <Pressable style={styles.menuItem} onPress={() => { setMenu(null); openAdSheet(); }}><Text style={styles.link}>掲載内容を見る</Text></Pressable>
               <Pressable style={styles.menuItem} onPress={() => { const current = menu; setMenu(null); confirmRemoveAd(current.id, current.title); }}><Text style={styles.danger}>削除する</Text></Pressable>
             </>}
@@ -157,6 +165,9 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 16 },
   link: { color: AppColors.blue, fontWeight: '800' },
   danger: { color: '#9B3B2F', fontWeight: '800' },
+  adActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  adAction: { minHeight: 40, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#B9D4F3', borderRadius: 9, backgroundColor: '#F4F9FF' },
+  adActionText: { color: AppColors.blueDark, fontSize: 12, fontWeight: '800' },
   more: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   moreText: { color: AppColors.ink, fontSize: 22, fontWeight: '800' },
   drafts: { gap: 8 },

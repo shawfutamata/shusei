@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AdOfferSheet } from '@/components/ad-sheet';
 import { appTabBarHeight } from '@/constants/tab-bar';
 
-export type AdSeed = { title?: string; description?: string; draftId?: string };
+export type AdSeed = { title?: string; description?: string; draftId?: string; editId?: string; extendId?: string };
 
 type AdSheetValue = {
   open: boolean;

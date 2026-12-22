@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { env } from 'cloudflare:workers';
 import Stripe from 'stripe';
 import { planForPrice, stripeClient } from '@/app/stripe';
-import { activateAdSlot, applyStripeSubscription, commitAdGiftDays, findMemberByStripeCustomer } from '@/db/data';
+import { activateAdSlot, applyStripeSubscription, commitAdGiftDays, confirmAdExtend, findMemberByStripeCustomer } from '@/db/data';
 
 // Stripeからの通知だけを受ける。署名を必ず確かめる。
 // ログインは通さない（Stripeは会員ではない）ので、署名が唯一の身元確認。
@@ -31,10 +31,15 @@ export async function POST(request: Request) {
       // 出稿枠は1回きりの支払い。購読ではないので subscription が付かない。
       const adSlotId = session.metadata?.adSlotId ?? '';
       if (adSlotId && session.mode === 'payment' && session.payment_status === 'paid') {
-        await activateAdSlot(adSlotId);
-        // 申し込みのときに取り置いた無料券を、ここで使用済みにする。
-        // **払い終わるまで使用済みにしない。** 途中でやめた人の券は戻す。
-        await commitAdGiftDays(adSlotId);
+        // 掲載期間の延長は、すでに掲載中の枠の終了日だけを動かす。
+        if (session.metadata?.adAction === 'extend') {
+          await confirmAdExtend(adSlotId);
+        } else {
+          await activateAdSlot(adSlotId);
+          // 申し込みのときに取り置いた無料券を、ここで使用済みにする。
+          // **払い終わるまで使用済みにしない。** 途中でやめた人の券は戻す。
+          await commitAdGiftDays(adSlotId);
+        }
       }
       break;
     }

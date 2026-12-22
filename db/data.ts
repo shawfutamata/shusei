@@ -14,7 +14,7 @@ import { type RequestReportReason } from '@/app/request-policy';
 import { AD_DESCRIPTION_MAX, AD_RESERVATION_MINUTES, AD_TITLE_MAX, DEFAULT_PLACEMENT, placementSlots } from '@/app/ad-options';
 import { UNLIMITED, bonusPlan, campaignPlan, can, contractedPlan, currentPlan, extendedPlanEnd, hasPaidContract, isPaid, limits, planLimits, remainingRequests, toBillingCycle, toPlan, type BillingCycle, type Plan, type PlanState } from '@/app/entitlements';
 import { adGacha, consolationPrize, drawPrize, gachaOpen, gachaSeason, giftExpiryFrom, jstDate, jstMonth, previousDay } from '@/app/gacha';
-import { EXTEND_DAYS, MAX_LEVEL, canExtendRequest, canPostVideo, descriptionLimit, levelFor, notifyIndustryLimit, photoLimit, rankName, rankThresholds } from '@/app/rank-perks';
+import { AD_DAYS_AHEAD_ALL, AD_MAX_DAYS_ALL, EXTEND_DAYS, MAX_LEVEL, canExtendRequest, canPostVideo, descriptionLimit, levelFor, notifyIndustryLimit, photoLimit, rankName, rankThresholds } from '@/app/rank-perks';
 import { isAdminEmail, isReviewLoginEmail, reviewLoginConfigured } from '@/app/admin-emails';
 import { effectivePlanState, isPlanOverridden } from '@/app/effective-plan';
 import { freeCampaign } from '@/app/campaign';
@@ -916,6 +916,10 @@ export async function ensureDatabase() {
     ['gift_days', 'ALTER TABLE ad_slots ADD COLUMN gift_days INTEGER NOT NULL DEFAULT 0'],
     // 自分の投稿から消した印。行は残して成果の記録を守り、一覧と表示からだけ外す。
     ['deleted_at', "ALTER TABLE ad_slots ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''"],
+    // 掲載期間の延長。支払いが終わるまで余分な日を押さえ、やめたら戻す。
+    ['pending_end_date', "ALTER TABLE ad_slots ADD COLUMN pending_end_date TEXT NOT NULL DEFAULT ''"],
+    ['pending_extend_at', "ALTER TABLE ad_slots ADD COLUMN pending_extend_at TEXT NOT NULL DEFAULT ''"],
+    ['pending_amount_yen', 'ALTER TABLE ad_slots ADD COLUMN pending_amount_yen INTEGER NOT NULL DEFAULT 0'],
   ] as const) {
     if (!adColumnNames.has(columnName)) await env.DB.prepare(sql).run();
   }
@@ -3161,10 +3165,33 @@ async function releaseStaleAdReservations() {
  * 日ごとに数えると問い合わせが増えるので、重なるものを1回で取ってJS側で数える。
  */
 async function overlappingSlots(from: string, to: string, placement: string) {
-  const rows = await env.DB.prepare(`SELECT start_date AS startDate, end_date AS endDate FROM ad_slots
-    WHERE status IN ('reserved', 'active') AND deleted_at = '' AND placement = ? AND start_date <= ? AND end_date >= ?`)
+  // 延長の支払い待ちも枠を使う。払う前にほかの人が同じ日を取ると、延長が成立しない。
+  const rows = await env.DB.prepare(`SELECT start_date AS startDate,
+      CASE WHEN pending_end_date > end_date THEN pending_end_date ELSE end_date END AS endDate
+    FROM ad_slots
+    WHERE status IN ('reserved', 'active') AND deleted_at = '' AND placement = ? AND start_date <= ?
+      AND (CASE WHEN pending_end_date > end_date THEN pending_end_date ELSE end_date END) >= ?`)
     .bind(placement, to, from).all<{ startDate: string; endDate: string }>();
   return rows.results;
+}
+
+/** 支払い待ちの延長を解放する。放置すると空きが戻らない。 */
+async function releaseStaleAdExtends() {
+  const limit = new Date(Date.now() - AD_RESERVATION_MINUTES * 60000).toISOString();
+  await env.DB.prepare(`UPDATE ad_slots SET pending_end_date = '', pending_extend_at = '', pending_amount_yen = 0
+    WHERE pending_end_date <> '' AND pending_extend_at <> '' AND pending_extend_at < ?`).bind(limit).run();
+}
+
+/** 新規申し込みと同じく、開始できる最終日より先の掲載終わりまで見る。 */
+function adExtendHorizon() {
+  return shiftDate(today(), AD_DAYS_AHEAD_ALL + AD_MAX_DAYS_ALL - 2);
+}
+
+function inclusiveDayCount(from: string, to: string) {
+  if (!from || !to || to < from) return 0;
+  let count = 0;
+  for (let date = from; date <= to; date = shiftDate(date, 1)) count += 1;
+  return count;
 }
 
 /** 日ごとの空き枠。0なら満枠。 */
@@ -3190,6 +3217,7 @@ function remainingByDay(slots: { startDate: string; endDate: string }[], from: s
 export async function adCalendar(daysAhead: number, placement: string = DEFAULT_PLACEMENT) {
   await ensureDatabase();
   await releaseStaleAdReservations();
+  await releaseStaleAdExtends();
   const from = today();
   const to = shiftDate(from, daysAhead - 1);
   return remainingByDay(await overlappingSlots(from, to, placement), from, daysAhead, placementSlots(placement));
@@ -3202,6 +3230,7 @@ export async function adCalendar(daysAhead: number, placement: string = DEFAULT_
 export async function reserveAdSlot(memberId: string, startDate: string, days: number, content: AdContent, placement: string = DEFAULT_PLACEMENT, industry = '', amountYen = 0, giftDays = 0) {
   await ensureDatabase();
   await releaseStaleAdReservations();
+  await releaseStaleAdExtends();
   const endDate = shiftDate(startDate, days - 1);
 
   const limit = placementSlots(placement);
@@ -3375,14 +3404,16 @@ export type AdContent = {
   title: string;
   description: string;
   linkUrl: string;
+  industry?: string;
   image?: { bytes: ArrayBuffer; contentType: string };
 };
 
 /** 掲載内容を入れ替える。画像は端末で縮小済みのものを受け取る。 */
 export async function updateAdSlot(memberId: string, id: string, input: AdContent) {
   await ensureDatabase();
-  const owned = await env.DB.prepare("SELECT image_version AS imageVersion FROM ad_slots WHERE id = ? AND member_id = ? AND status IN ('reserved', 'active')")
-    .bind(id, memberId).first<{ imageVersion: number }>();
+  const owned = await env.DB.prepare(`SELECT image_version AS imageVersion FROM ad_slots
+    WHERE id = ? AND member_id = ? AND status IN ('reserved', 'active') AND deleted_at = '' AND end_date >= ?`)
+    .bind(id, memberId, today()).first<{ imageVersion: number }>();
   if (!owned) throw new Error('この枠は編集できません。');
 
   const previousImage = input.image ? await adImageObjectKey(id, owned.imageVersion) : '';
@@ -3392,10 +3423,12 @@ export async function updateAdSlot(memberId: string, id: string, input: AdConten
   if (input.image && immutable) await env.AVATARS.put(key, input.image.bytes, {
     httpMetadata: { contentType: input.image.contentType }, customMetadata: { ownerId: memberId, adSlotId: id },
   });
-  const update = env.DB.prepare(`UPDATE ad_slots SET title = ?, description = ?, link_url = ?${input.image ? ', image_version = ?' : ''}
-     WHERE id = ? AND member_id = ? AND status IN ('reserved', 'active')${immutable ? ' AND image_version = ?' : ''}`)
+  const updateIndustry = typeof input.industry === 'string';
+  const update = env.DB.prepare(`UPDATE ad_slots SET title = ?, description = ?, link_url = ?${updateIndustry ? ', industry = ?' : ''}${input.image ? ', image_version = ?' : ''}
+     WHERE id = ? AND member_id = ? AND status IN ('reserved', 'active') AND deleted_at = '' AND end_date >= ?${immutable ? ' AND image_version = ?' : ''}`)
     .bind(cleanAdTitle(input.title), cleanAdDescription(input.description), cleanAdLink(input.linkUrl),
-      ...(input.image ? [imageVersion] : []), id, memberId, ...(immutable ? [owned.imageVersion] : []));
+      ...(updateIndustry ? [input.industry] : []),
+      ...(input.image ? [imageVersion] : []), id, memberId, today(), ...(immutable ? [owned.imageVersion] : []));
   const [result] = immutable ? await env.DB.batch([update, refWrite(id, 'ad-image', imageVersion, key)]) : [await update.run()];
   if (!result.meta.changes) {
     await removeMediaObjects([key]);
@@ -3964,6 +3997,146 @@ function cleanAdLink(value: string) {
     return '';
   }
 }
+
+export type AdExtendPreview = {
+  id: string;
+  startDate: string;
+  endDate: string;
+  placement: string;
+  canExtend: boolean;
+  reason: string;
+  extraDaysMax: number;
+  days: { date: string; remaining: number }[];
+};
+
+type OwnedAdPeriod = {
+  id: string;
+  startDate: string;
+  endDate: string;
+  placement: string;
+  status: string;
+  deletedAt: string;
+};
+
+async function ownedAdPeriod(memberId: string, adId: string) {
+  return env.DB.prepare(`SELECT id, start_date AS startDate, end_date AS endDate, placement, status,
+      deleted_at AS deletedAt FROM ad_slots WHERE id = ? AND member_id = ?`)
+    .bind(adId, memberId).first<OwnedAdPeriod>();
+}
+
+/**
+ * 掲載期間を延ばせるか。延ばせる日数は、終了日の翌日から連続して枠が空いている日数。
+ * 他人の広告はここで弾く（member_id で絞る）。
+ */
+export async function previewAdExtend(memberId: string, adId: string): Promise<AdExtendPreview> {
+  await ensureDatabase();
+  await releaseStaleAdReservations();
+  await releaseStaleAdExtends();
+  const row = await ownedAdPeriod(memberId, adId);
+  if (!row || row.deletedAt) throw new Error('この広告は延長できません。');
+
+  const empty = { id: row.id, startDate: row.startDate, endDate: row.endDate, placement: row.placement, days: [] as AdExtendPreview['days'] };
+  if (row.status === 'stopped') {
+    return { ...empty, canExtend: false, reason: '掲載を停止している広告は延長できません。', extraDaysMax: 0 };
+  }
+  if (row.status !== 'active') {
+    return { ...empty, canExtend: false, reason: 'この広告は延長できません。', extraDaysMax: 0 };
+  }
+  if (row.endDate < today()) {
+    return { ...empty, canExtend: false, reason: '掲載が終わった広告は延長できません。新しくお申し込みください。', extraDaysMax: 0 };
+  }
+
+  const from = shiftDate(row.endDate, 1);
+  const horizon = adExtendHorizon();
+  if (from > horizon) {
+    return { ...empty, canExtend: false, reason: 'これ以上先の日付までは延長できません。', extraDaysMax: 0 };
+  }
+
+  const span = inclusiveDayCount(from, horizon);
+  const days = remainingByDay(await overlappingSlots(from, horizon, row.placement), from, span, placementSlots(row.placement));
+  let extraDaysMax = 0;
+  for (const day of days) {
+    if (day.remaining <= 0) break;
+    extraDaysMax += 1;
+    // 1回の延長は、新規申し込みと同じく最長30日まで。
+    if (extraDaysMax >= AD_MAX_DAYS_ALL) break;
+  }
+  if (extraDaysMax <= 0) {
+    return { ...empty, canExtend: false, reason: `${formatDay(from)}は満枠のため、掲載期間を延長できません。空きが出ましたらお試しください。`, extraDaysMax: 0, days };
+  }
+  return { ...empty, canExtend: true, reason: '', extraDaysMax, days };
+}
+
+/**
+ * 掲載終了日を延ばす。holdForPayment のときは終了日を動かさず、余分な日だけ押さえる。
+ * 押さえたあとに満枠になっていたら取り消す（reserveAdSlot と同じ）。
+ */
+export async function extendAdSlot(memberId: string, adId: string, extraDays: number, amountYen = 0, holdForPayment = false) {
+  const preview = await previewAdExtend(memberId, adId);
+  if (!preview.canExtend) throw new Error(preview.reason || 'この広告は延長できません。');
+  if (!Number.isInteger(extraDays) || extraDays < 1 || extraDays > preview.extraDaysMax) {
+    throw new Error(`延長できるのは1日から${preview.extraDaysMax}日までです。`);
+  }
+
+  const newEnd = shiftDate(preview.endDate, extraDays);
+  const extraFrom = shiftDate(preview.endDate, 1);
+  const limit = placementSlots(preview.placement);
+  const full = remainingByDay(await overlappingSlots(extraFrom, newEnd, preview.placement), extraFrom, extraDays, limit)
+    .find((day) => day.remaining <= 0);
+  if (full) throw new Error(`${formatDay(full.date)}は満枠です。延長できる日数をお確かめください。`);
+
+  const charge = Math.max(0, Math.round(amountYen));
+  if (holdForPayment) {
+    const held = await env.DB.prepare(`UPDATE ad_slots SET pending_end_date = ?, pending_extend_at = ?, pending_amount_yen = ?
+      WHERE id = ? AND member_id = ? AND status = 'active' AND deleted_at = '' AND end_date = ?`)
+      .bind(newEnd, new Date().toISOString(), charge, adId, memberId, preview.endDate).run();
+    if (!held.meta.changes) throw new Error('この広告は延長できません。');
+    const lost = remainingByDay(await overlappingSlots(extraFrom, newEnd, preview.placement), extraFrom, extraDays, limit)
+      .find((day) => day.remaining < 0);
+    if (lost) {
+      await releaseAdExtend(adId);
+      throw new Error(`${formatDay(lost.date)}は満枠になりました。延長できる日数をお確かめください。`);
+    }
+    return { endDate: newEnd, extraDays };
+  }
+
+  const updated = await env.DB.prepare(`UPDATE ad_slots SET end_date = ?, amount_yen = amount_yen + ?,
+      pending_end_date = '', pending_extend_at = '', pending_amount_yen = 0
+    WHERE id = ? AND member_id = ? AND status = 'active' AND deleted_at = '' AND end_date = ?`)
+    .bind(newEnd, charge, adId, memberId, preview.endDate).run();
+  if (!updated.meta.changes) throw new Error('この広告は延長できません。');
+
+  const lost = remainingByDay(await overlappingSlots(extraFrom, newEnd, preview.placement), extraFrom, extraDays, limit)
+    .find((day) => day.remaining < 0);
+  if (lost) {
+    await env.DB.prepare(`UPDATE ad_slots SET end_date = ?, amount_yen = CASE WHEN amount_yen >= ? THEN amount_yen - ? ELSE 0 END
+      WHERE id = ? AND member_id = ? AND end_date = ?`)
+      .bind(preview.endDate, charge, charge, adId, memberId, newEnd).run();
+    throw new Error(`${formatDay(lost.date)}は満枠になりました。延長できる日数をお確かめください。`);
+  }
+  return { endDate: newEnd, extraDays };
+}
+
+/** 延長の支払いが済んだら、押さえていた終了日を確定する。webhookから呼ぶ。 */
+export async function confirmAdExtend(adId: string) {
+  await ensureDatabase();
+  const row = await env.DB.prepare(`SELECT pending_end_date AS pendingEndDate, pending_amount_yen AS pendingAmountYen
+    FROM ad_slots WHERE id = ? AND status = 'active' AND deleted_at = ''`)
+    .bind(adId).first<{ pendingEndDate: string; pendingAmountYen: number }>();
+  if (!row?.pendingEndDate) return;
+  await env.DB.prepare(`UPDATE ad_slots SET end_date = ?, amount_yen = amount_yen + ?,
+      pending_end_date = '', pending_extend_at = '', pending_amount_yen = 0
+    WHERE id = ? AND pending_end_date = ? AND status = 'active' AND deleted_at = ''`)
+    .bind(row.pendingEndDate, Math.max(0, row.pendingAmountYen), adId, row.pendingEndDate).run();
+}
+
+/** 延長の支払いをやめたとき、押さえていた余分な日を返す。 */
+export async function releaseAdExtend(adId: string) {
+  await ensureDatabase();
+  await env.DB.prepare(`UPDATE ad_slots SET pending_end_date = '', pending_extend_at = '', pending_amount_yen = 0
+    WHERE id = ? AND pending_end_date <> ''`).bind(adId).run();
+}
+
 // --- トップバナーの出稿枠 ここまで ---------------------------------------------
 
 // --- 探している人アンケート ここから ------------------------------------------
