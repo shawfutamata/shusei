@@ -5,8 +5,15 @@ import { GoogleMark } from '@/app/login/LoginForm';
 import { useLineAvailability } from '@/app/LineLoginButton';
 import { LINE_DATA_DISCLOSURE } from '@/app/line-data-consent';
 import { serviceName } from '@/app/brand';
+import './register.css';
 
 type BusyAction = 'google' | 'request' | 'verify' | null;
+type Step = 'choose' | 'line' | 'code';
+
+function digitsOnly(value: string) {
+  return value.replace(/\D/g, '').slice(0, 6);
+}
+
 export default function RegisterForm({ invite, initialMessage = '' }: { invite: string; initialMessage?: string }) {
   const [consent, setConsent] = useState(false);
   const [lineConsent, setLineConsent] = useState(false);
@@ -15,17 +22,19 @@ export default function RegisterForm({ invite, initialMessage = '' }: { invite: 
   const [email, setEmail] = useState('');
   const [draftId, setDraftId] = useState('');
   const [code, setCode] = useState('');
+  const [lineStarted, setLineStarted] = useState(false);
   const [resendAt, setResendAt] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
   const [error, setError] = useState(initialMessage);
   const [lineError, setLineError] = useState('');
-  const [status, setStatus] = useState('');
   const pending = useRef<AbortController | null>(null);
   const codeInput = useRef<HTMLInputElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const line = useLineAvailability();
   const busy = busyAction !== null;
+  // LINE登録が閉じているときは、入力途中でも選択画面だけを出す。
+  const step: Step = !line.signup ? 'choose' : draftId ? 'code' : lineStarted ? 'line' : 'choose';
 
   useEffect(() => {
     const update = () => setRemaining(Math.max(0, Math.ceil((resendAt - Date.now()) / 1000)));
@@ -34,6 +43,7 @@ export default function RegisterForm({ invite, initialMessage = '' }: { invite: 
     return () => window.clearInterval(timer);
   }, [resendAt]);
   useEffect(() => { if (draftId) codeInput.current?.focus(); }, [draftId, resendAt]);
+  useEffect(() => { if (lineStarted && !draftId) nameInput.current?.focus(); }, [lineStarted, draftId]);
   useEffect(() => () => pending.current?.abort(), []);
 
   async function run(action: Exclude<BusyAction, null>) {
@@ -41,7 +51,7 @@ export default function RegisterForm({ invite, initialMessage = '' }: { invite: 
     const controller = new AbortController();
     pending.current = controller;
     setBusyAction(action);
-    if (action === 'google') setError(''); else { setLineError(''); setStatus(''); }
+    if (action === 'google') setError(''); else setLineError('');
     const timer = window.setTimeout(() => controller.abort(), 20000);
     let navigating = false;
     try {
@@ -65,8 +75,6 @@ export default function RegisterForm({ invite, initialMessage = '' }: { invite: 
         setDraftId(result.draftId);
         setCode('');
         setResendAt(Date.now() + 60000);
-        setStatus('確認コードを送信しました。メールが届かない場合は迷惑メールフォルダもご確認ください。');
-        codeInput.current?.focus();
       } else {
         const expected = `/api/auth/line/start?signup=1&draft=${encodeURIComponent(draftId)}`;
         if (result.next !== expected) throw new Error('登録を最初からやり直してください。');
@@ -83,55 +91,79 @@ export default function RegisterForm({ invite, initialMessage = '' }: { invite: 
     }
   }
 
-  function cancelLine() {
+  function stopPending() {
     pending.current?.abort();
     pending.current = null;
     setBusyAction(null);
+  }
+
+  function backToChoose() {
+    stopPending();
+    setLineStarted(false);
     setDraftId('');
     setCode('');
     setLineError('');
-    setStatus('LINE登録を中断しました。入力内容を確認して、もう一度お進みいただけます。');
-    window.setTimeout(() => nameInput.current?.focus(), 0);
   }
 
-  return <main className="meeting-page meeting-survey meeting-signup tasuki-signup">
-    <header className="meeting-hiru-brand"><strong>{serviceName}</strong><small>仕事でつながる会員サービス</small></header>
-    <h1>あなたの得意を、<br />次の仕事へ。</h1>
-    <section className="meeting-signup-form">
-      <h2>新規会員登録</h2>
-      <p className="meeting-auth-legal">{line.signup ? 'GoogleまたはLINEで登録できます。' : 'Googleアカウントで登録できます。'}招待コードは必要ありません。</p>
-      <p className="meeting-auth-legal">① 本人認証 → ② プロフィールを入力 → ③ 利用開始<br />{line.signup ? 'Google登録では追加の入力は不要です。LINE登録では先にお名前とメールアドレスを入力します。会社名・業種などは登録後に設定できます。' : `お名前・会社名・業種などは、登録後の${serviceName}内で一度だけ入力します。`}</p>
-      <fieldset disabled={busy || !!draftId} className="meeting-registration-profile">
-        <label className="meeting-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span><a href="/terms" target="_blank" rel="noreferrer">利用規約</a>・<a href="/privacy" target="_blank" rel="noreferrer">プライバシーポリシー</a>に同意して登録します。</span></label>
-      </fieldset>
-      {error && <p role="alert" className="meeting-auth-error">{error}</p>}
-      <button type="button" className="meeting-google" disabled={!consent || busy} onClick={() => void run('google')}><GoogleMark />{busyAction === 'google' ? '確認中…' : 'Googleで登録'}</button>
-      {line.signup && <section className="line-register-option" aria-labelledby="line-register-title">
-        <h3 id="line-register-title">LINEで登録する方へ</h3>
-        <p>メール確認のあと、LINEの画面で本人認証します。LINEからお名前・メールアドレスは取得しません。LINEへのお知らせは、まだ送っていません。</p>
-        {!draftId ? <form onSubmit={event => { event.preventDefault(); void run('request'); }}>
-          <fieldset disabled={busy}>
-            <legend>登録するお名前とメールアドレス</legend>
-            <label htmlFor="line-register-name">お名前（必須）<input id="line-register-name" ref={nameInput} autoComplete="name" value={name} maxLength={120} required onChange={event => setName(event.target.value)} /></label>
-            <label htmlFor="line-register-email">メールアドレス（必須）<input id="line-register-email" type="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} maxLength={254} required onChange={event => setEmail(event.target.value)} /></label>
-            <label className="meeting-consent"><input type="checkbox" checked={lineConsent} onChange={event => setLineConsent(event.target.checked)} /><span>{LINE_DATA_DISCLOSURE}</span></label>
-            <label className="meeting-consent"><input type="checkbox" checked={mailConsent} onChange={event => setMailConsent(event.target.checked)} /><span>登録メールでメッセージ・オファー・おすすめ案件のお知らせを受け取る（任意）。希望しない場合も登録できます。</span></label>
-          </fieldset>
-          <button type="submit" className="line-button" disabled={!consent || !lineConsent || busy || remaining > 0}>{busyAction === 'request' ? '確認コードを送信中…' : remaining > 0 ? `${remaining}秒後に再送できます` : 'LINE登録の確認コードを送る'}</button>
-        </form> : <form onSubmit={event => { event.preventDefault(); void run('verify'); }}>
-          <p>入力したメールアドレス<br /><strong style={{ overflowWrap: 'anywhere' }}>{email.trim()}</strong></p>
-          <label htmlFor="line-register-code">メールの6桁の確認コード<input id="line-register-code" ref={codeInput} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} required disabled={busy} aria-describedby="line-code-help" onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
-          <p id="line-code-help">コードは10分間有効です。入力後にLINEの本人認証へ進みます。この時点ではまだ会員登録されません。</p>
-          <button type="submit" className="line-button" disabled={busy || !/^\d{6}$/.test(code)}>{busyAction === 'verify' ? '確認中…' : 'メールを確認してLINEへ進む'}</button>
-          <div className="meeting-auth-actions" style={{ flexWrap: 'wrap', gap: 8 }}><button type="button" disabled={busy || remaining > 0} onClick={() => void run('request')}>{busyAction === 'request' ? '再送中…' : remaining > 0 ? `${remaining}秒後に再送できます` : '確認コードを再送する'}</button></div>
-        </form>}
-        {lineError && <p role="alert" className="meeting-auth-error">{lineError}</p>}
-        {status && <p role="status">{status}</p>}
-        {(draftId || (busyAction !== null && busyAction !== 'google')) && <div className="meeting-auth-actions"><button type="button" onClick={cancelLine}>LINE登録を中断・入力し直す</button></div>}
-        <p>既存アカウントとは自動で統合しません。登録済みのメールアドレスは<a href="/login/member">ログイン画面</a>からお進みください。</p>
-      </section>}
-      <p className="meeting-auth-legal">{line.login ? '登録済みの方は、登録時のGoogleアカウントまたは連携済みのLINEでログインしてください。' : '登録済みの方は、同じGoogleアカウントでお進みください。'}<br /><a href="/login/member">ログインはこちら</a></p>
-      <a href="/login">サービス紹介へ戻る</a>
-    </section>
+  function backToLine() {
+    stopPending();
+    setDraftId('');
+    setCode('');
+    setLineError('');
+  }
+
+  return <main className="tasuki-register">
+    <header className="tasuki-register-brand"><strong>{serviceName}</strong><small>仕事でつながる会員サービス</small></header>
+
+    {step === 'choose' && <>
+      <h1>新規会員登録</h1>
+      <label className="tasuki-register-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} /><span><a href="/terms" target="_blank" rel="noreferrer">利用規約</a>・<a href="/privacy" target="_blank" rel="noreferrer">プライバシーポリシー</a>に同意して登録します。</span></label>
+      {error && <p role="alert" className="tasuki-register-error">{error}</p>}
+      <button type="button" className="tasuki-register-google" aria-label="Googleで登録" disabled={!consent || busy} onClick={() => void run('google')}>
+        <span className="tasuki-register-google-label"><span className="tasuki-register-google-mark"><GoogleMark /></span>{busyAction === 'google' ? '確認中…' : 'Googleで登録'}</span>
+        <small>入力なしで、すぐに登録できます</small>
+      </button>
+      {line.signup && <button type="button" className="tasuki-register-line" aria-label="LINEで登録" disabled={!consent || busy} onClick={() => { setError(''); setLineError(''); setLineStarted(true); }}>
+        <span>LINEで登録</span>
+        <small>お名前とメールアドレスを入力します</small>
+      </button>}
+      <p className="tasuki-register-login"><a href="/login/member">すでに会員の方はこちら（ログイン）</a></p>
+    </>}
+
+    {step === 'line' && <>
+      <button type="button" className="tasuki-register-back" onClick={backToChoose}>‹ 戻る</button>
+      <h1>LINEで登録</h1>
+      <p className="tasuki-register-lead">メールで確認コードをお送りします。</p>
+      <form onSubmit={event => { event.preventDefault(); void run('request'); }}>
+        <fieldset disabled={busy} className="tasuki-register-fields">
+          <label className="tasuki-register-field" htmlFor="line-register-name"><span>お名前 <b className="tasuki-register-required">必須</b></span><input id="line-register-name" ref={nameInput} type="text" autoComplete="name" value={name} maxLength={120} required onChange={event => setName(event.target.value)} /></label>
+          <label className="tasuki-register-field" htmlFor="line-register-email"><span>メールアドレス <b className="tasuki-register-required">必須</b></span><input id="line-register-email" type="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} maxLength={254} required onChange={event => setEmail(event.target.value)} /></label>
+          <label className="tasuki-register-consent"><input type="checkbox" checked={lineConsent} onChange={event => setLineConsent(event.target.checked)} /><span>{LINE_DATA_DISCLOSURE}</span></label>
+          <label className="tasuki-register-consent"><input type="checkbox" checked={mailConsent} onChange={event => setMailConsent(event.target.checked)} /><span>メッセージ・オファー・おすすめ案件のお知らせをメールで受け取る（任意）</span></label>
+        </fieldset>
+        {lineError && <p role="alert" className="tasuki-register-error">{lineError}</p>}
+        <button type="submit" className="tasuki-register-primary" disabled={!consent || !lineConsent || busy || remaining > 0}>{busyAction === 'request' ? '確認コードを送信中…' : remaining > 0 ? `${remaining}秒後に再送できます` : '確認コードを送る'}</button>
+      </form>
+    </>}
+
+    {step === 'code' && <>
+      <button type="button" className="tasuki-register-back" onClick={backToLine}>‹ 戻る</button>
+      <h1>確認コードの入力</h1>
+      <p className="tasuki-register-lead"><strong>{email.trim()}</strong>に<br />6桁の確認コードを送りました。</p>
+      <form onSubmit={event => { event.preventDefault(); void run('verify'); }}>
+        <label className="tasuki-register-field" htmlFor="line-register-code"><span>確認コード</span></label>
+        <div className="tasuki-register-otp">
+          <input id="line-register-code" ref={codeInput} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} required disabled={busy} aria-describedby="line-code-help" onChange={event => setCode(digitsOnly(event.target.value))} onPaste={event => { event.preventDefault(); setCode(digitsOnly(event.clipboardData.getData('text'))); }} />
+          {[0, 1, 2, 3, 4, 5].map(index => <span key={index} aria-hidden="true" className={`${code[index] ? 'is-filled' : ''} ${index === Math.min(code.length, 5) ? 'is-active' : ''}`.trim()}>{code[index] || ''}</span>)}
+        </div>
+        <p id="line-code-help" className="tasuki-register-note">コードは10分間有効です。届かないときは迷惑メールフォルダもご確認ください。</p>
+        {lineError && <p role="alert" className="tasuki-register-error">{lineError}</p>}
+        <button type="submit" className="tasuki-register-primary" disabled={busy || !/^\d{6}$/.test(code)}>{busyAction === 'verify' ? '確認中…' : '確認してLINEへ進む'}</button>
+      </form>
+      <div className="tasuki-register-links">
+        <button type="button" disabled={busy || remaining > 0} onClick={() => void run('request')}>{busyAction === 'request' ? '再送中…' : remaining > 0 ? `${remaining}秒後に再送できます` : '確認コードを再送する'}</button>
+        <button type="button" disabled={busy} onClick={backToLine}>メールアドレスを直す</button>
+      </div>
+    </>}
   </main>;
 }
