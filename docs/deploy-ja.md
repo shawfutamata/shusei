@@ -62,7 +62,7 @@ npx wrangler secret put STRIPE_PRICE_STANDARD
 | `STRIPE_PRICE_STANDARD_YEAR` | 年払いが出ないだけ（月払いは動く） | 任意 |
 | `STRIPE_WEBHOOK_SECRET` | 支払いは通るが**掲載が始まらない**（`active` にならない） | `STRIPE_SECRET_KEY` と同時 |
 | `RESEND_API_KEY` / `AUTH_FROM_EMAIL` | 6桁コードのメールが送れない | フェーズ2 |
-| `REVIEW_AUTH_EMAIL` / `REVIEW_AUTH_CODE` | 審査担当者がログインできない | ストア提出時 |
+| `REVIEW_AUTH_EMAIL` / `REVIEW_AUTH_CODE` | 審査担当者がアプリとWebでログインできない。片方だけでも経路は閉じる | ストア提出時 |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Webプッシュが出ないだけ | 任意 |
 
 **`AUTH_CODE_PEPPER` を後から変えない。** 変えると、発行ずみのセッションが全部無効になり、会員は次に開いたときログインし直しになる。

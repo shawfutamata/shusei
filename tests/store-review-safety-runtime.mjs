@@ -1,5 +1,6 @@
 import { Miniflare } from 'miniflare';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -18,8 +19,8 @@ await build({
   banner: { js: 'var __dirname = ""; var __filename = "";' },
 });
 
-const reviewEmail = 'review-fixture@example.test';
-const reviewCode = '246810';
+const reviewEmail = `review-${randomBytes(6).toString('hex')}@example.test`;
+const reviewCode = String(randomBytes(3).readUIntBE(0, 3) % 1_000_000).padStart(6, '0');
 const mf = new Miniflare({
   modules: true,
   modulesRoot: dir,

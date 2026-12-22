@@ -1,0 +1,69 @@
+import { ensureDatabase, getMobileSessionAccess, requestMobileAuthCode, verifyMobileAuthCode } from '../db/data';
+import { isAdminEmail } from '../app/admin-emails';
+import { requestAccountDeletion } from '../db/moderation';
+import { env } from 'cloudflare:workers';
+
+const worker = { async fetch(request: Request) {
+  try {
+    await ensureDatabase();
+    const body = await request.json() as Record<string, string>;
+    if (body.action === 'seed-member') {
+      const now = new Date().toISOString();
+      await env.DB.prepare(`INSERT INTO members (id, email, display_name, membership_status, created_at, terms_agreed_at)
+        VALUES (?, ?, ?, 'active', ?, ?)`).bind(body.id, body.email, body.id, now, now).run();
+      return Response.json({ ok: true });
+    }
+    if (body.action === 'request') {
+      await requestMobileAuthCode(body.email);
+      return Response.json({ ok: true });
+    }
+    if (body.action === 'verify') {
+      const session = await verifyMobileAuthCode(body.email, body.code);
+      const access = await getMobileSessionAccess(session.token);
+      return Response.json({
+        ok: Boolean(session.token),
+        admin: isAdminEmail(session.user.email),
+        canUseApp: Boolean(access?.membership.canUseApp),
+        userId: session.user.userId,
+      });
+    }
+    if (body.action === 'admin') {
+      return Response.json({ admin: isAdminEmail(body.email) });
+    }
+    if (body.action === 'attempts') {
+      const row = await env.DB.prepare('SELECT attempts FROM mobile_auth_codes WHERE email = ?').bind(body.email).first<{ attempts: number }>();
+      return Response.json({ attempts: row?.attempts ?? null });
+    }
+    if (body.action === 'expire-code') {
+      await env.DB.prepare('UPDATE mobile_auth_codes SET expires_at = ? WHERE email = ?')
+        .bind(new Date(Date.now() - 1000).toISOString(), body.email).run();
+      return Response.json({ ok: true });
+    }
+    if (body.action === 'member') {
+      const row = await env.DB.prepare('SELECT id, membership_status AS status, display_name AS displayName, invite_code AS inviteCode FROM members WHERE email = ?')
+        .bind(body.email).first();
+      return Response.json({ member: row });
+    }
+    if (body.action === 'delete') {
+      const member = await env.DB.prepare('SELECT id, email, display_name AS displayName FROM members WHERE email = ?')
+        .bind(body.email).first<{ id: string; email: string; displayName: string }>();
+      if (!member) return Response.json({ error: 'missing' }, { status: 400 });
+      return Response.json(await requestAccountDeletion({ userId: member.id, email: member.email, displayName: member.displayName, fullName: member.displayName }));
+    }
+    if (body.action === 'share-and-delete') {
+      const member = await env.DB.prepare('SELECT id, email, display_name AS displayName FROM members WHERE email = ?')
+        .bind(body.email).first<{ id: string; email: string; displayName: string }>();
+      if (!member) return Response.json({ error: 'missing' }, { status: 400 });
+      await env.DB.prepare(`INSERT INTO members (id, email, display_name, membership_status, created_at)
+        VALUES ('peer', 'peer@example.test', 'peer', 'active', ?)`).bind(new Date().toISOString()).run();
+      await env.DB.prepare(`INSERT INTO direct_messages (id, pair_key, sender_id, recipient_id, body, created_at)
+        VALUES ('review-dm', ?, ?, 'peer', 'hello', ?)`).bind(`${member.id}:peer`, member.id, new Date().toISOString()).run();
+      return Response.json(await requestAccountDeletion({ userId: member.id, email: member.email, displayName: member.displayName, fullName: member.displayName }));
+    }
+    return Response.json({ error: 'unknown' }, { status: 400 });
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : 'Error' }, { status: 400 });
+  }
+} };
+
+export default worker;
