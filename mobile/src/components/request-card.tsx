@@ -16,18 +16,10 @@ export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite }:
     <Pressable style={[styles.card, !open && styles.closed, highlighted && styles.highlighted]} onPress={onOpen} disabled={!onOpen} accessibilityRole="button">
       <View style={styles.row}>
         <View style={styles.main}>
-          <View style={styles.top}>
-            <View style={styles.badges}>
-              <Text style={[styles.kind, intent.tone === 'project' ? styles.project : styles.collab]}>{intent.label}</Text>
-              {item.sample && <Text style={styles.sample}>サンプル</Text>}
-              {isNewPost(item.createdAt) && open && <Text style={styles.fresh}>NEW</Text>}
-            </View>
-            <View style={styles.actions}>
-              <Text style={[styles.deadline, !open && styles.ended]}>{listingCardStatusLabel(item)}</Text>
-              <Pressable style={[styles.heart, favorite && styles.heartOn]} onPress={onFavorite} hitSlop={8} accessibilityLabel={favorite ? 'お気に入りから外す' : 'お気に入りに保存'}>
-                <Text style={{ color: favorite ? '#EF4F72' : '#A6B0BF', fontSize: 15 }}>♥</Text>
-              </Pressable>
-            </View>
+          <View style={styles.badges}>
+            <Text style={[styles.kind, intent.tone === 'project' ? styles.project : styles.collab]}>{intent.label}</Text>
+            {item.sample && <Text style={styles.sample}>サンプル</Text>}
+            {isNewPost(item.createdAt) && open && <Text style={styles.fresh}>NEW</Text>}
           </View>
           <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
           <Text style={styles.facts} numberOfLines={1}>
@@ -36,14 +28,23 @@ export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite }:
             {item.industryTags.slice(0, 2).map((tag) => <Text key={tag} style={styles.tag}>{`  ${tag}`}</Text>)}
           </Text>
         </View>
+        {/* 3:2の案件画像は見出し文字が入ることが多い。正方形でも切らず、余白で収める。 */}
         {item.thumbUrl
-          ? <RemoteImage path={item.thumbUrl} style={styles.thumb} alt="" />
+          ? <RemoteImage path={item.thumbUrl} style={styles.thumb} contentFit="contain" alt="" />
           : <RequestFallbackCover industryTags={item.industryTags} size="thumb" />}
       </View>
       <View style={styles.foot}>
-        <View style={styles.avatar}>{item.authorAvatarUrl ? <RemoteImage path={item.authorAvatarUrl} style={styles.avatarImage} alt="" /> : <Text style={styles.avatarText}>{item.authorName.slice(0, 1)}</Text>}</View>
-        <Text style={styles.name} numberOfLines={1}>{item.authorName}</Text>
-        <Text style={styles.company} numberOfLines={1}>{item.authorCompany || '会社名未設定'}</Text>
+        <View style={styles.author}>
+          <View style={styles.avatar}>{item.authorAvatarUrl ? <RemoteImage path={item.authorAvatarUrl} style={styles.avatarImage} alt="" /> : <Text style={styles.avatarText}>{item.authorName.slice(0, 1)}</Text>}</View>
+          <Text style={styles.name} numberOfLines={1}>{item.authorName}</Text>
+          <Text style={styles.company} numberOfLines={1}>{item.authorCompany || '会社名未設定'}</Text>
+        </View>
+        <View style={styles.actions}>
+          <Text style={[styles.deadline, !open && styles.ended]}>{listingCardStatusLabel(item)}</Text>
+          <Pressable style={[styles.heart, favorite && styles.heartOn]} onPress={onFavorite} hitSlop={8} accessibilityLabel={favorite ? 'お気に入りから外す' : 'お気に入りに保存'}>
+            <Text style={{ color: favorite ? '#EF4F72' : '#A6B0BF', fontSize: 15 }}>♥</Text>
+          </Pressable>
+        </View>
       </View>
     </Pressable>
   );
@@ -55,28 +56,28 @@ const styles = StyleSheet.create({
   highlighted: { borderColor: AppColors.blue },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   main: { flex: 1, minWidth: 0 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  badges: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   kind: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, fontSize: 10, fontWeight: '800' },
   project: { color: '#0F5FC4', backgroundColor: '#EAF1FF' },
   collab: { color: '#087E8B', backgroundColor: '#E4F7F9' },
   sample: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, backgroundColor: '#EEF1F6', color: '#5C6B82', fontSize: 10, fontWeight: '800' },
   fresh: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, backgroundColor: '#D92D20', color: '#fff', fontSize: 10, fontWeight: '900' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  deadline: { color: AppColors.accentInk, fontSize: 11, fontWeight: '800' },
-  ended: { color: '#8B97AA' },
-  heart: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: '#F0F4F9' },
-  heartOn: { backgroundColor: '#FFF0F3' },
   title: { marginTop: 6, color: AppColors.ink, fontSize: 15, lineHeight: 21, fontWeight: '900' },
   facts: { marginTop: 8 },
   budget: { color: '#0F5FC4', fontSize: 12, fontWeight: '900' },
   area: { color: '#7B899D', fontSize: 10, fontWeight: '800' },
   tag: { overflow: 'hidden', color: '#446AAB', fontSize: 10, fontWeight: '900' },
-  thumb: { width: 96, height: 64, borderRadius: 10, backgroundColor: '#EEF2F8' },
-  foot: { marginTop: 8, paddingTop: 8, flexDirection: 'row', alignItems: 'center', gap: 7, borderTopWidth: 1, borderTopColor: '#F1F4F8' },
+  thumb: { width: 110, height: 110, borderRadius: 10, backgroundColor: '#EEF2F8' },
+  foot: { marginTop: 8, paddingTop: 8, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: '#F1F4F8' },
+  author: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 7 },
   avatar: { width: 26, height: 26, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#E9F0FB' },
   avatarImage: { width: 26, height: 26 },
   avatarText: { color: '#41638F', fontSize: 10, fontWeight: '800' },
-  name: { color: '#243B5C', fontSize: 11, fontWeight: '900' },
-  company: { flex: 1, color: '#8B97AA', fontSize: 10, fontWeight: '700' },
+  name: { flexShrink: 1, minWidth: 0, color: '#243B5C', fontSize: 11, fontWeight: '900' },
+  company: { flex: 1, minWidth: 0, color: '#8B97AA', fontSize: 10, fontWeight: '700' },
+  actions: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  deadline: { color: AppColors.accentInk, fontSize: 11, fontWeight: '800' },
+  ended: { color: '#8B97AA' },
+  heart: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: '#F0F4F9' },
+  heartOn: { backgroundColor: '#FFF0F3' },
 });

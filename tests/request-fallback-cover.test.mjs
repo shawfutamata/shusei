@@ -49,6 +49,10 @@ assert.doesNotMatch(cards, /homeFallback/);
 const listCard = source('../mobile/src/components/request-card.tsx');
 assert.match(listCard, /RequestFallbackCover/);
 assert.match(listCard, /size="thumb"/);
+assert.match(cover, /thumb: \{ width: 110, height: 110/);
+assert.match(cover, /iconThumb: \{ width: 32, height: 32 \}/);
+assert.match(css, /board-listing-card \.need-thumb-fallback/);
+assert.match(css, /request-fallback-03b\.webp/);
 
 const detail = source('../mobile/src/app/request\/\[id\]\.tsx');
 assert.match(detail, /RequestFallbackCover/);

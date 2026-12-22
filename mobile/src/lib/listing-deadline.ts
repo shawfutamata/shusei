@@ -22,7 +22,7 @@ export function recruitmentStatusLabel(item: { status: string; deadline: string 
   return isRecruiting(item, today) ? '募集中' : '募集終了';
 }
 
-/** 案件カード右上の状態。無期限は募集中、期限ありは 〜M/Dまで、終了は募集終了。 */
+/** 案件カードの状態。無期限は募集中、期限ありは 〜M/Dまで、終了は募集終了。 */
 export function listingCardStatusLabel(item: { status: string; deadline: string }, today = new Date().toISOString().slice(0, 10)) {
   if (!isRecruiting(item, today)) return '募集終了';
   if (isUnlimitedListingDeadline(item.deadline)) return '募集中';
