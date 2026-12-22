@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { lineSignupReady } from '@/app/line-auth';
-import { allowLineSignupSubmission, LINE_SIGNUP_BROWSER_COOKIE, requestLineSignup, verifyLineSignup } from '@/db/line-signup';
+import { isMobileLineSignupClient, lineLiffId, lineLiffReady, lineSignupReady } from '@/app/line-auth';
+import { allowLineSignupSubmission, issueLineSignupHandoff, isSafeLineSignupNext, LINE_SIGNUP_BROWSER_COOKIE, lineLiffSignupUrl, lineSignupStartPath, startLineSignup } from '@/db/line-signup';
 
 const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 export async function POST(request: Request) {
@@ -8,18 +8,19 @@ export async function POST(request: Request) {
   if (!lineSignupReady()) return NextResponse.json({ error: 'LINE登録は現在ご利用いただけません。' }, { status: 503, headers });
   try {
     const body = await boundedJson(request);
-    if (body.action !== 'request' && body.action !== 'verify') throw new Error('登録操作を確認してください。');
-    if (!await allowLineSignupSubmission(request.headers.get('cf-connecting-ip') || 'local', body.action)) return NextResponse.json({ error: '操作が集中しています。10分ほど待ってから再試行してください。' }, { status: 429, headers });
+    if (body.action !== 'start' && body.action !== 'request') throw new Error('登録操作を確認してください。');
+    if (!await allowLineSignupSubmission(request.headers.get('cf-connecting-ip') || 'local', 'start')) return NextResponse.json({ error: '操作が集中しています。10分ほど待ってから再試行してください。' }, { status: 429, headers });
     const browser = request.headers.get('cookie')?.split(';').map(value => value.trim()).find(value => value.startsWith(`${LINE_SIGNUP_BROWSER_COOKIE}=`))?.slice(LINE_SIGNUP_BROWSER_COOKIE.length + 1) || '';
-    if (body.action === 'request') {
-      const result = await requestLineSignup({ name: body.name, email: body.email, invite: body.invite, consent: body.consent, lineConsent: body.lineConsent, mailConsent: body.mailConsent, draftId: body.draftId }, browser);
-      const response = NextResponse.json({ draftId: result.draftId }, { headers });
-      response.cookies.set(LINE_SIGNUP_BROWSER_COOKIE, result.browserToken, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 1200 });
-      return response;
-    }
-    if (typeof body.draftId !== 'string' || typeof body.code !== 'string') throw new Error('6桁の確認コードを入力してください。');
-    await verifyLineSignup(body.draftId, browser, body.code);
-    return NextResponse.json({ next: `/api/auth/line/start?signup=1&draft=${encodeURIComponent(body.draftId)}` }, { headers });
+    const result = await startLineSignup({ name: body.name, email: body.email, invite: body.invite, consent: body.consent, lineConsent: body.lineConsent, mailConsent: body.mailConsent, draftId: body.draftId }, browser);
+    const mobile = isMobileLineSignupClient(request.headers.get('user-agent') || '');
+    const liffId = lineLiffId();
+    const next = mobile && lineLiffReady()
+      ? lineLiffSignupUrl(liffId, await issueLineSignupHandoff(result.draftId))
+      : lineSignupStartPath(result.draftId);
+    if (!isSafeLineSignupNext(next)) throw new Error('登録を最初からやり直してください。');
+    const response = NextResponse.json({ draftId: result.draftId, next }, { headers });
+    response.cookies.set(LINE_SIGNUP_BROWSER_COOKIE, result.browserToken, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 1200 });
+    return response;
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : '登録できませんでした。' }, { status: 400, headers });
   }

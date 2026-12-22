@@ -47,7 +47,7 @@ export const lineStatements = [
     member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE, purpose TEXT NOT NULL,
     code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, requested_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
   )`,
-  // 本人が入力した登録情報はメール確認とLINE認証が揃うまで会員情報へ移さない。
+  // 本人が入力した登録情報はLINE認証が揃うまで会員情報へ移さない。確認コード列は旧行互換のため残す。
   `CREATE TABLE IF NOT EXISTS line_signup_drafts (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, invite TEXT NOT NULL DEFAULT '',
     mail_consent INTEGER NOT NULL DEFAULT 0, consent_version TEXT NOT NULL, consent_at TEXT NOT NULL,
@@ -55,6 +55,12 @@ export const lineStatements = [
     expires_at INTEGER NOT NULL, requested_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
     verified_at INTEGER NOT NULL DEFAULT 0, consumed_at INTEGER NOT NULL DEFAULT 0
   )`,
+  // LINEアプリへ切り替わると元ブラウザのCookieが届かない。平文チケットは渡さずハッシュだけ残す。
+  `CREATE TABLE IF NOT EXISTS line_signup_handoffs (
+    token_hash TEXT PRIMARY KEY, draft_id TEXT NOT NULL, expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL, consumed_at INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE INDEX IF NOT EXISTS line_signup_handoffs_draft ON line_signup_handoffs(draft_id)`,
   `CREATE TABLE IF NOT EXISTS line_privacy_grants (
     token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
     purpose TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL

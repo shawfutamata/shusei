@@ -1414,6 +1414,7 @@ export async function deleteMobileAccount(user: SessionUser) {
     'DELETE FROM line_notification_outbox WHERE member_id = ?1',
     // 専用LINE登録draftは本人が確認したメールに結び付く。先に対応OAuthを失効させる。
     'DELETE FROM line_oauth_flows WHERE draft_id IN (SELECT id FROM line_signup_drafts WHERE email = (SELECT email FROM members WHERE id = ?1))',
+    'DELETE FROM line_signup_handoffs WHERE draft_id IN (SELECT id FROM line_signup_drafts WHERE email = (SELECT email FROM members WHERE id = ?1))',
     'DELETE FROM line_signup_drafts WHERE email = (SELECT email FROM members WHERE id = ?1)',
     // member_idが空のフローでも、本人のセッションに結び付いたものは失効する。
     'DELETE FROM line_oauth_flows WHERE (member_id = ?1 OR session_hash IN (SELECT token_hash FROM mobile_sessions WHERE member_id = ?1) OR session_hash IN (SELECT token_hash FROM line_sessions WHERE member_id = ?1))',

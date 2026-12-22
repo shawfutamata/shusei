@@ -2,11 +2,11 @@
 import { useEffect, useState } from 'react';
 import './line.css';
 export function useLineAvailability() {
-  const [config, setConfig] = useState({ login: false, signup: false });
+  const [config, setConfig] = useState({ login: false, signup: false, liff: false });
   useEffect(() => {
     const controller = new AbortController();
     void fetch('/api/auth/line/config', { cache: 'no-store', signal: controller.signal })
-      .then(async r => r.ok ? await r.json() as { login?: boolean; signup?: boolean } : null).then(data => { if (data) setConfig({ login: data.login === true, signup: data.signup === true }); }).catch(() => undefined);
+      .then(async r => r.ok ? await r.json() as { login?: boolean; signup?: boolean; liff?: boolean } : null).then(data => { if (data) setConfig({ login: data.login === true, signup: data.signup === true, liff: data.liff === true }); }).catch(() => undefined);
     return () => controller.abort();
   }, []);
   return config;

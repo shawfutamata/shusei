@@ -133,7 +133,7 @@ try {
   assert.equal(unknownBack.searchParams.get('code'), null);
   email = 'member@example.com';
 
-  assert.deepEqual(await (await fetch('/api/auth/line/config')).json(), { login: true, signup: false });
+  assert.deepEqual(await (await fetch('/api/auth/line/config')).json(), { login: true, signup: false, liff: false, liffId: '' });
   const lineState = appState(3);
   const lineStart = await fetch(`/api/auth/line/start?client=app&app_state=${lineState}&return_to=${encodeURIComponent('https://evil.example')}`, { headers: { 'cf-connecting-ip': 'line-mobile-1' } });
   assert.equal(lineStart.status, 303);

@@ -39,7 +39,7 @@ try{
  const formStart=async(jar,action='link',origin=base)=>{const form=new FormData();form.set('action',action);form.set('consent','yes');form.set('message','yes');form.set('offer','yes');return fetch('/api/auth/line/start',{method:'POST',headers:{origin,cookie:jar,'cf-connecting-ip':'test-'+ip++},body:form});};
  const google=async()=>{const first=await fetch('/api/auth/google/start');const url=new URL(first.headers.get('location'));const result=await fetch('/api/auth/google/callback?state='+url.searchParams.get('state')+'&code=fake',{headers:{cookie:first.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ')}});return cookie(result,'member_session');};
 
- assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false});
+ assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false,liff:false,liffId:''});
  assert.equal((await fetch('/settings/line/check')).status,404);
  await post('/api/register',{action:'draft',consent:true});
  for(const [id,email] of [['existing','existing@example.com'],['other','other@example.com']]) await db.prepare("INSERT INTO members(id,email,display_name,membership_status,created_at,company) VALUES(?,?,'既存会員','active',?,'既存の会社')").bind(id,email,new Date().toISOString()).run();
@@ -100,7 +100,7 @@ try{
  assert.equal((await post('/api/admin/line-test',{action:'send',slot:2,confirm:true},ownerCookie)).status,404);
  assert.deepEqual(await db.prepare("SELECT * FROM line_accounts WHERE member_id='other'").first(),otherBefore,'all other-account fields unchanged');
  assert.equal(pushCalls,0);assert.equal(mails.length,0);assert.equal(deauthCalls,0);
- assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false});
+ assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false,liff:false,liffId:''});
  // 一般linkに診断オプションが漏れないことを架空DBで確認。
  await db.prepare("DELETE FROM line_accounts WHERE member_id='existing'").run();
  await db.prepare("DELETE FROM line_authorizations WHERE member_id='existing'").run();

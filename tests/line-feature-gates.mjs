@@ -35,8 +35,9 @@ try {
   for (const name of ['LINE_LOGIN_CHANNEL_ID', 'LINE_LOGIN_CHANNEL_SECRET', 'LINE_PROVIDER_ID', 'LINE_TOKEN_ENCRYPTION_KEY', 'LINE_TOKEN_KEY_VERSION']) {
     cases.push([`missing ${name}`, { ...full, [name]: '' }, disabled]);
   }
-  for (const name of ['RESEND_API_KEY', 'AUTH_FROM_EMAIL', 'AUTH_CODE_PEPPER']) {
-    cases.push([`missing ${name}`, { ...full, [name]: '' }, expected(true, true, false, true)]);
+  cases.push(['missing AUTH_CODE_PEPPER', { ...full, AUTH_CODE_PEPPER: '' }, expected(true, true, false, true)]);
+  for (const name of ['RESEND_API_KEY', 'AUTH_FROM_EMAIL']) {
+    cases.push([`missing ${name} still allows LINE signup`, { ...full, [name]: '' }, expected(true, true, true, true)]);
   }
   for (const name of ['LINE_MESSAGING_PROVIDER_ID', 'LINE_MESSAGING_CHANNEL_TOKEN', 'LINE_MESSAGING_CHANNEL_SECRET', 'LINE_BOT_USER_ID']) {
     cases.push([`missing ${name}`, { ...full, [name]: '' }, expected(true, true, true, false)]);

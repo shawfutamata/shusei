@@ -81,7 +81,7 @@ export async function registerWithLine(identity: LineIdentity, draftId: string) 
   const draft = await verifiedLineSignup(draftId);
   if (!draft) throw new Error('line_draft');
   const email = draft.email;
-  // TASUKIでメール確認済みでも、登録済み会員をこの新規登録入口で自動統合しない。
+  // 入力済みのメールでも、登録済み会員をこの新規登録入口で自動統合しない。
   if (await env.DB.prepare('SELECT id FROM members WHERE email=?').bind(email).first()) throw new Error('line_existing');
   if (await env.DB.prepare('SELECT member_id FROM line_accounts WHERE provider_id=? AND line_user_id=?').bind(env.LINE_PROVIDER_ID, identity.sub).first()) throw new Error('line_existing');
   const inviter = draft.invite ? await findInviterByCode(draft.invite) : null;
