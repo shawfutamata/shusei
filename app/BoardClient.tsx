@@ -2,6 +2,7 @@
 
 import { requestLinkUrl } from './request-link';
 import LineConnectionCard from './LineConnectionCard';
+import { AccountDeletionPanel, BlockedMembersPanel, MemberSafetyActions, TermsAgreePanel } from './SafetyActions';
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import IndustryPicker from './IndustryPicker';
 import { workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from './work-intent';
@@ -258,7 +259,7 @@ function weekdayOf(date: string) {
 }
 
 /** 下のメニューの「マイページ」の中で行き来する画面。 */
-type MyTab = HomeBoardTab | 'search' | 'messages' | 'mypage' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback';
+type MyTab = HomeBoardTab | 'search' | 'messages' | 'mypage' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback' | 'blocks' | 'delete';
 
 /** マイページの「自分の投稿」に出す1件。掲示板の一覧とは別に読む。 */
 type MyRequest = {
@@ -403,7 +404,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [cropping, setCropping] = useState(false);
   /** 選んだ写真が端末で読めるか確かめているあいだ。大きい写真だと少し待つ。 */
   const [photoChecking, setPhotoChecking] = useState(false);
-  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'perks' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | 'keywordSettings' | null>(initialRequest ? 'detail' : initialMemberId ? 'member' : initialPost ? 'request' : null);
+  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'perks' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | 'keywordSettings' | 'terms' | null>(initialRequest ? 'detail' : initialMemberId ? 'member' : initialPost ? 'request' : null);
   /**
    * オファーの種類。**知り合いの紹介は無料、自社で請け負う（受注）は有料。**
    * 画面はここで出し分けるだけで、実際に止めているのは `createIntroduction()`。
@@ -1153,6 +1154,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }
 
   function beginRequest() {
+    if (!stats.termsAgreedAt) { setModal('terms'); return; }
     setEditingRequest(null); setRequestIndustries([]); clearRequestPhoto(); removeRequestVideo();
     setRequestDetail(false);
     setModal('request');
@@ -2420,8 +2422,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </HomeShelf>
 
         <button className="mypage-howto" onClick={() => setTutorial(true)}>使い方をもう一度見る</button>
+        <button className="mypage-howto" onClick={() => goTab('blocks')}>ブロックした会員を見る</button>
+        <button className="mypage-howto" onClick={() => goTab('delete')}>アカウント削除を依頼する</button>
         <LegalLinks />
-      </section> : activeTab === 'offers' ? <section className="profile-page" aria-labelledby="offers-title">
+      </section> : activeTab === 'blocks' ? <section className="profile-page"><BlockedMembersPanel /><button className="profile-back" onClick={showMyPage}>マイページへ戻る</button></section> : activeTab === 'delete' ? <section className="profile-page"><AccountDeletionPanel /><button className="profile-back" onClick={showMyPage}>マイページへ戻る</button></section> : activeTab === 'offers' ? <section className="profile-page" aria-labelledby="offers-title">
         <header className="profile-page-heading"><p>OFFERS</p><h1 id="offers-title">オファーのやり取り</h1><span>届いたオファーと、あなたが出したオファーです。相手とそのままやり取りできます。</span></header>
         <ReceivedIntroductions onUpgrade={() => goTab('plan')} />
         <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
@@ -3156,6 +3160,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <button className="submit-button member-message" onClick={() => messageMember(memberProfile)}>
             {memberProfile.displayName}さんにメッセージを送る
           </button>
+          {memberProfile.id !== stats.memberId && <MemberSafetyActions memberId={memberProfile.id} memberName={memberProfile.displayName} onBlocked={() => { setModal(null); setMemberProfile(null); showToast('ブロックしました。この方の案件とメッセージは表示されません。'); void refreshBoard(); }} />}
           {!!memberProfile.facebookUrl && <FacebookLink url={memberProfile.facebookUrl} name={memberProfile.displayName} />}
           <section className="member-requests">
             <h3>いま出している案件<span>{memberProfile.requests.length}件</span></h3>
@@ -3428,6 +3433,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           {selected.mine && <button type="button" onClick={() => { setSelected(null); setModal('responses'); }}>届いたオファーを見る</button>}
         </div>}
       </article></Modal>}
+      {modal === 'terms' && <Modal title="利用規約への同意" lead="投稿の前に、禁止事項を確認してください。" onClose={() => setModal(null)}>
+        <TermsAgreePanel onAgreed={() => { setStats((current) => ({ ...current, termsAgreedAt: new Date().toISOString() })); setEditingRequest(null); setRequestIndustries([]); clearRequestPhoto(); removeRequestVideo(); setRequestDetail(false); setModal('request'); }} />
+      </Modal>}
+
       {modal === 'report' && selected && <Modal title="この案件への異議申し立て" lead="内容を運営が確認します。申し立てたことや、申し立てた方のお名前は投稿者には表示されません。" onClose={() => setModal('detail')}>
         {reportSent ? <div className="report-success"><b>運営へ送信しました</b><p>内容を確認し、必要に応じて掲載停止などの対応を行います。</p><button onClick={() => setModal('detail')}>案件へ戻る</button></div>
           : <form className="form report-form" onSubmit={submitRequestReport}>

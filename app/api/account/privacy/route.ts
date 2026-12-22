@@ -20,7 +20,7 @@ export async function POST(request:Request) {
     const jar=await cookies(), priorToken=jar.get(LINE_PRIVACY_COOKIE)?.value||(bearer&&typeof body.grant==='string'?body.grant:'');
     const prior=await readLinePrivacyGrant(priorToken,purpose);
     if(body.action==='cancel') { if(prior)await removeLinePrivacyGrants(prior.memberId,purpose);const response=NextResponse.json({canceled:true},{headers});setGrantCookie(response,'');return response; }
-    if(purpose==='withdraw'&&env.ACCOUNT_ERASURE_ENABLED!=='true')throw new Error('オンライン退会は準備中です。運営窓口に退会・削除をご依頼ください。');
+    // 削除依頼は全員が出せる。すぐ消せる場合だけ完了し、残す記録があるときは受付として残す。
     const token=bearer||await getSessionCookieToken(), access=token?await getMobileSessionAccess(token,{skipLineAuthorization:true}):null;
     const email=typeof body.email==='string'?body.email.trim().toLowerCase():'';
     const member=email?/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&email.length<=254?await env.DB.prepare('SELECT id,email,display_name FROM members WHERE lower(email)=? LIMIT 1').bind(email).first<{id:string;email:string;display_name:string}>():null:access?{id:access.user.userId,email:access.user.email,display_name:access.user.displayName}:null;

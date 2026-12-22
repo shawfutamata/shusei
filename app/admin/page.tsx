@@ -2,6 +2,7 @@ import { adminMeetingSummaries } from '@/db/meetings';
 import { isAdminEmail } from '@/app/admin-auth';
 import { getAppAccess } from '@/app/app-auth';
 import { adminAds, adminFeedback, adminMatchingSurveys, adminMembers, adminRequestReports, adminRequests, adminSummary } from '@/db/admin';
+import { adminDeletionRequests, adminMemberReports } from '@/db/moderation';
 import { gachaSummary } from '@/db/data';
 import { serviceName } from '@/app/brand';
 import {getMeetingAdmin} from '@/app/meeting-admin-auth';
@@ -40,9 +41,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     </main>;
   }
 
-  const [summary, members, requests, ads, feedback, reports, surveys, gacha, meetings] = await Promise.all([
-    adminSummary(true), adminMembers('', 200, true), adminRequests('', 200, true), adminAds(100, true), adminFeedback(100, true), adminRequestReports(200, true), adminMatchingSurveys(200, true), gachaSummary(true), adminMeetingSummaries(undefined, true),
+  const [summary, members, requests, ads, feedback, reports, surveys, gacha, meetings, memberReports, deletions] = await Promise.all([
+    adminSummary(true), adminMembers('', 200, true), adminRequests('', 200, true), adminAds(100, true), adminFeedback(100, true), adminRequestReports(200, true), adminMatchingSurveys(200, true), gachaSummary(true), adminMeetingSummaries(undefined, true), adminMemberReports(200, true), adminDeletionRequests(200, true),
   ]);
   return <AdminClient adminName={admin.displayName} adminEmail={admin.email} serviceName={serviceName}
-    initialTab={(await searchParams).tab} initialEventId={(await searchParams).event} initialMeetingView={(await searchParams).view} initial={{ summary, members, requests, ads, feedback, reports, surveys, gacha, meetings }} />;
+    initialTab={(await searchParams).tab} initialEventId={(await searchParams).event} initialMeetingView={(await searchParams).view} initial={{ summary, members, requests, ads, feedback, reports, surveys, gacha, meetings, memberReports, deletions }} />;
 }

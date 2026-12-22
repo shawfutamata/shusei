@@ -193,9 +193,9 @@ function NoAccessScreen() {
   const { user, membership, signOut, deleteAccount } = useAuth();
   const [busy, setBusy] = useState(false);
   function confirmDelete() {
-    Alert.alert('アカウントを削除', 'プロフィール、投稿、紹介、登録した画像、通知設定をすべて削除します。元に戻せません。', [
+    Alert.alert('アカウント削除を依頼しますか？', 'すぐに消せる場合は削除します。残す必要のある記録がある場合は、依頼を受け付けて運営が確認します。元に戻せません。', [
       { text: 'キャンセル', style: 'cancel' },
-      { text: '削除する', style: 'destructive', onPress: () => { setBusy(true); deleteAccount().catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : '通信に失敗しました。')).finally(() => setBusy(false)); } },
+      { text: '削除を依頼する', style: 'destructive', onPress: () => { setBusy(true); deleteAccount().then((result) => Alert.alert(result.pending ? '削除の依頼を受け付けました' : '削除しました', result.message)).catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : '通信に失敗しました。')).finally(() => setBusy(false)); } },
     ]);
   }
   return (

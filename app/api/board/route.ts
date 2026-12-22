@@ -10,7 +10,7 @@ import { resolveWorkPost } from '@/app/work-intent';
 import { VIDEO_MAX_BYTES } from '@/app/compress-video';
 import { isIndustry } from '@/app/industry-options';
 import { descriptionLimit } from '@/app/rank-perks';
-import { hasExternalCommunitySolicitation, requestPostingRule } from '@/app/request-policy';
+import { objectionableContentMessage } from '@/app/request-policy';
 
 // 画像は投稿する人の端末で縮小してから送る。ここでは受け取るだけで変換しない。
 // 一覧用は長辺480px・詳細用は長辺1400pxを想定していて、この上限は
@@ -63,8 +63,9 @@ export async function POST(request: Request) {
   if (!direction || !title) {
     return NextResponse.json({ error: '「仕事を出す」か「仕事を探す」を選び、タイトルを入力してください。' }, { status: 400 });
   }
-  if (hasExternalCommunitySolicitation(`${title}\n${description}`)) {
-    return NextResponse.json({ error: requestPostingRule }, { status: 400 });
+  const blockedPost = objectionableContentMessage(`${title}\n${description}`);
+  if (blockedPost) {
+    return NextResponse.json({ error: blockedPost }, { status: 400 });
   }
   // 予算を決めていない人は「応相談」。期限を決めていない人は30日後。
   const filledBand = budgetBand || 'negotiable';

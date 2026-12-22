@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import type { IntroductionMessage } from '@/db/data';
 import { messageImage } from './resize-image';
 import { MESSAGE_IMAGE_DAYS } from './message-options';
+import { MessageReportButton } from './SafetyActions';
 
 /**
  * オファー1件ごとのやり取り。**投稿者とオファーした人の2人だけ**が読み書きできる。
@@ -164,6 +165,7 @@ export default function IntroductionChat({ introductionId, partnerName, heading 
                 {/* 消せるのは自分が送ったものだけ。相手の発言は消せない。 */}
                 {message.mine && <button type="button" className="chat-delete"
                   onClick={() => setDeleting(message)}>削除</button>}
+                {!message.mine && <MessageReportButton messageId={message.id} />}
               </small>
             </div>
           </li>;

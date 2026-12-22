@@ -5,7 +5,7 @@ import { toBudgetBand } from '@/app/budget-options';
 import { resolveWorkPost } from '@/app/work-intent';
 import { isIndustry } from '@/app/industry-options';
 import { descriptionLimit } from '@/app/rank-perks';
-import { hasExternalCommunitySolicitation, requestPostingRule } from '@/app/request-policy';
+import { objectionableContentMessage } from '@/app/request-policy';
 
 // 自分が出した案件を直す／消す。
 //
@@ -43,8 +43,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   if (!direction || !title) {
     return NextResponse.json({ error: '「仕事を出す」か「仕事を探す」を選び、タイトルを入力してください。' }, { status: 400 });
   }
-  if (hasExternalCommunitySolicitation(`${title}\n${description}`)) {
-    return NextResponse.json({ error: requestPostingRule }, { status: 400 });
+  const blockedPost = objectionableContentMessage(`${title}\n${description}`);
+  if (blockedPost) {
+    return NextResponse.json({ error: blockedPost }, { status: 400 });
   }
   const filledBand = budgetBand || 'negotiable';
   const filledDeadline = /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? deadline : defaultDeadline();

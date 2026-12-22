@@ -136,6 +136,8 @@ export type MemberStats = {
   campaignUntil: string;
   requestsThisMonth: number;
   requestLimit: number;
+  /** 利用規約と禁止事項へ同意した日時。空なら、投稿前に同意が要る。 */
+  termsAgreedAt: string;
 };
 
 export type OfferKind = 'referral' | 'self';
@@ -416,6 +418,35 @@ const statements = [
     created_at TEXT NOT NULL,
     UNIQUE(request_id, reporter_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS member_blocks (
+    blocker_id TEXT NOT NULL REFERENCES members(id),
+    blocked_id TEXT NOT NULL REFERENCES members(id),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (blocker_id, blocked_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS member_reports (
+    id TEXT PRIMARY KEY,
+    reporter_id TEXT NOT NULL REFERENCES members(id),
+    target_kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    target_member_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'new',
+    created_at TEXT NOT NULL,
+    UNIQUE(reporter_id, target_kind, target_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS account_deletion_requests (
+    id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    immediate INTEGER NOT NULL DEFAULT 0,
+    retained_reasons TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT NOT NULL DEFAULT '',
+    admin_note TEXT NOT NULL DEFAULT ''
+  )`,
   // 会員が「こんな仕事・業種ができる人を探しています」と運営へ伝えるアンケート。
   // 掲示板へ公開する案件とは分け、自会場の会員を個別に紹介するために使う。
   `CREATE TABLE IF NOT EXISTS matching_surveys (
@@ -673,6 +704,10 @@ const statements = [
   'CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at)',
   'CREATE INDEX IF NOT EXISTS idx_request_reports_status_created_at ON request_reports(status, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_request_reports_request_id ON request_reports(request_id)',
+  'CREATE INDEX IF NOT EXISTS idx_member_blocks_blocked ON member_blocks(blocked_id)',
+  'CREATE INDEX IF NOT EXISTS idx_member_reports_status_created ON member_reports(status, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_account_deletion_requests_status ON account_deletion_requests(status, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_account_deletion_requests_member ON account_deletion_requests(member_id)',
   'CREATE INDEX IF NOT EXISTS idx_matching_surveys_status_created_at ON matching_surveys(status, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_matching_surveys_member_id ON matching_surveys(member_id)',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_survey_introductions_unique ON survey_introductions(survey_id, member_id)',
@@ -761,6 +796,8 @@ export async function ensureDatabase() {
     // 空なら「まだ今日は知らせていない」。1日1件目だけをすぐ知らせ、
     // 2件目以降はその日の夜にまとめて送るための目印（sendOfferNotification）。
     ['offer_notified_day', "ALTER TABLE members ADD COLUMN offer_notified_day TEXT NOT NULL DEFAULT ''"],
+    // アプリで投稿する前の規約同意。空は「まだ同意していない」。既存会員も初回投稿で確認する。
+    ['terms_agreed_at', "ALTER TABLE members ADD COLUMN terms_agreed_at TEXT NOT NULL DEFAULT ''"],
   ];
   for (const [columnName, sql] of missingColumns) {
     if (existingColumns.has(columnName)) continue;
@@ -935,7 +972,9 @@ export async function requestMobileAuthCode(rawEmail: string) {
 
   const existing = await env.DB.prepare('SELECT requested_at AS requestedAt FROM mobile_auth_codes WHERE email = ?')
     .bind(email).first<{ requestedAt: string }>();
-  if (existing && Date.now() - new Date(existing.requestedAt).getTime() < 60_000) {
+  // 審査用の固定コードは、担当者がログアウトして入り直すたびに再発行できる必要がある。
+  // 通常会員の1分制限は、メールの送りすぎを防ぐために残す。
+  if (!configuredReviewCode(email) && existing && Date.now() - new Date(existing.requestedAt).getTime() < 60_000) {
     throw new Error('認証コードは1分後に再送できます。');
   }
 
@@ -1302,6 +1341,8 @@ export async function deleteMobileAccount(user: SessionUser) {
     'DELETE FROM attendance_people WHERE owner_id = ?1',
     'DELETE FROM attendance_events WHERE owner_id = ?1',
     'DELETE FROM request_reports WHERE reporter_id = ?1',
+    'DELETE FROM member_blocks WHERE blocker_id = ?1 OR blocked_id = ?1',
+    'DELETE FROM member_reports WHERE reporter_id = ?1 OR target_member_id = ?1',
     'DELETE FROM matching_surveys WHERE member_id = ?1',
     'DELETE FROM request_comments WHERE member_id = ?1',
     ...(await mediaRefsInstalled() ? [
@@ -1497,6 +1538,7 @@ export async function getBoardData(user: SessionUser) {
     primary_industry AS primaryIndustry, industries_json AS industriesJson, notify_industries AS notifyIndustriesJson,
     annual_revenue_band AS annualRevenueBand, facebook_url AS facebookUrl, company_pr AS companyPr,
     avatar_key AS avatarKey, avatar_version AS avatarVersion,
+    terms_agreed_at AS termsAgreedAt,
     intro_count AS introCount, deal_count AS dealCount,
     (SELECT COUNT(*) FROM introductions i JOIN requests r ON r.id = i.request_id
       WHERE r.author_id = members.id) AS receivedIntroCount,
@@ -1507,7 +1549,7 @@ export async function getBoardData(user: SessionUser) {
     (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = members.id) AS inviteCount
     FROM members WHERE id = ?`).bind(user.userId).first<Omit<MemberStats, 'rank' | 'level' | 'nextRankAt' | 'avatarUrl' | 'notifyIndustries' | 'industries'> & { industriesJson: string; notifyIndustriesJson: string; avatarKey: string; avatarVersion: number }>();
 
-  const baseMember = member ?? { memberNo: 0, displayName: user.displayName, nameKana: '', venue: 'ひるのめぐろ会場', company: '', companyKana: '', positionTitle: '', businessArea: '', primaryIndustry: '', industriesJson: '[]', notifyIndustriesJson: '[]', annualRevenueBand: '', facebookUrl: '', companyPr: '', avatarKey: '', avatarVersion: 0, introCount: 0, receivedIntroCount: 0, inviteCount: 0, dealCount: 0 };
+  const baseMember = member ?? { memberNo: 0, displayName: user.displayName, nameKana: '', venue: 'ひるのめぐろ会場', company: '', companyKana: '', positionTitle: '', businessArea: '', primaryIndustry: '', industriesJson: '[]', notifyIndustriesJson: '[]', annualRevenueBand: '', facebookUrl: '', companyPr: '', avatarKey: '', avatarVersion: 0, termsAgreedAt: '', introCount: 0, receivedIntroCount: 0, inviteCount: 0, dealCount: 0 };
   const { notifyIndustriesJson, industriesJson, ...memberFields } = baseMember;
   const plan = await getPlanSummary(user.userId);
   const stats = calculateRank({ ...memberFields, memberId: user.userId, industries: memberIndustryLabels(industriesJson, baseMember.primaryIndustry), notifyIndustries: parseStringArray(notifyIndustriesJson), avatarUrl: avatarUrl(user.userId, baseMember.avatarKey, baseMember.avatarVersion),
@@ -1516,7 +1558,8 @@ export async function getBoardData(user: SessionUser) {
     contractedPlan: plan.contracted, bonusPlan: plan.bonus, bonusPeriodEnd: plan.bonusPeriodEnd ?? '',
     requestsThisMonth: plan.requestsThisMonth, requestLimit: plan.requestLimit,
   }, isAdminEmail(user.email));
-  const requests = requestsResult.results.map(({ authorId, authorAvatarKey, authorAvatarVersion, industryTagsJson, imageVersion, imageCount, videoVersion, ...request }) => ({
+  const blockedIds = await (await import('./moderation')).blockedMemberIds(user.userId);
+  const requests = requestsResult.results.filter((row) => !blockedIds.has(row.authorId)).map(({ authorId, authorAvatarKey, authorAvatarVersion, industryTagsJson, imageVersion, imageCount, videoVersion, ...request }) => ({
     ...request,
     sample: false,
     mine: authorId === user.userId,
@@ -1589,6 +1632,9 @@ export type RequestVideoUpload = { bytes: ArrayBuffer; contentType: string };
 
 export async function createRequest(user: SessionUser, input: { category: string; intent?: WorkIntent; title: string; description: string; budgetLabel: string; budgetBand: string; area: string; industryTags: string[]; deadline: string; images?: RequestImageUpload[]; video?: RequestVideoUpload | null }) {
   await upsertMember(user);
+  await (await import('./moderation')).requireTermsAgreement(user.userId);
+  const blocked = (await import('@/app/request-policy')).objectionableContentMessage(`${input.title}\n${input.description}`);
+  if (blocked) throw new Error(blocked);
   const requestPlan = await getPlanState(user.userId);
   const requestCap = limits(requestPlan).requestsPerMonth;
   if (requestCap !== UNLIMITED && await countRequestsThisMonth(user.userId) >= requestCap) {
@@ -1695,6 +1741,8 @@ export async function updateRequest(user: SessionUser, id: string, input: {
   industryTags: string[]; deadline: string; status: string; images?: RequestImageUpload[];
 }) {
   await upsertMember(user);
+  const blocked = (await import('@/app/request-policy')).objectionableContentMessage(`${input.title}\n${input.description}`);
+  if (blocked) throw new Error(blocked);
   const own = await env.DB.prepare('SELECT image_count AS imageCount, image_version AS imageVersion FROM requests WHERE id = ? AND author_id = ?')
     .bind(id, user.userId).first<{ imageCount: number; imageVersion: number }>();
   if (!own) throw new Error('この案件は編集できません。');
@@ -1800,6 +1848,9 @@ export async function createIntroduction(user: SessionUser, input: { requestId: 
   const request = await env.DB.prepare('SELECT id, title, author_id AS authorId FROM requests WHERE id = ? AND status = ?')
     .bind(input.requestId, 'open').first<{ id: string; title: string; authorId: string }>();
   if (!request) throw new Error('募集が終了しているか、見つかりません。');
+  await (await import('./moderation')).assertCanContact(user.userId, request.authorId);
+  const offerBlocked = (await import('@/app/request-policy')).objectionableContentMessage(`${input.personName}\n${input.personCompany}\n${input.relationship}\n${input.fitReason}`);
+  if (offerBlocked) throw new Error(offerBlocked);
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
   // 自分の投稿に自分でオファーは通常できないが、念のため自分あてには
@@ -1844,6 +1895,9 @@ export async function createAdIntroduction(user: SessionUser, input: { adId: str
     .bind(input.adId, today(), today()).first<{ id: string; memberId: string; title: string }>();
   if (!ad) throw new Error('この広告は掲載が終わっているか、見つかりません。');
   if (ad.memberId === user.userId) throw new Error('ご自身の広告にはオファーできません。');
+  await (await import('./moderation')).assertCanContact(user.userId, ad.memberId);
+  const adOfferBlocked = (await import('@/app/request-policy')).objectionableContentMessage(`${input.personName}\n${input.personCompany}\n${input.relationship}\n${input.fitReason}`);
+  if (adOfferBlocked) throw new Error(adOfferBlocked);
 
   const id = crypto.randomUUID();
   // このオファーがすぐ知らせる1件目かどうかは、送る直前に決める（createIntroduction と同じ）。
@@ -2044,7 +2098,10 @@ export async function addIntroductionMessage(user: SessionUser, introductionId: 
   const access = await introductionPartner(user.userId, introductionId);
   if (!access) throw new Error('このやり取りには書き込めません。');
   await requireOfferChatAccess(user.userId, access.isAuthor);
+  await (await import('./moderation')).assertCanContact(user.userId, access.partnerId);
   const { id, text, now } = readMessageInput(body, image);
+  const blockedMessage = (await import('@/app/request-policy')).objectionableContentMessage(text);
+  if (blockedMessage) throw new Error(blockedMessage);
   await env.DB.prepare('INSERT INTO introduction_messages (id, introduction_id, sender_id, body, image_key, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(id, introductionId, user.userId, text, image ? messageImageKey(id) : '', now).run();
   if (image) await putMessageImage('introduction_messages', id, user.userId, image);
@@ -2182,6 +2239,7 @@ async function addDirectMessage(user: SessionUser, partnerId: string, body: stri
   if (!partner || !canUseMembership(normalizeMembershipStatus(partner.status), partner.periodEnd)) {
     throw new Error('この会員には、いまメッセージをお送りいただけません。');
   }
+  await (await import('./moderation')).assertCanContact(user.userId, partnerId);
   const pairKey = directPairKey(user.userId, partnerId);
   const already = await env.DB.prepare('SELECT id FROM direct_messages WHERE pair_key = ? LIMIT 1')
     .bind(pairKey).first<{ id: string }>();
@@ -2196,6 +2254,8 @@ async function addDirectMessage(user: SessionUser, partnerId: string, body: stri
     }
   }
   const { id, text, now } = readMessageInput(body, image);
+  const blockedDirect = (await import('@/app/request-policy')).objectionableContentMessage(text);
+  if (blockedDirect) throw new Error(blockedDirect);
   await env.DB.prepare(`INSERT INTO direct_messages (id, pair_key, sender_id, recipient_id, body, image_key, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .bind(id, pairKey, user.userId, partnerId, text, image ? messageImageKey(id) : '', now).run();
@@ -2212,7 +2272,10 @@ async function addAdIntroductionMessage(user: SessionUser, adIntroductionId: str
   const access = await adIntroductionPartner(user.userId, adIntroductionId);
   if (!access) throw new Error('このやり取りには書き込めません。');
   await requireOfferChatAccess(user.userId, access.isAuthor);
+  await (await import('./moderation')).assertCanContact(user.userId, access.partnerId);
   const { id, text, now } = readMessageInput(body, image);
+  const blockedAdMessage = (await import('@/app/request-policy')).objectionableContentMessage(text);
+  if (blockedAdMessage) throw new Error(blockedAdMessage);
   await env.DB.prepare('INSERT INTO ad_introduction_messages (id, ad_introduction_id, sender_id, body, image_key, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(id, adIntroductionId, user.userId, text, image ? messageImageKey(id) : '', now).run();
   if (image) await putMessageImage('ad_introduction_messages', id, user.userId, image);
@@ -3241,7 +3304,9 @@ export async function searchMembers(viewerId: string, filter: { keyword?: string
   // 業種は「自分の業種」と「おすすめに出したい業種」の両方を見る。片方だけだと、
   // 大分類で探した人に細かい業種の人が当たらない。
   const industry = (filter.industry ?? '').trim();
+  const blockedIds = await (await import('./moderation')).blockedMemberIds(viewerId);
   return rows.results
+    .filter((row) => !blockedIds.has(row.id))
     .filter((row) => !industry || matchesIndustry([...memberIndustryLabels(row.industriesJson, row.primaryIndustry), ...parseStringArray(row.notifyIndustriesJson)], industry))
     .map((row) => ({
       id: row.id, displayName: row.displayName, company: row.company, positionTitle: row.positionTitle,
@@ -3296,6 +3361,7 @@ export async function listRecommendedMembers(viewerId: string): Promise<{ config
       const industries = memberIndustryLabels(row.industriesJson, row.primaryIndustry).filter(isIndustry);
       const matchedIndustry = preferences.find((preference) => matchesIndustry(industries, preference));
       if (!matchedIndustry) continue;
+      if (await (await import('./moderation')).membersAreBlocked(viewerId, row.id)) continue;
       members.push({ id: row.id, displayName: row.displayName, company: row.company, industries, matchedIndustry, avatarUrl: avatarUrl(row.id, row.avatarKey, Number(row.avatarVersion ?? 0)) });
       if (members.length === limit) break;
     }
@@ -3305,8 +3371,9 @@ export async function listRecommendedMembers(viewerId: string): Promise<{ config
   return { configured: true, members };
 }
 
-export async function getMemberProfile(memberId: string): Promise<MemberProfile | null> {
+export async function getMemberProfile(memberId: string, viewerId = ''): Promise<MemberProfile | null> {
   await ensureDatabase();
+  if (viewerId && await (await import('./moderation')).membersAreBlocked(viewerId, memberId)) return null;
   const row = await env.DB.prepare(`SELECT id, display_name AS displayName, company,
     position_title AS positionTitle, venue, business_area AS businessArea,
     primary_industry AS primaryIndustry, industries_json AS industriesJson, facebook_url AS facebookUrl, company_pr AS companyPr,
@@ -4030,7 +4097,8 @@ export async function getMessageThreads(viewerId: string): Promise<MessageThread
     .bind(viewerId).all<{ key: string; hiddenAt: string }>();
   const hiddenAt = new Map(hidden.results.map((row) => [row.key, row.hiddenAt]));
   // 自分ひとりのやり取り（相手がいない）は出さない。数合わせにしかならない。
-  return threads.filter((thread) => thread.partnerId && thread.partnerId !== viewerId)
+  const blockedIds = await (await import('./moderation')).blockedMemberIds(viewerId);
+  return threads.filter((thread) => thread.partnerId && thread.partnerId !== viewerId && !blockedIds.has(thread.partnerId))
     .filter((thread) => {
       const since = hiddenAt.get(thread.key);
       if (!since) return true;

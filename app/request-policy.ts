@@ -35,3 +35,23 @@ export function hasExternalCommunitySolicitation(value: string) {
 }
 
 export const requestPostingRule = '皆さまが安心して利用できる場を守るため、宗教・ネットワークビジネスへの勧誘、外部コミュニティへの誘導、ほかの会員を不安・不快にさせる行為は禁止です。';
+
+/**
+ * 投稿・メッセージの送信時点で止める文言。
+ * 業務の相談まで止めないよう、勧誘判定に加えて、脅迫・差別・性的搾取など
+ * 明らかに場を壊す語だけを見る。画像の中身まではここでは判定しない。
+ */
+export function objectionableContentMessage(value: string) {
+  if (hasExternalCommunitySolicitation(value)) return requestPostingRule;
+  const text = value.replace(/\s+/g, ' ');
+  const blocked = [
+    /児童ポルノ|児童買春|未成年者への性的/,
+    /殺してやる|殺害予告|爆破する|テロを起こ/,
+    /死ね|氏ね|消えろ/,
+    /覚醒剤|大麻を売|麻薬を売/,
+  ];
+  if (blocked.some((pattern) => pattern.test(text))) {
+    return 'ほかの会員を不安・不快にさせる内容、または法令に反する内容は送れません。';
+  }
+  return '';
+}

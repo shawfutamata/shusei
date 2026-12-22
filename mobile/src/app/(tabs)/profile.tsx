@@ -59,9 +59,9 @@ export default function ProfileScreen() {
   }
 
   function confirmDelete() {
-    Alert.alert('アカウントを削除しますか？', 'プロフィール、投稿、オファー、登録した画像を削除します。元に戻せません。', [
+    Alert.alert('アカウント削除を依頼しますか？', 'すぐに消せる場合は削除します。ほかの会員とのやり取りや請求の記録がある場合は、依頼を受け付けて運営が確認します。元に戻せません。', [
       { text: 'キャンセル', style: 'cancel' },
-      { text: '完全に削除', style: 'destructive', onPress: () => { setBusy(true); deleteAccount().catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : '')).finally(() => setBusy(false)); } },
+      { text: '削除を依頼する', style: 'destructive', onPress: () => { setBusy(true); deleteAccount().then((result) => Alert.alert(result.pending ? '削除の依頼を受け付けました' : '削除しました', result.message)).catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : '')).finally(() => setBusy(false)); } },
     ]);
   }
 
@@ -141,6 +141,7 @@ export default function ProfileScreen() {
       <View style={styles.favHead}><Text style={styles.sectionTitle}>お気に入りした案件</Text><Text style={styles.kicker}>{favorites.length ? `${favorites.length}件` : 'まだありません'}</Text></View>
       {favorites.length ? <View style={{ gap: 10 }}>{favorites.map((item) => <HomeRequestCard key={item.id} item={item} favorite onOpen={() => { void board.rememberView(item.id); router.push({ pathname: '/request/[id]', params: { id: item.id } }); }} onFavorite={() => board.toggleFavorite(item.id)} />)}</View> : <Text style={styles.lead}>カードのハートを押すと、ここにまとまります。</Text>}
       <Pressable style={styles.howto} accessibilityRole="button" onPress={() => setTutorialOpen(true)}><Text style={styles.howtoText}>使い方をもう一度見る</Text></Pressable>
+      <Pressable style={styles.howto} accessibilityRole="button" onPress={() => router.push('/blocks')}><Text style={styles.howtoText}>ブロックした会員を見る</Text></Pressable>
       <View style={styles.legal}>{[['/terms', '利用規約'], ['/privacy', 'プライバシーポリシー'], ['/support', 'サポート']].map(([path, label]) => <Pressable key={path} onPress={() => WebBrowser.openBrowserAsync(`${apiBaseUrl || serviceUrl}${path}`)}><Text style={styles.legalText}>{label}</Text></Pressable>)}</View>
       <View style={styles.card}>
         <View style={styles.setting}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>関連する案件の通知</Text><Text style={styles.lead}>プロフィールで選んだ業種の新着だけ知らせます。</Text></View><Switch value={notifications} onValueChange={toggleNotifications} disabled={busy} /></View>

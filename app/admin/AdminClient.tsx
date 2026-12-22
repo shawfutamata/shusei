@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import type { AdminAd, AdminAnalytics, AdminFeedback, AdminMatchingSurvey, AdminMember, AdminRequest, AdminRequestReport, AdminSummary } from '@/db/admin';
+import type { AdminDeletionRequest, AdminMemberReport } from '@/db/moderation';
 import type { MeetingSummary } from '@/db/meetings';
 import type { BackupEntry } from '@/db/backup';
 import { placementName } from '@/app/ad-options';
@@ -29,6 +30,7 @@ type AdminData = {
   summary: AdminSummary; members: AdminMember[]; requests: AdminRequest[];
   ads: AdminAd[]; feedback: AdminFeedback[]; reports: AdminRequestReport[];
   surveys: AdminMatchingSurvey[]; meetings: MeetingSummary[]; gacha?: GachaSummary;
+  memberReports: AdminMemberReport[]; deletions: AdminDeletionRequest[];
 };
 
 // short は、下の帯に出す短い呼び名。狭いところで「ダッシュボ…」と
@@ -250,7 +252,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
   const countFor = (key: (typeof tabs)[number]['key']) => key === 'members' ? data.members.length
     : key === 'requests' ? data.requests.length : key === 'ads' ? data.ads.length
     : key === 'surveys' ? data.meetings.length
-    : key === 'reports' ? data.reports.filter((row) => row.status === 'new').length
+    : key === 'reports' ? data.reports.filter((row) => row.status === 'new').length + (data.memberReports ?? []).filter((row) => row.status === 'new').length + (data.deletions ?? []).filter((row) => row.status === 'pending').length
     : key === 'feedback' ? data.feedback.filter((row) => row.status === 'new').length : 0;
   // 要対応。**数を並べるだけにしない。** 押すとその一覧へ飛ぶ、次の手が決まっている
   // ものだけを置く。数が0のものは出さない（片付いた列は見る必要がない）。
@@ -569,7 +571,39 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
           </button>
           <button type="button" onClick={() => setRecord({ kind: 'request-reports', id: row.id })}>内容を直す</button>
           <button onClick={() => { goTab('requests'); setKeyword(row.requestTitle); window.setTimeout(() => reload(row.requestTitle), 0); }}>対象案件を確認</button>
+          <button disabled={busy === `hide-${row.id}`} onClick={() => act(`hide-${row.id}`, `/api/admin/reports/${row.id}`, { hideRequestId: row.requestId }, 'POST', '対象の案件を非公開にしました。')}>案件を隠す</button>
+          <button disabled={busy === `suspend-${row.id}`} onClick={() => act(`suspend-${row.id}`, `/api/admin/reports/${row.id}`, { suspendMemberId: row.authorId }, 'POST', '投稿者の利用を停止しました。')}>投稿者を停止</button>
         </div>
+      </li>)}
+      {(data.memberReports ?? []).map((row) => <li key={row.id} className={row.status === 'new' ? '' : 'is-off'}>
+        <div className="admin-row-top">
+          <b>{row.targetKind === 'message' ? 'メッセージへの異議申し立て' : '会員への異議申し立て'}</b>
+          <span className={`admin-state ${row.status === 'new' ? 'is-new' : 'is-off'}`}>{row.status === 'new' ? '未対応' : '対応済み'}</span>
+        </div>
+        <p className="admin-body"><b>理由：</b>{requestReportReasonLabel(row.reason)}</p>
+        {row.details && <p className="admin-body">{row.details}</p>}
+        <p className="admin-meta"><span>対象 {row.targetName}</span><span>{row.targetEmail}</span></p>
+        <p className="admin-meta"><span>申立者 {row.reporterName}</span><span>{row.reporterEmail}</span><span>{row.createdAt.slice(0, 10).replace(/-/g, '/')}</span></p>
+        <div className="admin-actions">
+          <button disabled={busy === row.id}
+            onClick={() => act(row.id, `/api/admin/member-reports/${row.id}`, { done: row.status === 'new' }, 'POST',
+              row.status === 'new' ? '対応済みにしました。' : '未対応に戻しました。')}>
+            {busy === row.id ? '…' : row.status === 'new' ? '対応済みにする' : '未対応に戻す'}
+          </button>
+          <button disabled={busy === `suspend-${row.id}`} onClick={() => act(`suspend-${row.id}`, `/api/admin/member-reports/${row.id}`, { suspendMemberId: row.targetMemberId }, 'POST', '対象会員の利用を停止しました。')}>対象会員を停止</button>
+        </div>
+      </li>)}
+      {(data.deletions ?? []).map((row) => <li key={row.id} className={row.status === 'pending' ? '' : 'is-off'}>
+        <div className="admin-row-top">
+          <b>アカウント削除の依頼</b>
+          <span className={`admin-state ${row.status === 'pending' ? 'is-new' : 'is-off'}`}>{row.status === 'pending' ? '確認待ち' : '対応済み'}</span>
+        </div>
+        <p className="admin-meta"><span>{row.memberName}</span><span>{row.memberEmail}</span><span>{row.createdAt.slice(0, 10).replace(/-/g, '/')}</span></p>
+        <p className="admin-body">残している記録：{row.retainedReasons === '[]' ? 'なし（すぐ削除）' : row.retainedReasons}</p>
+        {row.adminNote && <p className="admin-body">{row.adminNote}</p>}
+        {row.status === 'pending' && <div className="admin-actions">
+          <button disabled={busy === row.id} onClick={() => act(row.id, `/api/admin/deletions/${row.id}`, { note: '運営が確認し、残す記録以外の利用を停止しました。' }, 'POST', '削除依頼を対応済みにしました。')}>確認して対応済みにする</button>
+        </div>}
       </li>)}
     </ul>}
 

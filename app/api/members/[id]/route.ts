@@ -10,7 +10,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const gate = await requireActiveMember();
   if (gate.response) return gate.response;
   const { id } = await params;
-  const profile = await getMemberProfile(id);
+  const profile = await getMemberProfile(id, gate.user.userId);
   if (!profile) return NextResponse.json({ error: 'この会員は見つかりませんでした。' }, { status: 404 });
   return NextResponse.json(profile);
 }

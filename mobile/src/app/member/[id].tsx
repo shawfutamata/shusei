@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BackBar, PrimaryButton, Screen } from '@/components/chrome';
 import { Avatar } from '@/components/chrome';
 import { AppColors } from '@/constants/app';
-import { memberApi, type MemberProfile } from '@/lib/api';
+import { memberApi, safetyApi, type MemberProfile } from '@/lib/api';
+import { MemberReportSheet } from '@/components/member-report-sheet';
 import { useAuth } from '@/lib/auth';
 import { budgetText, workIntentLabel } from '@/lib/board-view';
 
@@ -13,6 +14,7 @@ export default function MemberScreen() {
   const { user } = useAuth();
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [error, setError] = useState('');
+  const [reporting, setReporting] = useState(false);
   useEffect(() => {
     if (!id) return;
     memberApi.profile(id).then(setProfile).catch((cause) => setError(cause instanceof Error ? cause.message : '読み込めませんでした。'));
@@ -35,6 +37,12 @@ export default function MemberScreen() {
         <Fact label="活動エリア" value={profile.businessArea || '指定なし'} />
         <Fact label="オファー" value={`${profile.introCount}件`} />
         {!mine && <PrimaryButton label={`${profile.displayName}さんにメッセージを送る`} onPress={() => router.push({ pathname: '/thread', params: { chat: `dm:${profile.id}`, name: profile.displayName } })} />}
+        {!mine && <Pressable onPress={() => setReporting(true)}><Text style={styles.link}>この会員に異議申し立て</Text></Pressable>}
+        {!mine && <Pressable onPress={() => Alert.alert('この会員をブロックしますか？', 'この方の案件とメッセージは表示されなくなり、相手からも連絡できなくなります。', [
+          { text: 'キャンセル', style: 'cancel' },
+          { text: 'ブロックする', style: 'destructive', onPress: () => { void safetyApi.block(profile.id).then(() => router.back()).catch((cause) => setError(cause instanceof Error ? cause.message : 'ブロックできませんでした。')); } },
+        ])}><Text style={styles.link}>この会員をブロック</Text></Pressable>}
+        {reporting && !mine && <MemberReportSheet targetKind="member" targetId={profile.id} title={`${profile.displayName}さん`} onClose={() => setReporting(false)} />}
         {!!profile.facebookUrl && <Pressable onPress={() => Linking.openURL(profile.facebookUrl)}><Text style={styles.link}>Facebookを開く</Text></Pressable>}
         <Text style={styles.section}>いま出している案件　{profile.requests.length}件</Text>
         {profile.requests.length ? profile.requests.map((item) => (

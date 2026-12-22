@@ -1,4 +1,3 @@
-import { env } from 'cloudflare:workers';
 import { NextResponse } from 'next/server';
 import { getMobileBearerToken, getSessionCookieToken } from '@/app/app-auth';
 import { allowsCredentialedWrite } from '@/app/credentialed-write';
@@ -17,7 +16,7 @@ export async function GET() {
   const { token, access } = await memberAccess();
   if (!access) return NextResponse.json({ error: 'ログインしてください。' }, { status: 401, headers });
   await cleanupLineTransientData();
-  return NextResponse.json({ ...await lineAccountStatus(access.user.userId, token), withdrawalReady: env.ACCOUNT_ERASURE_ENABLED === 'true', enabled: lineLoginReady(), notificationsReady: lineMessagingReady(), friendUrl: lineFriendUrl() }, { headers });
+  return NextResponse.json({ ...await lineAccountStatus(access.user.userId, token), withdrawalReady: true, enabled: lineLoginReady(), notificationsReady: lineMessagingReady(), friendUrl: lineFriendUrl() }, { headers });
 }
 export async function POST(request: Request) {
   if (!allowsCredentialedWrite(request)) return NextResponse.json({ error: '送信元を確認してください。' }, { status: 403, headers });

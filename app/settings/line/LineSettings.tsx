@@ -161,7 +161,7 @@ export default function LineSettings({ initialMessage, mobileDraft }: { initialM
         <a className={styles.detailLink} href="/settings/mail">メール配信設定を開く</a>
         <button className="line-unlink" disabled={busy} onClick={() => void stop(true)}>メールのお知らせを停止</button>
         <h2 id="line-withdraw-heading">退会について</h2>
-        {status.withdrawalReady ? <><p>会員登録とLINE連携を削除します。元に戻せません。</p><button className="line-unlink" disabled={busy} onClick={event => choose('withdraw', event?.currentTarget)}>退会の本人確認へ</button></> : <p>オンライン退会は準備中です。運営窓口に退会・削除をご依頼ください。</p>}
+        {status.withdrawalReady ? <><p>会員登録の削除を依頼します。元に戻せません。共有の記録がある場合は、すぐに消さず運営が確認します。</p><button className="line-unlink" disabled={busy} onClick={event => choose('withdraw', event?.currentTarget)}>退会の本人確認へ</button></> : <p>退会・削除は、この画面から依頼できます。</p>}
         <a className={styles.detailLink} href="/settings/line/about#withdraw">退会・削除について確認する</a>
       </div></details>
       <footer className={styles.footer}><a href="/settings/line/about">LINE連携・データの取扱いについて</a><a href="/account/privacy">ログインできない場合のLINE連携解除・退会確認</a><a href="/privacy">プライバシーポリシー</a></footer>
