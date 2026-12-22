@@ -105,6 +105,7 @@ export async function cleanupLineTransientData() {
     env.DB.prepare('DELETE FROM line_privacy_grants WHERE expires_at<=?').bind(Date.now()),
     env.DB.prepare('DELETE FROM line_signup_drafts WHERE expires_at<=?').bind(Date.now()),
     env.DB.prepare('DELETE FROM line_signup_handoffs WHERE expires_at<=? OR consumed_at>0 OR draft_id NOT IN (SELECT id FROM line_signup_drafts)').bind(Date.now()),
+    env.DB.prepare('DELETE FROM line_login_signup_pending WHERE expires_at<=? OR consumed_at>0').bind(Date.now()),
     env.DB.prepare('DELETE FROM line_sessions WHERE token_hash NOT IN (SELECT token_hash FROM mobile_sessions WHERE expires_at>?)').bind(new Date().toISOString()),
     env.DB.prepare('DELETE FROM line_webhook_events'),
     env.DB.prepare('UPDATE line_accounts SET friend=0,friend_updated_at=0 WHERE friend!=0 OR friend_updated_at!=0'),
