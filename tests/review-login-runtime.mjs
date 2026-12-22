@@ -84,6 +84,24 @@ try {
     assert.equal(sent(), 1, 'short review codes must leave the feature off');
   });
 
+  await withWorker({}, async ({ call, db }) => {
+    const day = new Date().toISOString().slice(0, 10);
+    assert.equal((await call({ action: 'seed-numbered', id: 'early', email: 'early@example.test', memberNo: '1', createdAt: `${day}T01:00:00.000Z` })).status, 200);
+    assert.equal((await call({ action: 'seed-numbered', id: 'later', email: 'later@example.test', memberNo: '2', createdAt: `${day}T08:00:00.000Z` })).status, 200);
+    assert.equal((await call({ action: 'seed-unnumbered', id: 'sqlite-now', email: 'sqlite-now@example.test', createdAt: `${day} 04:00:00` })).status, 200);
+    const legacy = await call({ action: 'legacy-rank', id: 'sqlite-now' });
+    assert.equal(legacy.body.collides, true, 'mixed created_at formats must be shown to collide under the old rank formula');
+    const numbered = await call({ action: 'renumber' });
+    assert.equal(numbered.status, 200, JSON.stringify(numbered.body));
+    const nos = numbered.body.members.map((row) => row.memberNo);
+    assert.equal(new Set(nos).size, nos.length);
+    assert.ok(nos.every((value) => value > 0));
+    const repaired = await db.prepare("SELECT member_no AS memberNo FROM members WHERE id = 'sqlite-now'").first();
+    assert.equal(repaired.memberNo, 3);
+    assert.equal((await db.prepare("SELECT member_no AS memberNo FROM members WHERE id = 'early'").first()).memberNo, 1);
+    assert.equal((await db.prepare("SELECT member_no AS memberNo FROM members WHERE id = 'later'").first()).memberNo, 2);
+  });
+
   await withWorker({ REVIEW_AUTH_EMAIL: reviewEmail, REVIEW_AUTH_CODE: reviewCode }, async ({ call, db, sent }) => {
     assert.equal((await call({ action: 'seed-member', id: 'other', email: otherEmail })).status, 200);
     const created = await call({ action: 'request', email: reviewEmail });
@@ -132,9 +150,16 @@ try {
     assert.equal(deleted.body.done, true);
     assert.equal(await db.prepare('SELECT id FROM members WHERE email = ?').bind(reviewEmail).first(), null);
     assert.equal((await call({ action: 'request', email: reviewEmail })).status, 200);
+    const recreated = await call({ action: 'member', email: reviewEmail });
+    assert.match(String(recreated.body.member.createdAt), /^\d{4}-\d{2}-\d{2}T/);
+    assert.ok(Number(recreated.body.member.memberNo) > 0);
     const afterDelete = await call({ action: 'verify', email: reviewEmail, code: reviewCode });
     assert.equal(afterDelete.status, 200, JSON.stringify(afterDelete.body));
     assert.equal(afterDelete.body.admin, false);
+    const posted = await call({ action: 'post-without-avatar', email: reviewEmail });
+    assert.equal(posted.status, 200, JSON.stringify(posted.body));
+    assert.equal(posted.body.avatarKey, '');
+    assert.ok(posted.body.id);
 
     const pending = await call({ action: 'share-and-delete', email: reviewEmail });
     assert.equal(pending.status, 200, JSON.stringify(pending.body));
@@ -147,7 +172,7 @@ try {
     assert.equal(afterPending.status, 200, JSON.stringify(afterPending.body));
   });
 
-  console.log('PASS review login: secrets required, no mail, exact account only, attempt lock, non-admin, delete then sign-in again.');
+  console.log('PASS review login: secrets required, no mail, exact account only, attempt lock, non-admin, member_no collision, delete then sign-in and post without avatar.');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

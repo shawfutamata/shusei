@@ -942,13 +942,10 @@ export async function ensureDatabase() {
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN image_key TEXT NOT NULL DEFAULT ''`).run();
     }
   }
-  // 会員番号を、**登録の早い順**に振る。すでに番号がある人は動かさない
-  // （番号は名簿や請求書に出るので、あとから変わってはいけない）。
-  await env.DB.prepare(`UPDATE members SET member_no = (
-      SELECT COUNT(*) FROM members AS earlier
-      WHERE earlier.created_at < members.created_at
-         OR (earlier.created_at = members.created_at AND earlier.id <= members.id)
-    ) WHERE member_no = 0`).run();
+  // 会員番号は、すでに振った人を動かさず、0の人へ最大値の次を振る。
+  // created_at の文字列比較で順位を出すと、ISO形式と datetime('now') が混ざったときに
+  // 既存番号とぶつかり、 unique index でログイン全体が止まる。
+  await assignMissingMemberNumbers();
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_members_no ON members(member_no) WHERE member_no > 0').run();
   await ensureMailSchema();
   await seedDemoData();
@@ -1442,6 +1439,7 @@ async function ensureReviewMemberReady(email: string) {
       activated_at, invite_code, invited_by, created_at)
       VALUES (?, ?, '審査用アカウント', 'active', 'direct_contract', ?, '', '', ?)`)
       .bind(id, email, now, now).run();
+    await assignMemberNumber(id);
     return;
   }
   if (!canUseMembership(existing.status, existing.periodEnd) || !existing.displayName || existing.displayName === '退会した会員') {
@@ -1450,6 +1448,7 @@ async function ensureReviewMemberReady(email: string) {
       activated_at = CASE WHEN activated_at = '' THEN ? ELSE activated_at END
       WHERE id = ?`).bind(now, existing.id).run();
   }
+  await assignMemberNumber(existing.id);
   const deletionTable = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_deletion_requests'").first();
   if (deletionTable) {
     await env.DB.prepare(`UPDATE account_deletion_requests SET status = 'canceled', updated_at = ?
@@ -1527,9 +1526,26 @@ export async function upsertMember(user: SessionUser) {
     .bind(user.email, user.displayName, user.userId).run();
   if (!updated.meta.changes) throw new Error('このアカウントは退会済みか存在しません。ログインし直してください。');
   // 会員番号を振る。**まだ0の人だけ**なので、何度呼んでも番号は変わらない。
-  // D1は1つずつ順に書くので、同じ番号が2人に付くことはない。
-  await env.DB.prepare(`UPDATE members SET member_no = (SELECT COALESCE(MAX(member_no), 0) + 1 FROM members)
-    WHERE id = ? AND member_no = 0`).bind(user.userId).run();
+  await assignMemberNumber(user.userId);
+}
+
+/** 0の会員へ、いまの最大値の次を振る。既存番号は変えない。 */
+export async function assignMissingMemberNumbers() {
+  const missing = await env.DB.prepare('SELECT id FROM members WHERE member_no = 0 ORDER BY id').all<{ id: string }>();
+  for (const row of missing.results) await assignMemberNumber(row.id);
+}
+
+async function assignMemberNumber(memberId: string) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await env.DB.prepare(`UPDATE members SET member_no = (SELECT COALESCE(MAX(member_no), 0) + 1 FROM members)
+        WHERE id = ? AND member_no = 0`).bind(memberId).run();
+      return;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/UNIQUE|idx_members_no/i.test(message) || attempt === 4) throw error;
+    }
+  }
 }
 
 /**

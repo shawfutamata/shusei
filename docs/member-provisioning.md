@@ -71,13 +71,18 @@ Workerの秘密が両方そろい、コードがアプリ入力と同じ6桁の�
 
    ```bash
    npx wrangler d1 execute tasuki --remote --command "
-   INSERT INTO members (id, email, display_name, membership_status, membership_source, activated_at, invite_code, invited_by, created_at)
-   SELECT 'store-review', lower('<REVIEW_AUTH_EMAIL>'), '審査用アカウント', 'active', 'direct_contract', datetime('now'), '', '', datetime('now')
+   INSERT INTO members (id, email, display_name, membership_status, membership_source, activated_at, invite_code, invited_by, member_no, created_at)
+   SELECT 'store-review', lower('<REVIEW_AUTH_EMAIL>'), '審査用アカウント', 'active', 'direct_contract',
+     strftime('%Y-%m-%dT%H:%M:%fZ','now'), '', '',
+     (SELECT COALESCE(MAX(member_no), 0) + 1 FROM members),
+     strftime('%Y-%m-%dT%H:%M:%fZ','now')
    WHERE NOT EXISTS (SELECT 1 FROM members WHERE email = lower('<REVIEW_AUTH_EMAIL>') OR id = 'store-review');
    UPDATE members SET membership_status = 'active', membership_source = 'direct_contract',
      invite_code = '', invited_by = '',
      display_name = CASE WHEN display_name = '' OR display_name = '退会した会員' THEN '審査用アカウント' ELSE display_name END,
-     activated_at = CASE WHEN activated_at = '' THEN datetime('now') ELSE activated_at END
+     activated_at = CASE WHEN activated_at = '' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE activated_at END,
+     created_at = CASE WHEN created_at NOT LIKE '%T%' THEN strftime('%Y-%m-%dT%H:%M:%fZ', created_at) ELSE created_at END,
+     member_no = CASE WHEN member_no = 0 THEN (SELECT COALESCE(MAX(member_no), 0) + 1 FROM members) ELSE member_no END
    WHERE email = lower('<REVIEW_AUTH_EMAIL>');
    "
    ```
@@ -88,7 +93,7 @@ Workerの秘密が両方そろい、コードがアプリ入力と同じ6桁の�
 
 3. アプリまたはWebの会員ログインから、そのアドレスと固定コードで入る。この経路はメールを送らない。
 
-4. **マイページからプロフィールを埋める。** 顔写真は必須で、無いと投稿できない。会社名・所属会場・業種も入れる。
+4. 投稿を試すときは、案件投稿の前に利用規約へ同意する。顔写真は任意で、写真なしでも投稿できる。会社名・所属会場・業種は、ほかの会員から見つけてもらうために入れる。
 
 5. 審査担当者が見る中身を用意する。案件を1件投稿し、可能なら別の会員から紹介を1件付けておく。
 
