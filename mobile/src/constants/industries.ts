@@ -26,6 +26,13 @@ export function getIndustryGroup(value: string) {
   return industryCatalog.find((group) => group.name === value || (group.children as readonly string[]).includes(value));
 }
 
+// 写真なし案件のカバーは、先頭の業種ラベルと、その親グループのアイコンを出す。
+export function getRequestCoverIndustry(industryTags: string[]) {
+  const industry = industryTags[0] || 'その他';
+  const group = getIndustryGroup(industry)?.name ?? 'その他';
+  return { industry, group };
+}
+
 export function matchesIndustry(tags: string[], filter: string) {
   if (filter === 'all') return true;
   if (filter === '飲食店') return tags.some((tag) => tag === '飲食店' || (restaurantIndustries as readonly string[]).includes(tag));

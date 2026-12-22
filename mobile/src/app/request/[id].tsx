@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Avatar, BackBar, PrimaryButton, Screen } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
+import { RequestFallbackCover } from '@/components/request-fallback-cover';
 import { RequestReportSheet } from '@/components/request-report-sheet';
 import { AppColors } from '@/constants/app';
 import { serviceUrl } from '@/constants/brand';
@@ -51,7 +52,9 @@ export default function RequestDetailScreen() {
       <Text style={styles.title} accessibilityRole="header">{current.title}</Text>
       {!current.sample && isOpenRequest(current) && <Pressable onPress={() => { Clipboard.setStringAsync(`${serviceUrl}/?request=${encodeURIComponent(current.id)}`).then(() => setCopied(true)); }}><Text style={styles.link}>{copied ? 'コピーしました' : '案件URLをコピー'}</Text></Pressable>}
       {!!current.description && <Text style={styles.body}>{current.description}</Text>}
-      {!!current.imageUrls.length && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.images}>{current.imageUrls.map((path) => <RemoteImage key={path} path={path} style={styles.image} alt="" />)}</ScrollView>}
+      {current.imageUrls.length
+        ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.images}>{current.imageUrls.map((path) => <RemoteImage key={path} path={path} style={styles.image} alt="" />)}</ScrollView>
+        : <RequestFallbackCover industryTags={current.industryTags} size="detail" />}
       {!!current.videoUrl && <RequestVideo path={current.videoUrl} />}
       <View style={styles.facts}>
         <Fact label="予算" value={budgetText(item)} />
