@@ -19,6 +19,8 @@ import { isAdminEmail, isReviewLoginEmail, reviewLoginConfigured } from '@/app/a
 import { effectivePlanState, isPlanOverridden } from '@/app/effective-plan';
 import { freeCampaign } from '@/app/campaign';
 import { isIndustry, matchesIndustry, splitIndustryLabels } from '@/app/industry-options';
+import { industryKeywordMatches } from '@/app/industry-keywords';
+import { LISTING_NO_EXPIRY_LIMIT, UNLIMITED_LISTING_DEADLINE, isUnlimitedListingDeadline } from '@/app/listing-deadline';
 import { MESSAGE_IMAGE_DAYS } from '@/app/message-options';
 import { toBudgetBand } from '@/app/budget-options';
 import type { WorkIntent } from '@/app/work-intent';
@@ -959,7 +961,36 @@ export async function ensureDatabase() {
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_members_no ON members(member_no) WHERE member_no > 0').run();
   await ensureMailSchema();
   await seedDemoData();
+  // 累計100件までの案件は掲載期限なし。既存の30日期限も、ここで期限なしへ揃える。
+  await applyListingNoExpiryWindow();
   initialized = true;
+}
+
+async function countCumulativeListings() {
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE author_id NOT LIKE 'sample-%'")
+    .first<{ n: number }>();
+  return Number(row?.n ?? 0);
+}
+
+async function listingHasNoExpiry(requestId: string) {
+  const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM requests earlier
+    JOIN requests current ON current.id = ?
+    WHERE earlier.author_id NOT LIKE 'sample-%' AND current.author_id NOT LIKE 'sample-%'
+      AND (earlier.created_at < current.created_at OR (earlier.created_at = current.created_at AND earlier.id <= current.id))`)
+    .bind(requestId).first<{ n: number }>();
+  return Number(row?.n ?? LISTING_NO_EXPIRY_LIMIT + 1) <= LISTING_NO_EXPIRY_LIMIT;
+}
+
+async function applyListingNoExpiryWindow() {
+  await env.DB.prepare(`UPDATE requests SET deadline = ?
+    WHERE author_id NOT LIKE 'sample-%' AND deadline != ? AND id IN (
+      SELECT id FROM requests WHERE author_id NOT LIKE 'sample-%' ORDER BY created_at ASC, id ASC LIMIT ?
+    )`).bind(UNLIMITED_LISTING_DEADLINE, UNLIMITED_LISTING_DEADLINE, LISTING_NO_EXPIRY_LIMIT).run();
+}
+
+function notifyIndustryMatches(preference: string, fields: readonly string[]) {
+  if (isIndustry(preference) && matchesIndustry([...fields], preference)) return true;
+  return industryKeywordMatches(fields, preference);
 }
 
 export function reviewEmailLoginEnabled() {
@@ -1829,8 +1860,10 @@ export async function createRequest(user: SessionUser, input: { category: string
       customMetadata: { ownerId: user.userId, requestId: id },
     });
   }
+  // 累計100件までは、画面で日付を選んでいても掲載期限を付けない。
+  const deadline = await countCumulativeListings() < LISTING_NO_EXPIRY_LIMIT ? UNLIMITED_LISTING_DEADLINE : input.deadline;
   await env.DB.prepare('INSERT INTO requests (id, author_id, category, work_intent, title, description, budget_label, budget_band, area, industry_tags, deadline, status, image_version, image_count, video_version, video_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, user.userId, input.category, input.intent ?? 'seek-work', input.title, input.description.slice(0, descriptionLimit(level)), input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), input.deadline, 'open', imageVersion, images.length, videoVersion, videoType, createdAt).run();
+    .bind(id, user.userId, input.category, input.intent ?? 'seek-work', input.title, input.description.slice(0, descriptionLimit(level)), input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), deadline, 'open', imageVersion, images.length, videoVersion, videoType, createdAt).run();
   await sendMatchingPushNotifications(user.userId, { id, title: input.title, industryTags: input.industryTags }).catch(() => undefined);
   await sendMatchingMobileNotifications(user.userId, { id, title: input.title, industryTags: input.industryTags }).catch(() => undefined);
   // メールは**通知を許可していない人にも届く道**。プッシュとは別に送る。
@@ -1855,7 +1888,7 @@ async function countMatchingMembers(authorId: string, industryTags: string[]) {
       OR (membership_status = 'past_due' AND membership_period_end > ?))`)
     .bind(authorId, now).all<{ notifyIndustriesJson: string }>();
   return rows.results.filter((row) => parseStringArray(row.notifyIndustriesJson)
-    .some((industry) => matchesIndustry(industryTags, industry))).length;
+    .some((industry) => notifyIndustryMatches(industry, industryTags))).length;
 }
 
 /**
@@ -1933,7 +1966,8 @@ export async function updateRequest(user: SessionUser, id: string, input: {
     budget_label = ?, budget_band = ?, area = ?, industry_tags = ?, deadline = ?, status = ?${images.length ? ', image_version = ?, image_count = ?' : ''}
     WHERE id = ? AND author_id = ?${immutable ? ' AND image_version = ?' : ''}`)
     .bind(input.intent ?? null, input.category, input.intent ?? null, input.title, input.description.slice(0, descriptionLimit(level)),
-      input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), input.deadline,
+      input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags),
+      await listingHasNoExpiry(id) ? UNLIMITED_LISTING_DEADLINE : input.deadline,
       input.status === 'closed' ? 'closed' : 'open', ...(images.length ? [version, images.length] : []), id, user.userId,
       ...(immutable ? [own.imageVersion] : []));
   const [result] = immutable ? await env.DB.batch([updated, refWrite(id, 'request-photos', version, keys)]) : [await updated.run()];
@@ -2856,7 +2890,7 @@ async function sendMatchingPushNotifications(authorId: string, request: { id: st
     WHERE p.member_id != ?`).bind(authorId).all<{ endpoint: string; p256dh: string; auth: string; notifyIndustriesJson: string }>();
   const targets = subscriptions.results.filter((subscription) => {
     const wanted = parseStringArray(subscription.notifyIndustriesJson);
-    return wanted.some((industry) => matchesIndustry(request.industryTags, industry));
+    return wanted.some((industry) => notifyIndustryMatches(industry, [request.title, ...request.industryTags]));
   });
   const expiredEndpoints: string[] = [];
   await Promise.allSettled(targets.map(async (target) => {
@@ -2917,7 +2951,7 @@ async function sendMatchingRequestMails(authorId: string, request: {
     .bind(authorId, now).all<{ id: string; email: string; notifyIndustriesJson: string }>();
   const targets = rows.results
     .filter((row) => parseStringArray(row.notifyIndustriesJson)
-      .some((industry) => matchesIndustry(request.industryTags, industry)))
+      .some((industry) => notifyIndustryMatches(industry, [request.title, ...request.industryTags])))
     .slice(0, REQUEST_MAIL_LIMIT);
   if (!targets.length) return;
 
@@ -2956,7 +2990,7 @@ async function sendMatchingMobileNotifications(authorId: string, request: { id: 
     .bind(authorId, now).all<{ token: string; notifyIndustriesJson: string }>();
   const targets = subscriptions.results.filter((subscription) => {
     const wanted = parseStringArray(subscription.notifyIndustriesJson);
-    return wanted.some((industry) => matchesIndustry(request.industryTags, industry));
+    return wanted.some((industry) => notifyIndustryMatches(industry, [request.title, ...request.industryTags]));
   });
   if (!targets.length) return;
   const response = await fetch('https://exp.host/--/api/v2/push/send', {
@@ -3014,6 +3048,9 @@ export async function extendRequest(memberId: string, requestId: string) {
     .bind(requestId, memberId).first<{ deadline: string; extendedAt: string }>();
   if (!row) throw new Error('この案件は延長できません。');
   if (row.extendedAt) throw new Error('この案件は、すでに1回延長しています。');
+  if (isUnlimitedListingDeadline(row.deadline) || await listingHasNoExpiry(requestId)) {
+    throw new Error('この案件は掲載期限がないので、延長は不要です。');
+  }
 
   // 期限切れのものは今日から、まだ先のものはその期限から延ばす。
   const today = new Date().toISOString().slice(0, 10);
@@ -3496,7 +3533,7 @@ export async function listRecommendedMembers(viewerId: string): Promise<{ config
   // A candidate's interests are not their professional industries. Only read the viewer's preferences.
   const viewer = await env.DB.prepare('SELECT notify_industries AS preferences FROM members WHERE id = ?')
     .bind(viewerId).first<{ preferences: string }>();
-  const preferences = [...new Set(parseStringArray(viewer?.preferences ?? '[]').filter(isIndustry))];
+  const preferences = [...new Set(parseStringArray(viewer?.preferences ?? '[]').filter((value) => value.trim() && value.length <= 40))];
   if (!preferences.length) return { configured: false, members: [] };
 
   const members: RecommendedMember[] = [];
@@ -3527,8 +3564,8 @@ export async function listRecommendedMembers(viewerId: string): Promise<{ config
       FROM members m WHERE ${candidateWhere} ORDER BY m.id LIMIT ?`)
       .bind(viewerId, cursor, pageSize).all<Candidate>();
     for (const row of results) {
-      const industries = memberIndustryLabels(row.industriesJson, row.primaryIndustry).filter(isIndustry);
-      const matchedIndustry = preferences.find((preference) => matchesIndustry(industries, preference));
+      const industries = memberIndustryLabels(row.industriesJson, row.primaryIndustry);
+      const matchedIndustry = preferences.find((preference) => notifyIndustryMatches(preference, industries));
       if (!matchedIndustry) continue;
       if (await (await import('./moderation')).membersAreBlocked(viewerId, row.id)) continue;
       members.push({ id: row.id, displayName: row.displayName, company: row.company, industries, matchedIndustry, avatarUrl: avatarUrl(row.id, row.avatarKey, Number(row.avatarVersion ?? 0)) });

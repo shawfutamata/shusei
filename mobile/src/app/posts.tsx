@@ -6,6 +6,7 @@ import { AppColors } from '@/constants/app';
 import { adHistoryApi, requestApi, type AdSlot, type MyRequest } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
 import { adState, placementName, workIntentLabel } from '@/lib/board-view';
+import { isUnlimitedListingDeadline, listingDeadlineLabel } from '@/lib/listing-deadline';
 
 export default function PostsScreen() {
   const board = useBoard();
@@ -19,8 +20,8 @@ export default function PostsScreen() {
   }
   useEffect(() => { load(); }, []);
   const today = new Date().toISOString().slice(0, 10);
-  const openCount = requests.filter((item) => item.status !== 'closed' && item.deadline >= today).length;
-  const shown = useMemo(() => requests.filter((item) => filter === 'all' || (filter === 'open') === (item.status !== 'closed' && item.deadline >= today)), [filter, requests, today]);
+  const openCount = requests.filter((item) => item.status !== 'closed' && (isUnlimitedListingDeadline(item.deadline) || item.deadline >= today)).length;
+  const shown = useMemo(() => requests.filter((item) => filter === 'all' || (filter === 'open') === (item.status !== 'closed' && (isUnlimitedListingDeadline(item.deadline) || item.deadline >= today))), [filter, requests, today]);
   function confirmRemove(id: string) {
     Alert.alert('削除しますか', 'オファーとやり取りも消えます。', [
       { text: 'やめる', style: 'cancel' },
@@ -55,7 +56,7 @@ export default function PostsScreen() {
             <Text style={styles.meta}>{postState(item, today)}　{item.createdAt.slice(0, 10).replace(/-/g, '/')}</Text>
             <Text style={styles.kind}>{workIntentLabel(item.workIntent)}</Text>
             <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.meta}>期限 {item.deadline.replace(/-/g, '/')}　オファー {item.offerCount}件　リファラル {item.referralCount}件{item.imageCount ? `　写真 ${item.imageCount}枚` : ''}{item.hasVideo ? '　動画あり' : ''}</Text>
+            <Text style={styles.meta}>期限 {listingDeadlineLabel(item.deadline)}　オファー {item.offerCount}件　リファラル {item.referralCount}件{item.imageCount ? `　写真 ${item.imageCount}枚` : ''}{item.hasVideo ? '　動画あり' : ''}</Text>
             <Text style={styles.link}>案件の詳細を見る ›</Text>
             </Pressable>
             <View style={styles.actions}>
@@ -81,7 +82,7 @@ export default function PostsScreen() {
 
 function postState(item: MyRequest, today: string) {
   if (item.status === 'closed') return '募集終了';
-  if (item.deadline < today) return '期限切れ';
+  if (!isUnlimitedListingDeadline(item.deadline) && item.deadline < today) return '期限切れ';
   return '募集中';
 }
 

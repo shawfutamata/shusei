@@ -180,10 +180,10 @@ export default function IntroductionChat({ introductionId, partnerName, heading 
         <button type="button" onClick={dropPhoto} aria-label="画像を外す">×</button>
       </div>}
       <div className="chat-bar">
-        <label className="chat-pick" aria-label="画像を選ぶ">
+        <label className="chat-pick" aria-label="画像を追加">
           <input type="file" accept="image/*" disabled={busy || picking}
             onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void choosePhoto(file); }} />
-          <PhotoIcon />
+          <span className="chat-pick-plus" aria-hidden="true">＋</span>
         </label>
         <textarea ref={(el) => { boxRef.current = el; grow(el); }} value={text}
           onChange={(event) => { setText(event.target.value); grow(event.target); }} rows={1} maxLength={1000}
@@ -212,15 +212,6 @@ export default function IntroductionChat({ introductionId, partnerName, heading 
       </div>
     </div>}
   </section>;
-}
-
-function PhotoIcon() {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="3" y="4" width="18" height="16" rx="3" />
-    <circle cx="8.5" cy="9.5" r="1.8" />
-    <path d="M21 16l-5-5-6 6-2-2-5 5" />
-  </svg>;
 }
 
 function SendIcon() {

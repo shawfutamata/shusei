@@ -9,6 +9,7 @@ import { serviceName } from '@/constants/brand';
 import { getIndustryGroup } from '@/constants/industries';
 import type { BoardRequest } from '@/lib/api';
 import { budgetText, daysLeft, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
+import { listingDaysLeftLabel } from '@/lib/listing-deadline';
 
 function isLocalImage(url: string) {
   return /^(file|content|ph|assets-library|blob):/i.test(url);
@@ -58,7 +59,7 @@ export function HomeRequestCard({ item, favorite, onOpen, onFavorite }: { item: 
           <Text style={styles.homeMeta} numberOfLines={1}>
             <Text style={[styles.kind, intent.tone === 'project' ? styles.kindProject : styles.kindCollab]}>{intent.label}</Text>
             {isNewPost(item.createdAt) && isOpenRequest(item) ? <Text style={styles.kindNew}> NEW</Text> : null}
-            <Text style={styles.homeDays}>{` あと${daysLeft(item.deadline)}日`}</Text>
+            <Text style={styles.homeDays}>{` ${listingDaysLeftLabel(item.deadline, daysLeft(item.deadline))}`}</Text>
           </Text>
           <Text style={styles.homeTitle} numberOfLines={2}>{item.title}</Text>
           <Text style={styles.homeBudget} numberOfLines={1}>{budgetText(item)}</Text>

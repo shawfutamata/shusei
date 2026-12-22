@@ -3049,3 +3049,28 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .admin-record-actions button.is-danger, .admin-record-confirm button.is-danger { border:0; background:#b4380f; color:#fff; }
 .admin-record-confirm { margin-top:4px; padding:12px; border:1px solid #f0c7b8; border-radius:12px; background:#fff8f5; }
 .admin-record-confirm p { margin:0; flex-basis:100%; color:#4c5a70; font-size:14px; line-height:1.7; }
+
+/* 今回の画面整理。後ろに書いて、既存の指定より優先させる。 */
+.header-search.is-borderless { border-color:transparent; background:transparent; }
+.mypage-settings { width:48px; height:48px; padding:0; display:grid; place-items:center; border:0; background:transparent; color:#174f8b; cursor:pointer; }
+.mypage-settings svg { width:25px; height:25px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linejoin:round; }
+.settings-list { display:grid; gap:8px; }
+.settings-list button, .settings-list a { min-height:48px; padding:0 14px; display:flex; align-items:center; border:1px solid #d7e0ed; border-radius:12px; background:#fff; color:#174f8b; font-size:15px; font-weight:800; text-decoration:none; cursor:pointer; }
+.photo-upload.is-overlay { display:block; width:72px; padding:0; border:0; background:transparent; }
+.photo-upload.is-overlay .photo-upload-preview { position:relative; width:72px; height:72px; }
+.photo-upload.is-overlay .photo-upload-preview b { position:absolute; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.48); color:#fff; font-size:32px; font-weight:400; }
+.profile-industry-entry { display:flex; gap:8px; align-items:center; }
+.profile-industry-entry input { flex:1; min-height:48px; }
+.profile-industry-entry button { min-height:48px; padding:0 14px; border:0; border-radius:10px; background:#0f5fc4; color:#fff; font-weight:800; }
+.messages-swipe-help { margin:0 0 10px; color:#4a5c76; font-size:13px; line-height:1.6; }
+.message-swipe { position:relative; overflow:hidden; border-radius:12px; }
+.message-swipe-pin, .message-swipe-hide { position:absolute; top:0; bottom:0; width:92px; border:0; color:#fff; font-size:13px; font-weight:800; }
+.message-swipe-pin { left:0; background:#174f8b; }
+.message-swipe-hide { right:0; background:#a63138; }
+.message-swipe-body { position:relative; background:#fff; transition:transform .18s ease; }
+.chat-pick-plus { font-size:24px; font-weight:800; line-height:1; }
+.chat-bar { align-items:stretch; }
+.chat-pick, .chat-send, .chat-bar textarea { min-height:48px; height:48px; }
+.modal.is-icon-only .modal-top { border:0; background:transparent; }
+.modal.is-icon-only .sheet-handle { display:none; }
+.visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
