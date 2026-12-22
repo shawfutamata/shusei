@@ -37,4 +37,14 @@ props.selected = ['花屋']; fill('楽器の修理'); let prevented = false; wal
 walk(tree).find(n => n.type === 'input').props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false }, preventDefault: () => { prevented = true; } }); tree = render(); assert.equal(prevented, true); assert.deepEqual(props.selected, ['花屋', '楽器の修理']);
 button(tree, '飲食・食品', 'tab').props.onClick(); tree = render(); assert.match(renderToStaticMarkup(tree), /飲食店のジャンル/); assert.ok(button(tree, 'イタリアン')); assert.ok(button(tree, '飲食店'));
 props.activeGroup = 'その他'; props.allowCustom = false; tree = render(); assert.equal(walk(tree).filter(n => n.type === 'input').length, 0);
-console.log('PASS 実業種コンポーネント: 大分類クリック・再クリック・動きを抑える設定・自由記入・重複・上限・IME・料理ジャンル');
+props.selected = []; props.activeGroup = 'デザイン・印刷'; tree = render();
+assert.match(text(tree), /別のジャンルからも選べます/);
+button(tree, '印刷').props.onClick(); tree = render();
+button(tree, 'Web・広告', 'tab').props.onClick(); tree = render();
+assert.deepEqual(props.selected, ['印刷']); assert.match(text(tree), /選択中/);
+button(tree, 'Webサイト制作').props.onClick(); tree = render();
+assert.deepEqual(props.selected, ['印刷', 'Webサイト制作']);
+assert.ok(walk(tree).some((n) => n.type === 'button' && n.props['aria-label'] === '印刷を外す'));
+walk(tree).find((n) => n.props?.['aria-label'] === '印刷を外す').props.onClick(); tree = render();
+assert.deepEqual(props.selected, ['Webサイト制作']);
+console.log('PASS 実業種コンポーネント: 大分類クリック・再クリック・動きを抑える設定・自由記入・重複・上限・IME・料理ジャンル・複数ジャンル');

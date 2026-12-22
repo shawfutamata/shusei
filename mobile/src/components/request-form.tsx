@@ -3,10 +3,10 @@ import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
 import { Alert, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChoicePicker, Field, PrimaryButton, TextField } from '@/components/chrome';
+import { MobileIndustryPicker } from '@/components/mobile-industry-picker';
 import { requestAreaOptions } from '@/constants/areas';
 import { AppColors } from '@/constants/app';
 import { budgetBands } from '@/constants/budget-options';
-import { industryCatalog } from '@/constants/industries';
 import { rankNames } from '@/constants/rank-perks';
 import { boardApi, draftApi, requestApi } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
@@ -44,7 +44,6 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
   const [dateOpen, setDateOpen] = useState(false);
   const textLimit = descriptionLimit(level);
   const videoOk = canPostVideo(level);
-  const [group, setGroup] = useState<string>(industryCatalog[0].name);
   const [busy, setBusy] = useState(false);
   const { openAdSheet } = useAdSheet();
   const { stats } = useBoard();
@@ -116,7 +115,6 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
     } finally { setBusy(false); }
   }
 
-  const children = industryCatalog.find((item) => item.name === group)?.children ?? [];
   return (
     <View style={styles.form}>
       <Field label="投稿の種類">
@@ -133,9 +131,7 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
       {detail && <>
         <TextField label={textLimit > 600 ? '詳しい内容（任意・上限なし）' : `詳しい内容（任意・${textLimit}文字まで）`} value={draft.description} onChangeText={(description) => patch({ description: description.slice(0, textLimit) })} placeholder="どんな課題があり、どんな人に声をかけてほしいか" multiline />
         <Text style={styles.hint}>{textLimit > 600 ? `${draft.description.length}文字（上限なし）` : `${draft.description.length} / ${textLimit}`}</Text>
-        <ChoicePicker label="業種の分類" value={group} onChange={setGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
-        <View style={styles.tags}>{children.map((child) => <Pressable key={child} style={[styles.tag, draft.industryTags.includes(child) && styles.tagOn]} onPress={() => toggleIndustry(child)}><Text style={[styles.tagText, draft.industryTags.includes(child) && styles.tagTextOn]}>{child}</Text></Pressable>)}</View>
-        <Text style={styles.hint}>関連する業種は3個まで。選ぶと、その業種の会員にお知らせが届きます。</Text>
+        <MobileIndustryPicker label="関連する業種（任意・3個まで）" description="選ぶと、その業種の会員にお知らせが届きます。" selected={draft.industryTags} limit={3} onToggle={toggleIndustry} />
         <TextField label={`具体的なキーワード（任意・${MAX_REQUEST_KEYWORDS}個まで）`} value={keywordInput} onChangeText={(value) => { setKeywordInput(value); setKeywordError(''); }} placeholder="例：動画制作、採用支援" />
         <Text style={styles.hint}>よりマッチング精度を高めるために、具体的なキーワードをご記入ください。読点（、）やカンマで区切っても追加できます。</Text>
         <Pressable style={styles.add} onPress={() => addKeywords()}><Text style={styles.addText}>追加する</Text></Pressable>
