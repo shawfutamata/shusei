@@ -36,7 +36,10 @@ export function startConversationPolling<T>(
   onResult: (result: T) => void,
   onError: (error: unknown) => void,
   mayRead: () => boolean = () => true,
-  scheduler = { setInterval, clearInterval },
+  scheduler = {
+    setInterval: (callback: () => void, delay: number) => globalThis.setInterval(callback, delay),
+    clearInterval: (timer: ReturnType<typeof setInterval>) => globalThis.clearInterval(timer),
+  },
 ) {
   let stopped = false;
   let inFlight = false;

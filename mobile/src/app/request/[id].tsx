@@ -13,6 +13,7 @@ import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 import { budgetText, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
+import { isUnlimitedListingDeadline, listingDeadlineLabel } from '@/lib/listing-deadline';
 
 export default function RequestDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -21,11 +22,11 @@ export default function RequestDetailScreen() {
   const item = board.requests.find((request) => request.id === id);
   const [reporting, setReporting] = useState(false);
   const [copied, setCopied] = useState(false);
-  if (!item) return <Screen><BackBar title="案件" /><Text style={styles.miss}>この案件は見つかりませんでした。一覧を開き直してください。</Text></Screen>;
+  if (!item) return <Screen><BackBar title="案件" iconOnly /><Text style={styles.miss}>この案件は見つかりませんでした。一覧を開き直してください。</Text></Screen>;
   const current = item;
   const favorite = board.favoriteIds.includes(current.id);
   const intent = workIntentOptions[workIntentFor(current.workIntent)];
-  const canExtend = (board.stats?.level ?? 1) >= 2 && isOpenRequest(current) && !current.extendedAt;
+  const canExtend = (board.stats?.level ?? 1) >= 2 && isOpenRequest(current) && !current.extendedAt && !isUnlimitedListingDeadline(current.deadline);
   function extend() {
     requestApi.extend(current.id).then(() => { Alert.alert('延長しました', '期限を2週間延ばしました。'); void board.refresh(); }).catch((error) => Alert.alert('延長できませんでした', error instanceof Error ? error.message : ''));
   }
@@ -37,14 +38,14 @@ export default function RequestDetailScreen() {
   }
   return (
     <Screen>
-      <BackBar title="案件の詳細" />
+      <BackBar title="案件の詳細" iconOnly />
       <Text style={styles.meta}>{current.authorName}さんの案件です。</Text>
       <View style={styles.row}>
         <Text style={styles.kind}>{intent.label}</Text>
         {current.sample && <Text style={styles.kind}>サンプル</Text>}
         <Pressable onPress={() => board.toggleFavorite(current.id)}><Text style={styles.heart}>{favorite ? '♥ 保存済み' : '♡ お気に入り'}</Text></Pressable>
       </View>
-      <Text style={styles.title}>{current.title}</Text>
+      <Text style={styles.title} accessibilityRole="header">{current.title}</Text>
       {!current.sample && isOpenRequest(current) && <Pressable onPress={() => { Clipboard.setStringAsync(`${serviceUrl}/?request=${encodeURIComponent(current.id)}`).then(() => setCopied(true)); }}><Text style={styles.link}>{copied ? 'コピーしました' : '案件URLをコピー'}</Text></Pressable>}
       {!!current.description && <Text style={styles.body}>{current.description}</Text>}
       {!!current.imageUrls.length && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.images}>{current.imageUrls.map((path) => <RemoteImage key={path} path={path} style={styles.image} alt="" />)}</ScrollView>}
@@ -52,7 +53,7 @@ export default function RequestDetailScreen() {
       <View style={styles.facts}>
         <Fact label="予算" value={budgetText(item)} />
         <Fact label="希望エリア" value={current.area || '指定なし'} />
-        <Fact label="期限" value={current.deadline.replace(/-/g, '/')} />
+        <Fact label="期限" value={listingDeadlineLabel(current.deadline)} />
         <Fact label="状態" value={isOpenRequest(item) ? '募集中' : '募集終了'} />
       </View>
       <View style={styles.tags}>{current.industryTags.map((tag) => <Text key={tag} style={styles.tag}>{tag}</Text>)}</View>

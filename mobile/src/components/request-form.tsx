@@ -115,7 +115,7 @@ export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone 
         <ChoicePicker label="予算（任意）" value={draft.budgetBand} onChange={(budgetBand) => patch({ budgetBand })} options={[{ value: '', label: '選ばない（応相談）' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
         <TextField label="予算のくわしい書き方（任意）" value={draft.budgetLabel} onChangeText={(budgetLabel) => patch({ budgetLabel })} placeholder="例：月額20〜40万円" />
         <ChoicePicker label="希望エリア（任意）" value={draft.area} onChange={(area) => patch({ area })} options={[{ value: '', label: '指定しない' }, ...requestAreaOptions.map((area) => ({ value: area, label: area }))]} />
-        <Field label="募集期限（任意・決めないと30日後）">
+        <Field label="募集期限（任意・累計100件までは期限なし。それ以降は決めないと30日後）">
           <Pressable style={styles.add} onPress={() => setDateOpen(true)}><Text style={styles.addText}>{draft.deadline || '日付を選ぶ'}</Text></Pressable>
         </Field>
         <DatePicker visible={dateOpen} value={draft.deadline} onClose={() => setDateOpen(false)} onPick={(deadline) => { patch({ deadline }); setDateOpen(false); }} />

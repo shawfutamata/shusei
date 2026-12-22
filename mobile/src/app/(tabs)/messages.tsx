@@ -1,53 +1,297 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { EmptyState, PageHeading, PrimaryButton, Screen } from '@/components/chrome';
-import { Avatar } from '@/components/chrome';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { cancelAnimation, Easing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Avatar, EmptyState, PageHeading, PrimaryButton, Screen } from '@/components/chrome';
 import { AppColors } from '@/constants/app';
-import { messageApi } from '@/lib/api';
+import { messageApi, type MessageThread } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
 import { shortDate } from '@/lib/board-view';
+import { messagePinStorageKey, orderMessageThreads, readMessagePins, toggleMessagePin } from '@/lib/message-pins';
+
+type Dialog = { thread: MessageThread; intent: 'menu' | 'hide' };
+type PinRecord = { storageKey: string; keys: string[] };
+type SwipeController = { close: () => void };
+const actionWidth = 92;
+const settleAnimation = { duration: 180, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System };
 
 export default function MessagesScreen() {
   const board = useBoard();
+  const { user } = useAuth();
+  const storageKey = user ? messagePinStorageKey(user.userId) : null;
+  const [pinRecord, setPinRecord] = useState<PinRecord | null>(null);
+  const [failedStorageKey, setFailedStorageKey] = useState<string | null>(null);
+  const [readAgain, setReadAgain] = useState(0);
+  const [message, setMessage] = useState('');
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [busy, setBusy] = useState(false);
+  const work = useRef(false);
+  const openRow = useRef<{ key: string; swipe: SwipeController } | null>(null);
+  const pins = pinRecord?.storageKey === storageKey ? pinRecord : null;
+  const threads = orderMessageThreads(board.threads, pins?.keys ?? []);
+
+  useEffect(() => {
+    if (!storageKey) return;
+    let current = true;
+    void SecureStore.getItemAsync(storageKey).then((value) => {
+      if (!current) return;
+      setPinRecord({ storageKey, keys: readMessagePins(value) });
+      setFailedStorageKey(null);
+    }).catch(() => { if (current) setFailedStorageKey(storageKey); });
+    return () => { current = false; };
+  }, [readAgain, storageKey]);
+
+  function claimSwipe(key: string, swipe: SwipeController) {
+    if (openRow.current?.key !== key) openRow.current?.swipe.close();
+    openRow.current = { key, swipe };
+  }
+
+  function closeSwipe() {
+    const previous = openRow.current;
+    openRow.current = null;
+    previous?.swipe.close();
+  }
+
+  function openDialog(thread: MessageThread, intent: Dialog['intent']) {
+    if (work.current) return;
+    closeSwipe();
+    setDialog({ thread, intent });
+  }
+
+  async function changePin(thread: MessageThread) {
+    if (!pins || work.current) return;
+    work.current = true;
+    setBusy(true);
+    closeSwipe();
+    setDialog(null);
+    const keys = toggleMessagePin(pins.keys, thread.key);
+    try {
+      await SecureStore.setItemAsync(pins.storageKey, JSON.stringify(keys));
+      setPinRecord({ storageKey: pins.storageKey, keys });
+      setMessage(keys.includes(thread.key) ? '会話をこの端末で固定しました。' : '会話の固定を解除しました。');
+    } catch { setMessage('会話の固定を保存できませんでした。もう一度お試しください。'); }
+    finally { work.current = false; setBusy(false); }
+  }
+
+  async function hideThread(thread: MessageThread) {
+    if (work.current) return;
+    work.current = true;
+    setBusy(true);
+    try {
+      const result = await messageApi.hide(thread.key);
+      board.replaceThreads(result.threads, result.unread);
+      setDialog(null);
+      setMessage('会話を一覧から削除しました。');
+      if (pins?.keys.includes(thread.key)) {
+        const keys = pins.keys.filter((key) => key !== thread.key);
+        setPinRecord({ storageKey: pins.storageKey, keys });
+        await SecureStore.setItemAsync(pins.storageKey, JSON.stringify(keys)).catch(() => {
+          setMessage('会話を削除しましたが、固定状態を端末に保存できませんでした。');
+        });
+      }
+    } catch {
+      setDialog(null);
+      setMessage('会話を削除できませんでした。通信環境を確認して、もう一度お試しください。');
+    } finally { work.current = false; setBusy(false); }
+  }
+
+  function openThread(thread: MessageThread) {
+    if (openRow.current) { closeSwipe(); return; }
+    router.push({ pathname: '/thread', params: { chat: thread.chatId, key: thread.key, name: thread.partnerName } });
+  }
+
   return (
-    <Screen header>
-      <PageHeading eyebrow="MESSAGES" title="個別メッセージ" />
-      <Text style={styles.lead}>オファーと、会員へのメッセージが新しい順に並びます。</Text>
-      {board.threads.length === 0 ? (
-        <EmptyState title="やり取りはまだありません" text="オファーやメッセージを送ると、相手とのやり取りがここにまとまります。" action={<PrimaryButton label="案件を見る" onPress={() => router.push('/search')} />} />
-      ) : board.threads.map((thread) => (
-        <View key={thread.chatId} style={styles.row}>
-          <Pressable onPress={() => router.push({ pathname: '/member/[id]', params: { id: thread.partnerId } })} accessibilityLabel={`${thread.partnerName}さんのプロフィール`}>
-            <Avatar path={thread.partnerAvatarUrl} name={thread.partnerName} />
-          </Pressable>
-          <Pressable style={styles.main} onPress={() => router.push({ pathname: '/thread', params: { chat: thread.chatId, key: thread.key, name: thread.partnerName } })}>
-            <Text style={styles.name}>{thread.partnerName}{thread.partnerCompany ? `　${thread.partnerCompany}` : ''}</Text>
-            <Text style={styles.subject}>{thread.kind === 'dm' ? 'メッセージ' : `${thread.kind === 'ad' ? '広告' : '案件'}：${thread.title}`}</Text>
-            <Text style={styles.body} numberOfLines={2}>{thread.locked ? 'スタンダードの会員向けの内容です' : thread.lastBody}</Text>
-          </Pressable>
-          <View style={styles.side}>
-            <Text style={styles.when}>{shortDate(thread.lastAt)}</Text>
-            {thread.unread > 0 && <Text style={styles.badge}>{thread.unread}</Text>}
-            <Pressable onPress={() => Alert.alert('一覧から消しますか', '相手の画面には残ります。新しいメッセージが届くと、また表示されます。', [
-              { text: 'やめる', style: 'cancel' },
-              { text: '消す', style: 'destructive', onPress: () => messageApi.hide(thread.key).then((result) => board.replaceThreads(result.threads, result.unread)).catch((error) => Alert.alert('消せませんでした', error instanceof Error ? error.message : '')) },
-            ])} accessibilityLabel="一覧から消す"><Text style={styles.hide}>×</Text></Pressable>
+    <GestureHandlerRootView style={styles.root}>
+      <Screen header>
+        <PageHeading eyebrow="MESSAGES" title="個別メッセージ" />
+        <Text style={styles.lead}>右にスワイプすると固定、左にスワイプすると一覧から削除のボタンが開きます。「操作」からも選べます。</Text>
+        {!!message && <Text style={styles.status} accessibilityLiveRegion="polite">{message}</Text>}
+        {failedStorageKey && failedStorageKey === storageKey ? <Pressable style={styles.retry} accessibilityRole="button" onPress={() => setReadAgain((value) => value + 1)}><Text style={styles.status}>固定状態を読み込めませんでした。再試行</Text></Pressable> : null}
+        {threads.length === 0 ? (
+          <EmptyState title="やり取りはまだありません" text="オファーやメッセージを送ると、相手とのやり取りがここにまとまります。" action={<PrimaryButton label="案件を見る" onPress={() => router.push('/search')} />} />
+        ) : (
+          <View style={styles.list}>
+            {threads.map((thread) => (
+              <MessageSwipeRow key={thread.key} thread={thread} pinned={pins?.keys.includes(thread.key) ?? false} pinEnabled={!!pins && !busy} busy={busy}
+                onClaim={(swipe) => claimSwipe(thread.key, swipe)}
+                onClosed={() => { if (openRow.current?.key === thread.key) openRow.current = null; }}
+                onPin={() => void changePin(thread)}
+                onHide={() => openDialog(thread, 'hide')}
+                onMenu={() => openDialog(thread, 'menu')}
+                onThread={() => openThread(thread)}
+                onProfile={() => {
+                  if (openRow.current) { closeSwipe(); return; }
+                  router.push({ pathname: '/member/[id]', params: { id: thread.partnerId } });
+                }}
+              />
+            ))}
           </View>
-        </View>
-      ))}
-    </Screen>
+        )}
+      </Screen>
+      <Modal transparent animationType="fade" visible={dialog !== null} onRequestClose={() => { if (!busy) setDialog(null); }}>
+        {dialog ? (
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalCard} accessibilityViewIsModal>
+              <Text accessibilityRole="header" style={styles.modalTitle}>{dialog.intent === 'hide' ? '一覧から削除しますか？' : `${dialog.thread.partnerName}さんとの会話`}</Text>
+              {dialog.intent === 'hide' ? (
+                <>
+                  <Text style={styles.lead}>相手の画面には残ります。新しいメッセージが届くと、また一覧に表示されます。</Text>
+                  <DialogButton label={busy ? '削除中…' : '一覧から削除'} danger disabled={busy} onPress={() => void hideThread(dialog.thread)} />
+                </>
+              ) : (
+                <>
+                  <DialogButton label={pins?.keys.includes(dialog.thread.key) ? '固定を解除' : '固定する'} disabled={!pins || busy} onPress={() => void changePin(dialog.thread)} />
+                  <DialogButton label="一覧から削除…" danger disabled={busy} onPress={() => setDialog({ thread: dialog.thread, intent: 'hide' })} />
+                </>
+              )}
+              <DialogButton label="キャンセル" disabled={busy} onPress={() => setDialog(null)} />
+            </View>
+          </View>
+        ) : null}
+      </Modal>
+    </GestureHandlerRootView>
+  );
+}
+
+function DialogButton({ label, danger = false, disabled, onPress }: { label: string; danger?: boolean; disabled: boolean; onPress: () => void }) {
+  return <Pressable style={[styles.dialogButton, danger && styles.dangerButton, disabled && styles.disabled]} accessibilityRole="button" disabled={disabled} onPress={onPress}>
+    <Text style={[styles.dialogText, danger && styles.dangerText]}>{label}</Text>
+  </Pressable>;
+}
+
+function MessageSwipeRow({ thread, pinned, pinEnabled, busy, onClaim, onClosed, onPin, onHide, onMenu, onThread, onProfile }: {
+  thread: MessageThread; pinned: boolean; pinEnabled: boolean; busy: boolean;
+  onClaim: (swipe: SwipeController) => void; onClosed: () => void;
+  onPin: () => void; onHide: () => void; onMenu: () => void; onThread: () => void; onProfile: () => void;
+}) {
+  const offset = useSharedValue(0);
+  const origin = useSharedValue(0);
+  const settled = useSharedValue(0);
+  const [actions, setActions] = useState<'left' | 'right' | null>(null);
+  const animatedRow = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }));
+  const pinReveal = useAnimatedStyle(() => ({ opacity: offset.get() > 0 ? 1 : 0 }));
+  const deleteReveal = useAnimatedStyle(() => ({ opacity: offset.get() < 0 ? 1 : 0 }));
+
+  function close() {
+    setActions(null);
+    settled.set(0);
+    offset.set(withTiming(0, settleAnimation));
+  }
+  function claim() {
+    setActions(null);
+    onClaim({ close });
+  }
+  function reveal(destination: number) {
+    setActions(destination > 0 ? 'left' : destination < 0 ? 'right' : null);
+    if (destination === 0) onClosed();
+  }
+
+  const gesture = Gesture.Pan()
+    .enabled(!busy)
+    .activeOffsetX([-12, 12])
+    .failOffsetY([-12, 12])
+    .onStart(() => {
+      cancelAnimation(offset);
+      origin.set(offset.get());
+      runOnJS(claim)();
+    })
+    .onUpdate(({ translationX }) => {
+      offset.set(Math.min(actionWidth, Math.max(-actionWidth, origin.get() + translationX)));
+    })
+    .onEnd(({ velocityX }) => {
+      const projected = offset.get() + Math.min(18, Math.max(-18, velocityX * 0.025));
+      const next = projected > 34 ? actionWidth : projected < -34 ? -actionWidth : 0;
+      settled.set(next);
+      offset.set(withTiming(next, settleAnimation, (finished) => {
+        if (finished) runOnJS(reveal)(next);
+      }));
+    })
+    .onFinalize((_, success) => {
+      if (success) return;
+      const previous = settled.get();
+      offset.set(withTiming(previous, settleAnimation, (finished) => {
+        if (finished) runOnJS(reveal)(previous);
+      }));
+    });
+
+  function actionPanel(side: 'left' | 'right', node: ReactNode) {
+    const revealed = actions === side;
+    return <Animated.View style={[styles.swipeActionHost, side === 'left' ? styles.swipeLeft : styles.swipeRight, side === 'left' ? pinReveal : deleteReveal]}
+      pointerEvents={revealed ? 'auto' : 'none'} importantForAccessibility={revealed ? 'auto' : 'no-hide-descendants'} accessibilityElementsHidden={!revealed} aria-hidden={!revealed}>{node}</Animated.View>;
+  }
+
+  return (
+    <View style={styles.swipeContainer} testID={`message-swipe-${thread.key}`}>
+      {actionPanel('left', <Pressable style={[styles.swipeAction, styles.pinAction]} accessibilityRole="button" accessibilityLabel={pinned ? '固定を解除' : '固定する'} disabled={!pinEnabled} onPress={onPin}>
+        <Ionicons name={pinned ? 'pin' : 'pin-outline'} size={21} color="#FFF" /><Text style={styles.actionText}>{pinned ? '固定を解除' : '固定する'}</Text>
+      </Pressable>)}
+      {actionPanel('right', <Pressable style={[styles.swipeAction, styles.deleteAction]} accessibilityRole="button" accessibilityLabel="一覧から削除" disabled={busy} onPress={onHide}>
+        <Ionicons name="trash-outline" size={21} color="#FFF" /><Text style={styles.actionText}>一覧から削除</Text>
+      </Pressable>)}
+      <GestureDetector gesture={gesture} touchAction="pan-y">
+        <Animated.View style={animatedRow}>
+          <View style={styles.row}>
+            <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel={`${thread.partnerName}さんのプロフィール`}>
+              <Avatar path={thread.partnerAvatarUrl} name={thread.partnerName} />
+            </Pressable>
+            <Pressable style={styles.main} onPress={onThread} accessibilityRole="button" accessibilityLabel={`${thread.partnerName}さんとの会話`} accessibilityHint={pinned ? '固定中' : undefined}>
+              <View style={styles.nameRow}>
+                {pinned ? <Ionicons name="pin" size={15} color={AppColors.blueDark} accessibilityLabel="固定中" /> : null}
+                <Text style={styles.name} numberOfLines={1}>{thread.partnerName}{thread.partnerCompany ? `　${thread.partnerCompany}` : ''}</Text>
+              </View>
+              <Text style={styles.subject} numberOfLines={1}>{thread.kind === 'dm' ? 'メッセージ' : `${thread.kind === 'ad' ? '広告' : '案件'}：${thread.title}`}</Text>
+              <Text style={styles.body} numberOfLines={2}>{thread.locked ? 'スタンダードの会員向けの内容です' : thread.lastBody}</Text>
+            </Pressable>
+            <View style={styles.side}>
+              <Text style={styles.when}>{shortDate(thread.lastAt)}</Text>
+              {thread.unread > 0 ? <Text style={styles.badge}>{thread.unread > 99 ? '99+' : thread.unread}</Text> : null}
+              <Pressable style={styles.more} onPress={onMenu} accessibilityRole="button" accessibilityLabel={`${thread.partnerName}さんとの会話の操作`} disabled={busy}>
+                <Ionicons name="ellipsis-horizontal" size={17} color={AppColors.blueDark} />
+                <Text style={styles.moreText}>操作</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Animated.View>
+      </GestureDetector>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   lead: { color: '#4A5C76', fontSize: 14, lineHeight: 22 },
-  row: { paddingVertical: 12, flexDirection: 'row', gap: 10, borderBottomWidth: 1, borderBottomColor: AppColors.line },
-  main: { flex: 1, gap: 3 },
-  name: { color: AppColors.ink, fontSize: 15, fontWeight: '800' },
+  status: { color: AppColors.blueDark, fontSize: 13, lineHeight: 19 },
+  retry: { minHeight: 44, justifyContent: 'center' },
+  list: { gap: 8 },
+  swipeContainer: { borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: AppColors.line, backgroundColor: '#FFF' },
+  row: { minHeight: 92, backgroundColor: '#FFF', paddingHorizontal: 10, paddingVertical: 10, flexDirection: 'row', gap: 9, alignItems: 'flex-start' },
+  main: { minHeight: 60, flex: 1, minWidth: 0, gap: 3 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  name: { flexShrink: 1, color: AppColors.ink, fontSize: 15, fontWeight: '800' },
   subject: { color: AppColors.blueDark, fontSize: 12, fontWeight: '700' },
   body: { color: '#52637A', fontSize: 13, lineHeight: 19 },
-  side: { alignItems: 'flex-end', gap: 8 },
-  when: { color: '#8C98AA', fontSize: 11, fontWeight: '700' },
+  side: { alignItems: 'flex-end', gap: 2 },
+  when: { color: '#61758E', fontSize: 11, fontWeight: '700' },
   badge: { minWidth: 22, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden', borderRadius: 11, backgroundColor: AppColors.accent, color: '#fff', fontSize: 12, fontWeight: '800', textAlign: 'center' },
-  hide: { color: '#8C98AA', fontSize: 22, lineHeight: 24 },
+  more: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  moreText: { color: AppColors.blueDark, fontSize: 10, fontWeight: '700' },
+  swipeActionHost: { position: 'absolute', width: actionWidth, top: 0, bottom: 0 },
+  swipeLeft: { left: 0 },
+  swipeRight: { right: 0 },
+  swipeAction: { flex: 1, padding: 7, alignItems: 'center', justifyContent: 'center', gap: 5 },
+  pinAction: { backgroundColor: AppColors.blueDark },
+  deleteAction: { backgroundColor: '#A63138' },
+  actionText: { color: '#FFF', textAlign: 'center', fontSize: 13, fontWeight: '800', flexShrink: 1 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(21,41,67,0.45)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  modalCard: { width: '100%', maxWidth: 420, padding: 18, gap: 10, borderRadius: 16, backgroundColor: '#FFF' },
+  modalTitle: { color: AppColors.ink, fontSize: 18, fontWeight: '900' },
+  dialogButton: { minHeight: 49, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center', borderRadius: 10, backgroundColor: '#EEF5FF' },
+  dialogText: { color: AppColors.blueDark, fontSize: 15, fontWeight: '800' },
+  dangerButton: { backgroundColor: '#FCEBEB' },
+  dangerText: { color: '#922830' },
+  disabled: { opacity: 0.5 },
 });

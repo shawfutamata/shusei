@@ -3,6 +3,7 @@ import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import type { BoardRequest } from '@/lib/api';
 import { budgetText, daysLeft, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
+import { listingDaysLeftLabel } from '@/lib/listing-deadline';
 
 export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite }: {
   item: BoardRequest; favorite?: boolean; highlighted?: boolean;
@@ -21,7 +22,7 @@ export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite }:
               {isNewPost(item.createdAt) && open && <Text style={styles.fresh}>NEW</Text>}
             </View>
             <View style={styles.actions}>
-              <Text style={[styles.deadline, !open && styles.ended]}>{open ? `あと${daysLeft(item.deadline)}日` : '募集終了'}</Text>
+              <Text style={[styles.deadline, !open && styles.ended]}>{open ? listingDaysLeftLabel(item.deadline, daysLeft(item.deadline)) : '募集終了'}</Text>
               <Pressable style={[styles.heart, favorite && styles.heartOn]} onPress={onFavorite} hitSlop={8} accessibilityLabel={favorite ? 'お気に入りから外す' : 'お気に入りに保存'}>
                 <Text style={{ color: favorite ? '#EF4F72' : '#A6B0BF', fontSize: 15 }}>♥</Text>
               </Pressable>

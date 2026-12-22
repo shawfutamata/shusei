@@ -31,6 +31,7 @@ function AppStack() {
       <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
       <Stack.Protected guard={canUseApp}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="settings" />
       </Stack.Protected>
     </Stack>
   );

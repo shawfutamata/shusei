@@ -1,61 +1,30 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { HomeRequestCard, RankCard } from '@/components/cards';
 import { Screen } from '@/components/chrome';
-import { MobileLineSettings } from '@/components/mobile-line-settings';
 import { RankPerksModal } from '@/components/rank-perks-modal';
-import { TutorialModal } from '@/components/tutorial-modal';
 import { AppColors } from '@/constants/app';
 import { serviceUrl } from '@/constants/brand';
 import { rankNames, rankThresholds } from '@/constants/rank-perks';
-import { apiBaseUrl, lineApi, type LineStatus } from '@/lib/api';
+import { apiBaseUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
-import { memberNoLabel, planLabel } from '@/lib/board-view';
-import { hasRegisteredPushToken, registerForPushNotifications, unregisterPushNotifications } from '@/lib/notifications';
+import { memberNoLabel } from '@/lib/board-view';
 
 const tiles = [
   { key: 'offers', label: 'オファー', icon: 'mail-outline' as const, href: '/offers' },
   { key: 'posts', label: '自分の投稿', icon: 'documents-outline' as const, href: '/posts' },
-  { key: 'plan', label: 'プラン', icon: 'ribbon-outline' as const, href: '/plan' },
-  { key: 'profile', label: 'プロフィール', icon: 'person-outline' as const, href: '/profile-edit' },
-  { key: 'feedback', label: 'ご意見', icon: 'chatbox-ellipses-outline' as const, href: '/feedback' },
 ];
 
 export default function ProfileScreen() {
-  const { user, signOut, deleteAccount } = useAuth();
+  const { user } = useAuth();
   const board = useBoard();
   const stats = board.stats;
-  const [line, setLine] = useState<LineStatus | 'error' | null>(null);
-  const [lineOpen, setLineOpen] = useState(false);
   const [perksOpen, setPerksOpen] = useState(false);
-  const [tutorialOpen, setTutorialOpen] = useState(false);
-  const [notifications, setNotifications] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
   const favorites = board.favoriteIds.map((id) => board.requests.find((item) => item.id === id)).filter((item) => item != null);
-
-  useEffect(() => {
-    let active = true;
-    lineApi.load().then((value) => { if (active) setLine(value); }).catch(() => { if (active) setLine('error'); });
-    hasRegisteredPushToken().then((value) => { if (active) setNotifications(value); }).catch(() => undefined);
-    return () => { active = false; };
-  }, []);
-
-  async function handleSignOut() {
-    if (signingOut) return;
-    setSigningOut(true);
-    try {
-      await signOut();
-    } catch (error) {
-      Alert.alert('ログアウトできませんでした', error instanceof Error ? error.message : 'もう一度お試しください。');
-    } finally {
-      setSigningOut(false);
-    }
-  }
 
   const level = stats?.level ?? 1;
   const rankStart = rankThresholds[Math.max(0, level - 1)] ?? 0;
@@ -64,22 +33,6 @@ export default function ProfileScreen() {
   const atTop = level >= rankNames.length;
   const received = board.threads.filter((thread) => thread.kind !== 'dm' && !thread.offer.mine).length;
 
-  async function toggleNotifications(enabled: boolean) {
-    setBusy(true);
-    try {
-      if (enabled) { await registerForPushNotifications(); setNotifications(true); }
-      else { await unregisterPushNotifications(); setNotifications(false); }
-    } catch (error) { Alert.alert('通知を設定できません', error instanceof Error ? error.message : '端末設定を確認してください。'); }
-    finally { setBusy(false); }
-  }
-
-  function confirmDelete() {
-    Alert.alert('アカウント削除を依頼しますか？', 'すぐに消せる場合は削除します。ほかの会員とのやり取りや請求の記録がある場合は、依頼を受け付けて運営が確認します。元に戻せません。', [
-      { text: 'キャンセル', style: 'cancel' },
-      { text: '削除を依頼する', style: 'destructive', onPress: () => { setBusy(true); deleteAccount().then((result) => Alert.alert(result.pending ? '削除の依頼を受け付けました' : '削除しました', result.message)).catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : '')).finally(() => setBusy(false)); } },
-    ]);
-  }
-
   function openDashboard() {
     const href = board.dashboardHref;
     if (!href) return;
@@ -87,15 +40,12 @@ export default function ProfileScreen() {
     Linking.openURL(url).catch(() => WebBrowser.openBrowserAsync(url).catch(() => Alert.alert('開けませんでした', '通信環境を確認してください。')));
   }
 
-  const lineReady = line && line !== 'error' ? line : null;
-  const showLine = line !== null;
-
   return (
     <Screen header>
       <View style={styles.heading}>
         <View><Text style={styles.eyebrow}>MY PAGE</Text><Text style={styles.title}>マイページ</Text></View>
-        <Pressable style={styles.signOut} onPress={() => { void handleSignOut(); }} disabled={busy || signingOut} accessibilityRole="button" accessibilityLabel="ログアウト">
-          <Text style={styles.signOutText}>{signingOut ? 'ログアウト中…' : 'ログアウト'}</Text>
+        <Pressable style={({ pressed }) => [styles.settingsButton, pressed && styles.settingsPressed]} onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="設定">
+          <Ionicons name="settings-outline" size={25} color={AppColors.blueDark} accessible={false} />
         </Pressable>
       </View>
       {!!board.dashboardHref && (
@@ -114,23 +64,9 @@ export default function ProfileScreen() {
           <View style={styles.track}><View style={[styles.bar, { width: `${progress}%` }]} /></View>
         </Pressable>
       )}
-      {showLine && <LineCard status={lineReady} failed={line === 'error'} onOpen={() => setLineOpen(true)} />}
-      <Pressable style={styles.survey} onPress={() => router.push('/mail')}>
-        <View style={styles.surveyMark}><Ionicons name="mail-outline" size={22} color="#fff" /></View>
-        <View style={{ flex: 1 }}><Text style={styles.surveyTitle}>メール配信設定</Text><Text style={styles.surveyNote}>お知らせ・メルマガ、メッセージ、案件、オファーのメールを選べます</Text></View>
-        <Text style={styles.surveyGo}>›</Text>
-      </Pressable>
-      <Pressable style={styles.survey} onPress={() => router.push('/keywords')}>
+      <Pressable style={styles.survey} onPress={() => router.push('/keywords')} accessibilityRole="button">
         <View style={styles.surveyMark}><Ionicons name="document-text-outline" size={22} color="#fff" /></View>
         <View style={{ flex: 1 }}><Text style={styles.surveyTitle}>こんな人を探しています</Text><Text style={styles.surveyNote}>探す目的を選んで、関連する案件のキーワードを登録できます</Text></View>
-        <Text style={styles.surveyGo}>›</Text>
-      </Pressable>
-      <Pressable style={styles.invite} onPress={() => router.push('/invite')}>
-        <View style={styles.inviteIcon}><Ionicons name="people-outline" size={22} color="#0F5FC4" /></View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.inviteTitle}>仲間を招待する</Text>
-          <Text style={styles.inviteNote}>{stats ? (atTop ? `参加した仲間 ${stats.inviteCount}人・最高ランクです` : `参加した仲間 ${stats.inviteCount}人・あと${invitesLeft}人で ${rankNames[level] ?? ''}`) : '招待リンクを読み込んでいます'}</Text>
-        </View>
         <Text style={styles.surveyGo}>›</Text>
       </Pressable>
       <View style={styles.grid}>{tiles.map((tile) => (
@@ -140,50 +76,13 @@ export default function ProfileScreen() {
             {tile.key === 'offers' && received > 0 && <Text style={styles.badge}>{received > 99 ? '99+' : received}</Text>}
           </View>
           <Text style={styles.tileTitle}>{tile.label}</Text>
-          <Text style={styles.tileNote}>{tile.key === 'plan' && stats ? planLabel(stats.plan, stats.campaignPlan) : tile.key === 'offers' && board.threads.some((thread) => thread.offer.mine) ? '出したオファーあり' : ' '}</Text>
+          <Text style={styles.tileNote}>{tile.key === 'offers' && board.threads.some((thread) => thread.offer.mine) ? '出したオファーあり' : ' '}</Text>
         </Pressable>
       ))}</View>
-      {(board.preferences?.available || board.preferences?.enabled || board.preferenceError) && <View style={styles.card}>
-        <Text style={styles.cardTitle}>最近見た案件・お気に入りの同期</Text>
-        <Text style={styles.lead}>オンにすると案件一覧を会員アカウントに保存します。別端末で見られ、運営が問い合わせ対応で確認・訂正・削除できます。初回のみ、この端末の同じアカウントの一覧を取り込みます。</Text>
-        {board.preferenceError ? <Text accessibilityLiveRegion="polite" style={styles.lead}>{board.preferenceError}</Text> : null}
-        {(board.preferences?.available || board.preferences?.enabled) && <Pressable style={styles.lineAction} onPress={() => {
-          const enabled = !board.preferences?.enabled;
-          if (enabled && !board.preferences?.available) return;
-          Alert.alert(enabled ? '案件の一覧を同期しますか？' : '同期をオフにしますか？',
-            enabled ? '案件IDをサーバーに保存し、運営が確認・訂正・削除できるようになります。' : '同期した一覧をサーバーから削除します。古い一覧は端末に戻りません。',
-            [{ text: 'キャンセル', style: 'cancel' }, { text: enabled ? '同意して同期する' : 'オフにする', onPress: () => void board.setPreferenceSync(enabled) }]);
-        }}><Text style={styles.lineActionText}>{board.preferences?.enabled ? '同期をオフにする' : '同期をオンにする'}</Text></Pressable>}
-      </View>}
       <View style={styles.favHead}><Text style={styles.sectionTitle}>お気に入りした案件</Text><Text style={styles.kicker}>{favorites.length ? `${favorites.length}件` : 'まだありません'}</Text></View>
       {favorites.length ? <View style={{ gap: 10 }}>{favorites.map((item) => <HomeRequestCard key={item.id} item={item} favorite onOpen={() => { void board.rememberView(item.id); router.push({ pathname: '/request/[id]', params: { id: item.id } }); }} onFavorite={() => board.toggleFavorite(item.id)} />)}</View> : <Text style={styles.lead}>カードのハートを押すと、ここにまとまります。</Text>}
-      <Pressable style={styles.howto} accessibilityRole="button" onPress={() => setTutorialOpen(true)}><Text style={styles.howtoText}>使い方をもう一度見る</Text></Pressable>
-      <Pressable style={styles.howto} accessibilityRole="button" onPress={() => router.push('/blocks')}><Text style={styles.howtoText}>ブロックした会員を見る</Text></Pressable>
-      <View style={styles.legal}>{[['/terms', '利用規約'], ['/privacy', 'プライバシーポリシー'], ['/support', 'サポート']].map(([path, label]) => <Pressable key={path} onPress={() => WebBrowser.openBrowserAsync(`${apiBaseUrl || serviceUrl}${path}`)}><Text style={styles.legalText}>{label}</Text></Pressable>)}</View>
-      <View style={styles.card}>
-        <View style={styles.setting}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>関連する案件の通知</Text><Text style={styles.lead}>プロフィールで選んだ業種の新着だけ知らせます。</Text></View><Switch value={notifications} onValueChange={toggleNotifications} disabled={busy} /></View>
-      </View>
-      <Text style={styles.account}>{user?.email}</Text>
-      <Pressable onPress={confirmDelete} disabled={busy}><Text style={styles.delete}>アカウントを削除</Text></Pressable>
-      {lineOpen && <MobileLineSettings status={lineReady} onClose={() => setLineOpen(false)} onChanged={setLine} />}
       {perksOpen && stats && <RankPerksModal stats={stats} onClose={() => setPerksOpen(false)} />}
-      {tutorialOpen && <TutorialModal onClose={() => setTutorialOpen(false)} />}
     </Screen>
-  );
-}
-
-function LineCard({ status, failed, onOpen }: { status: LineStatus | null; failed: boolean; onOpen: () => void }) {
-  const badge = failed ? '確認できません' : status?.linked ? '連携済み' : '未連携';
-  const description = failed ? '連携の状態を確認できません。設定画面から確認し直せます。'
-    : status?.linked ? '受け取る通知の確認と、LINE連携の解除ができます。'
-    : status?.enabled ? '今の会員登録はそのままに、LINE連携の条件を確認できます。' : '新しいLINE連携は準備中です。';
-  return (
-    <View style={styles.line}>
-      <View style={styles.lineHead}><Text style={styles.lineTitle}>LINE連携</Text><Text style={styles.lineBadge}>{badge}</Text></View>
-      <Text style={styles.lead}>{description}</Text>
-      <Pressable style={styles.lineAction} onPress={onOpen} accessibilityRole="button"><Text style={styles.lineActionText}>LINE連携の設定を見る</Text></Pressable>
-      <Text style={styles.lineNote}>このボタンだけでは、連携やお知らせは始まりません。</Text>
-    </View>
   );
 }
 
@@ -191,8 +90,8 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   eyebrow: { color: AppColors.blue, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
   title: { color: AppColors.ink, fontSize: 26, fontWeight: '900' },
-  signOut: { minHeight: 40, paddingHorizontal: 15, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 999, backgroundColor: '#fff' },
-  signOutText: { color: '#596A82', fontSize: 12, fontWeight: '800' },
+  settingsButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  settingsPressed: { opacity: 0.62 },
   dashboard: { minHeight: 48, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: '#D4E2F2', borderRadius: 12, backgroundColor: '#EDF5FF' },
   dashboardText: { color: '#174F8B', fontSize: 14, fontWeight: '800' },
   dashboardGo: { color: '#174F8B', fontSize: 20, fontWeight: '900' },
@@ -207,12 +106,8 @@ const styles = StyleSheet.create({
   surveyTitle: { color: AppColors.ink, fontSize: 14, fontWeight: '900' },
   surveyNote: { marginTop: 3, color: '#4D6E94', fontSize: 11, fontWeight: '800', lineHeight: 16 },
   surveyGo: { color: '#0F6FCE', fontSize: 22, fontWeight: '900' },
-  invite: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: '#CFE0F7', borderRadius: 16, backgroundColor: '#F4F8FF' },
-  inviteIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#DBEAFE' },
-  inviteTitle: { color: '#0B3F86', fontSize: 14, fontWeight: '900' },
-  inviteNote: { marginTop: 3, color: '#5B7A9E', fontSize: 11, fontWeight: '800' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tile: { width: '31%', minHeight: 104, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#E0E6EF', borderRadius: 16, backgroundColor: '#fff' },
+  tile: { width: '48%', minHeight: 104, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#E0E6EF', borderRadius: 16, backgroundColor: '#fff' },
   tileIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: '#EEF5FF' },
   badge: { position: 'absolute', top: -4, right: -6, minWidth: 19, height: 19, paddingHorizontal: 5, overflow: 'hidden', borderRadius: 10, backgroundColor: AppColors.accent, color: '#fff', fontSize: 10, fontWeight: '900', textAlign: 'center', lineHeight: 19 },
   tileTitle: { color: AppColors.ink, fontSize: 12, fontWeight: '900', textAlign: 'center' },
@@ -221,20 +116,4 @@ const styles = StyleSheet.create({
   sectionTitle: { color: '#1C2B45', fontSize: 19, fontWeight: '900' },
   kicker: { color: '#8A97AA', fontSize: 11, fontWeight: '700', lineHeight: 18 },
   lead: { color: '#4A5C76', fontSize: 13, lineHeight: 20 },
-  howto: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#CFDCEE', borderRadius: 12, backgroundColor: '#F2F7FE' },
-  howtoText: { color: AppColors.blue, fontSize: 13, fontWeight: '800' },
-  legal: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  legalText: { color: '#5C6B82', fontSize: 13 },
-  card: { padding: 14, borderWidth: 1, borderColor: AppColors.line, borderRadius: 12, backgroundColor: '#fff' },
-  cardTitle: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
-  setting: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  account: { color: AppColors.muted, fontSize: 12 },
-  delete: { color: '#9B3B2F', fontSize: 14, fontWeight: '700' },
-  line: { padding: 16, gap: 8, borderWidth: 1, borderColor: '#C5D7EE', borderRadius: 8, backgroundColor: '#F7FBFF' },
-  lineHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  lineTitle: { color: '#172A4D', fontSize: 18, fontWeight: '800' },
-  lineBadge: { color: '#0F5FC4', fontSize: 15, fontWeight: '700' },
-  lineAction: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: '#0F5FC4' },
-  lineActionText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  lineNote: { color: '#526780', fontSize: 13, lineHeight: 20 },
 });
