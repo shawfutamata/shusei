@@ -3412,7 +3412,8 @@ export type AdContent = {
 export async function updateAdSlot(memberId: string, id: string, input: AdContent) {
   await ensureDatabase();
   const owned = await env.DB.prepare(`SELECT image_version AS imageVersion FROM ad_slots
-    WHERE id = ? AND member_id = ? AND status IN ('reserved', 'active') AND deleted_at = '' AND end_date >= ?`)
+    WHERE id = ? AND member_id = ? AND status IN ('reserved', 'active') AND deleted_at = ''
+      AND (end_date = '' OR end_date >= ?)`)
     .bind(id, memberId, today()).first<{ imageVersion: number }>();
   if (!owned) throw new Error('この枠は編集できません。');
 
@@ -3425,7 +3426,8 @@ export async function updateAdSlot(memberId: string, id: string, input: AdConten
   });
   const updateIndustry = typeof input.industry === 'string';
   const update = env.DB.prepare(`UPDATE ad_slots SET title = ?, description = ?, link_url = ?${updateIndustry ? ', industry = ?' : ''}${input.image ? ', image_version = ?' : ''}
-     WHERE id = ? AND member_id = ? AND status IN ('reserved', 'active') AND deleted_at = '' AND end_date >= ?${immutable ? ' AND image_version = ?' : ''}`)
+     WHERE id = ? AND member_id = ? AND status IN ('reserved', 'active') AND deleted_at = ''
+      AND (end_date = '' OR end_date >= ?)${immutable ? ' AND image_version = ?' : ''}`)
     .bind(cleanAdTitle(input.title), cleanAdDescription(input.description), cleanAdLink(input.linkUrl),
       ...(updateIndustry ? [input.industry] : []),
       ...(input.image ? [imageVersion] : []), id, memberId, today(), ...(immutable ? [owned.imageVersion] : []));
