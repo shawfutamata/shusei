@@ -10,6 +10,7 @@ import { budgetBands } from '@/constants/budget-options';
 import { getIndustryGroup, industryCatalog } from '@/constants/industries';
 import { adApi, memberApi, type AdSlot, type MemberCard } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
+import { matchesRequestKeyword } from '@/lib/board-search';
 import { filterBoard, pickListAds, workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
 
 export default function SearchScreen() {
@@ -27,6 +28,7 @@ export default function SearchScreen() {
   const [memberFiltersOpen, setMemberFiltersOpen] = useState(false);
   const [guide, setGuide] = useState(false);
   const [keyword, setKeyword] = useState('');
+  const [requestKeyword, setRequestKeyword] = useState('');
   const [prefecture, setPrefecture] = useState('all');
   const [memberIndustry, setMemberIndustry] = useState('all');
   const [members, setMembers] = useState<MemberCard[] | null>(null);
@@ -35,16 +37,20 @@ export default function SearchScreen() {
     setIndustry(requestedIndustry);
   }
 
-  const filtered = useMemo(
-    () => filterBoard(board.requests, { status, intent, budget, area, industry }),
-    [area, board.requests, budget, industry, intent, status],
-  );
+  const filtered = useMemo(() => {
+    const next = filterBoard(board.requests, { status, intent, budget, area, industry });
+    return {
+      ...next,
+      shown: next.shown.filter((item) => matchesRequestKeyword(item, requestKeyword)),
+      statusMatched: next.statusMatched.filter((item) => matchesRequestKeyword(item, requestKeyword)),
+    };
+  }, [area, board.requests, budget, industry, intent, requestKeyword, status]);
   const listAds = useMemo(
     () => pickListAds(board.ads, [...(board.stats?.industries ?? []), ...(board.stats?.notifyIndustries ?? [])], industry),
     [board.ads, board.stats?.industries, board.stats?.notifyIndustries, industry],
   );
   const canBudget = (board.stats?.level ?? 1) >= 3;
-  const activeFilters = [status !== 'open', area !== 'all', industry !== 'all', budget !== 'all'].filter(Boolean).length;
+  const activeFilters = [status !== 'open', area !== 'all', industry !== 'all', budget !== 'all', requestKeyword.trim() !== ''].filter(Boolean).length;
   const memberFilterCount = [keyword.trim() !== '', prefecture !== 'all', memberIndustry !== 'all'].filter(Boolean).length;
   const memberGroup = getIndustryGroup(memberIndustry);
 
@@ -68,17 +74,25 @@ export default function SearchScreen() {
 
   return (
     <Screen header searchActive>
-      {guide && <View style={styles.ad}><Text style={styles.adTitle}>投稿の種類</Text><Text style={styles.lead}>頼む側か、サービスを提供する側かで選んでください。</Text>{workIntentKeys.map((key) => <Text key={key} style={styles.lead}><Text style={{ fontWeight: '900' }}>{workIntentOptions[key].label}</Text>{`　${workIntentOptions[key].detail}　例：${workIntentOptions[key].example}`}</Text>)}<Pressable onPress={() => setGuide(false)}><Text style={styles.messageText}>閉じる</Text></Pressable></View>}
+      {guide && <View style={styles.guide}>
+        <View style={styles.guideHead}>
+          <Text style={styles.adTitle}>投稿の種類</Text>
+          <Pressable style={styles.guideClose} onPress={() => setGuide(false)} accessibilityRole="button" accessibilityLabel="説明を隠す"><Text style={styles.guideCloseText}>×</Text></Pressable>
+        </View>
+        <Text style={styles.lead}>頼む側か、サービスを提供する側かで選んでください。</Text>
+        {workIntentKeys.map((key) => <Text key={key} style={styles.lead}><Text style={{ fontWeight: '900' }}>{workIntentOptions[key].label}</Text>{`　${workIntentOptions[key].detail}　例：${workIntentOptions[key].example}`}</Text>)}
+        <Pressable style={styles.hideBtn} onPress={() => setGuide(false)} accessibilityRole="button"><Text style={styles.hideBtnText}>隠す</Text></Pressable>
+      </View>}
       <View style={styles.modes}>
         <Mode label="仕事を探す" selected={mode === 'requests'} onPress={() => setMode('requests')} />
         <Mode label="人を探す" selected={mode === 'members'} onPress={() => setMode('members')} />
       </View>
       {mode === 'members' ? <>
         <Text style={styles.count}>{members ? `${members.length}人` : '読み込んでいます'}</Text>
-        <Text style={styles.lead}>業種とエリアで会員を探せます。押すと、その方のプロフィールといま出している案件が見られます。そのままメッセージも送れます。</Text>
+        <Text style={styles.lead}>名前・会社・業種・紹介文などで会員を探せます。押すと、その方のプロフィールといま出している案件が見られます。そのままメッセージも送れます。</Text>
+        <TextInput value={keyword} onChangeText={setKeyword} placeholder="名前・会社・業種・紹介文" placeholderTextColor="#8A97AB" style={styles.input} accessibilityLabel="人をキーワードで探す" />
         <Pressable onPress={() => setMemberFiltersOpen((open) => !open)} style={styles.filterToggle}><Text style={styles.filterToggleText}>絞り込む{memberFilterCount > 0 ? `（${memberFilterCount}）` : ''}</Text></Pressable>
         {memberFiltersOpen && <>
-          <TextInput value={keyword} onChangeText={setKeyword} placeholder="名前・会社・業種" placeholderTextColor="#8A97AB" style={styles.input} />
           <ChoicePicker label="エリア" value={prefecture} onChange={setPrefecture} options={[{ value: 'all', label: '全国' }, ...regions.flatMap((region) => region.prefectures.map((name) => ({ value: name, label: name })))]} />
           <ChoicePicker label="業種" value={memberGroup && memberIndustry !== 'all' ? memberGroup.name : memberIndustry} onChange={setMemberIndustry} options={[{ value: 'all', label: 'すべての業種' }, ...industryCatalog.flatMap((group) => [{ value: group.name, label: `${group.name}すべて` }, ...group.children.map((child) => ({ value: child, label: child }))])]} />
           {memberFilterCount > 0 && <Pressable onPress={() => { setKeyword(''); setPrefecture('all'); setMemberIndustry('all'); }}><Text style={styles.messageText}>条件をクリア</Text></Pressable>}
@@ -98,11 +112,12 @@ export default function SearchScreen() {
           </View>
         )) : <EmptyState title="条件に合う方が見つかりません" text="絞り込みを外すと、ほかの会員が並びます。" />}
       </> : <>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text style={styles.count}>{industry === 'all' ? '仕事の掲示板' : industry}　{filtered.shown.length}件</Text><Pressable style={styles.info} onPress={() => setGuide(true)} accessibilityLabel="仕事を出す・仕事を探すの違いを見る"><Text style={styles.infoText}>i</Text></Pressable></View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text style={styles.count}>{industry === 'all' ? '仕事の掲示板' : industry}　{filtered.shown.length}件</Text><Pressable style={styles.info} onPress={() => setGuide((open) => !open)} accessibilityRole="button" accessibilityLabel={guide ? '投稿の種類の説明を隠す' : '仕事を出す・仕事を探すの違いを見る'} accessibilityState={{ expanded: guide }}><Text style={styles.infoText}>i</Text></Pressable></View>
         <ScrollViewRow>
           <FilterChip label="すべて" count={filtered.statusMatched.length} selected={intent === 'all'} onPress={() => setIntent('all')} />
           {workIntentKeys.map((key) => <FilterChip key={key} label={workIntentOptions[key].label} count={filtered.statusMatched.filter((item) => workIntentFor(item.workIntent) === key).length} selected={intent === key} onPress={() => setIntent(key)} />)}
         </ScrollViewRow>
+        <TextInput value={requestKeyword} onChangeText={setRequestKeyword} placeholder="タイトル・本文・業種・エリア・投稿者" placeholderTextColor="#8A97AB" style={styles.input} accessibilityLabel="投稿をキーワードで探す" />
         <Pressable onPress={() => setFiltersOpen((open) => !open)} style={styles.filterToggle}><Text style={styles.filterToggleText}>絞り込む{activeFilters > 0 ? `（${activeFilters}）` : ''}</Text></Pressable>
         {filtersOpen && <>
           <ChoicePicker label="募集状況" value={status} onChange={(value) => setStatus(value as typeof status)} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集終了' }, { value: 'all', label: 'すべて' }]} />
@@ -179,4 +194,10 @@ const styles = StyleSheet.create({
   adImage: { width: '100%', height: 120, borderRadius: 10, backgroundColor: '#EEF2F8' },
   info: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#5B6B82' },
   infoText: { color: '#fff', fontSize: 12, fontStyle: 'italic', fontWeight: '900' },
+  guide: { padding: 14, gap: 8, borderWidth: 1, borderColor: '#E7D7A8', borderRadius: 12, backgroundColor: '#fff' },
+  guideHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  guideClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: '#F0F4F9' },
+  guideCloseText: { color: '#41546E', fontSize: 22, fontWeight: '800' },
+  hideBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#EEF5FF' },
+  hideBtnText: { color: AppColors.blueDark, fontSize: 16, fontWeight: '800' },
 });

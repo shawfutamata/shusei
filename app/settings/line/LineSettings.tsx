@@ -111,7 +111,7 @@ export default function LineSettings({ initialMessage, mobileDraft }: { initialM
   return <main className={`line-settings-page ${styles.page}`}>
     <header className={styles.bar}><a className={styles.brand} href="/"><BrandMark /><b>{serviceName}</b></a></header>
     <div className={styles.body}>
-    <a className={styles.back} href="/">← {serviceName}に戻る</a>
+    <a className="page-back" href="/" aria-label="戻る">‹</a>
     <div className={styles.header}><p>LINE</p><h1>LINE連携</h1><span>{lead}</span></div>
     {(error || message) && <p ref={feedbackRef} tabIndex={-1} role={error ? 'alert' : 'status'} className={`line-feedback ${styles.feedback} ${error ? 'line-error' : 'line-status'}`}>{error || message}</p>}
     {purpose && <section className={styles.confirmation} aria-label="操作の確認"><h2 ref={privacyHeadingRef} tabIndex={-1}>{purpose === 'unlink' ? 'LINE連携解除の確認' : '退会の確認'}</h2>

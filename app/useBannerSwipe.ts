@@ -42,6 +42,10 @@ export default function useBannerSwipe(onSwipe: (direction: number) => void) {
     interacting,
     handlers: {
       ref: resetOnDetach,
+      onDragStart(event: MouseEvent<HTMLDivElement>) {
+        // 画像の標準ドラッグが始まると pointercancel になり、横送りが途中で止まる。
+        event.preventDefault();
+      },
       onPointerDown(event: PointerEvent<HTMLDivElement>) {
         if (!event.isPrimary) {
           // 2本指になったらスワイプを取り消して、拡大操作を邪魔しない。
@@ -53,7 +57,7 @@ export default function useBannerSwipe(onSwipe: (direction: number) => void) {
           return;
         }
         suppressClick.current = false;
-        if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+        if (event.pointerType !== 'touch' && event.pointerType !== 'pen' && event.pointerType !== 'mouse') return;
         gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, axis: null };
         setInteracting(true);
       },

@@ -8,8 +8,8 @@ import { AppColors, industryGroups } from '@/constants/app';
 import { serviceName } from '@/constants/brand';
 import { getIndustryGroup } from '@/constants/industries';
 import type { BoardRequest } from '@/lib/api';
-import { budgetText, daysLeft, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
-import { listingDaysLeftLabel } from '@/lib/listing-deadline';
+import { budgetText, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
+import { listingCardStatusLabel } from '@/lib/listing-deadline';
 
 function isLocalImage(url: string) {
   return /^(file|content|ph|assets-library|blob):/i.test(url);
@@ -39,13 +39,13 @@ export function AdBannerView({ title, description, imageUrl, by, radius = 16 }: 
   );
 }
 
-export function HomeRequestCard({ item, favorite, onOpen, onFavorite }: { item: BoardRequest; favorite: boolean; onOpen: () => void; onFavorite: () => void }) {
+export function HomeRequestCard({ item, favorite, onOpen, onFavorite, grid = false }: { item: BoardRequest; favorite: boolean; onOpen: () => void; onFavorite: () => void; grid?: boolean }) {
   const intent = workIntentOptions[workIntentFor(item.workIntent)];
   const industry = item.industryTags[0] || 'その他';
   const groupName = getIndustryGroup(industry)?.name ?? 'その他';
   const icon = industryGroups.find(([name]) => name === groupName)?.[1] ?? 'ellipsis-horizontal';
   return (
-    <View style={styles.homeCard}>
+    <View style={[styles.homeCard, grid && styles.homeCardGrid]}>
       <Pressable style={[styles.homeHeart, favorite && styles.homeHeartOn]} onPress={onFavorite} accessibilityLabel={favorite ? 'お気に入りから外す' : 'お気に入りに保存'}>
         <Text style={{ color: favorite ? '#EF4F72' : '#A6B0BF', fontSize: 16 }}>♥</Text>
       </Pressable>
@@ -56,11 +56,11 @@ export function HomeRequestCard({ item, favorite, onOpen, onFavorite }: { item: 
             : <View style={styles.homeFallback}><Ionicons name={icon} size={28} color="#0F5FC4" /><Text style={styles.homeIndustryLabel}>{industry}</Text></View>}
         </View>
         <View style={styles.homeCopy}>
-          <Text style={styles.homeMeta} numberOfLines={1}>
+          <View style={styles.homeBadges}>
             <Text style={[styles.kind, intent.tone === 'project' ? styles.kindProject : styles.kindCollab]}>{intent.label}</Text>
-            {isNewPost(item.createdAt) && isOpenRequest(item) ? <Text style={styles.kindNew}> NEW</Text> : null}
-            <Text style={styles.homeDays}>{` ${listingDaysLeftLabel(item.deadline, daysLeft(item.deadline))}`}</Text>
-          </Text>
+            {isNewPost(item.createdAt) && isOpenRequest(item) ? <Text style={styles.kindNew}>NEW</Text> : null}
+            <Text style={[styles.homeDays, !isOpenRequest(item) && styles.homeEnded]}>{listingCardStatusLabel(item)}</Text>
+          </View>
           <Text style={styles.homeTitle} numberOfLines={2}>{item.title}</Text>
           <Text style={styles.homeBudget} numberOfLines={1}>{budgetText(item)}</Text>
           <Text style={styles.homeAuthor} numberOfLines={1}>{item.authorName}</Text>
@@ -192,6 +192,7 @@ const styles = StyleSheet.create({
   bannerTitle: { color: '#fff', fontSize: 20, lineHeight: 28, fontWeight: '900' },
   bannerText: { color: '#DCE9FB', fontSize: 12, lineHeight: 18, fontWeight: '700' },
   homeCard: { width: 218, overflow: 'hidden', borderWidth: 1, borderColor: '#DFE6F0', borderRadius: 17, backgroundColor: '#fff' },
+  homeCardGrid: { width: '48.5%' },
   homeHeart: { position: 'absolute', zIndex: 2, top: 8, right: 8, width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.92)' },
   homeHeartOn: { backgroundColor: '#FFF0F3' },
   homeCover: { height: 104, backgroundColor: '#E8EEF7' },
@@ -201,14 +202,16 @@ const styles = StyleSheet.create({
   homeIndustryLabel: { paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden', borderRadius: 99, backgroundColor: 'rgba(255,255,255,0.76)', color: '#335C98', fontSize: 10, fontWeight: '900' },
   homeCopy: { minHeight: 128, padding: 12, gap: 4 },
   homeMeta: { color: AppColors.accentInk, fontSize: 11, fontWeight: '800' },
+  homeBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   homeDays: { color: AppColors.accentInk, fontSize: 11, fontWeight: '800' },
+  homeEnded: { color: '#8B97AA' },
   homeTitle: { color: '#1C2B43', fontSize: 15, lineHeight: 21, fontWeight: '900' },
   homeBudget: { color: '#39475D', fontSize: 12, fontWeight: '800' },
   homeAuthor: { color: '#7B8A9E', fontSize: 12, fontWeight: '700' },
-  kind: { overflow: 'hidden', paddingHorizontal: 6, borderRadius: 6, fontSize: 10, fontWeight: '800' },
+  kind: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, fontSize: 10, fontWeight: '800' },
   kindProject: { color: '#0F5FC4', backgroundColor: '#EAF1FF' },
   kindCollab: { color: '#087E8B', backgroundColor: '#E4F7F9' },
-  kindNew: { color: '#fff', backgroundColor: '#D92D20', fontSize: 10, fontWeight: '900' },
+  kindNew: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, color: '#fff', backgroundColor: '#D92D20', fontSize: 10, fontWeight: '900' },
   rank: { width: '100%', aspectRatio: 1.586, overflow: 'hidden', borderRadius: 22 },
   rankFrame: { ...StyleSheet.absoluteFill, borderWidth: 1, borderRadius: 22 },
   rankInset: { position: 'absolute', top: 5, right: 5, bottom: 5, left: 5, borderWidth: 1, borderRadius: 16 },

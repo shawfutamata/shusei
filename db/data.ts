@@ -20,7 +20,7 @@ import { effectivePlanState, isPlanOverridden } from '@/app/effective-plan';
 import { freeCampaign } from '@/app/campaign';
 import { isIndustry, matchesIndustry, splitIndustryLabels } from '@/app/industry-options';
 import { industryKeywordMatches } from '@/app/industry-keywords';
-import { LISTING_NO_EXPIRY_LIMIT, UNLIMITED_LISTING_DEADLINE, isUnlimitedListingDeadline } from '@/app/listing-deadline';
+import { UNLIMITED_LISTING_DEADLINE, isUnlimitedListingDeadline } from '@/app/listing-deadline';
 import { MESSAGE_IMAGE_DAYS } from '@/app/message-options';
 import { toBudgetBand } from '@/app/budget-options';
 import type { WorkIntent } from '@/app/work-intent';
@@ -734,6 +734,16 @@ const statements = [
   'CREATE INDEX IF NOT EXISTS idx_business_cards_owner_date ON business_cards(owner_id, exchange_date)',
   'CREATE INDEX IF NOT EXISTS idx_business_cards_owner_favorite ON business_cards(owner_id, is_favorite)',
   'CREATE INDEX IF NOT EXISTS idx_thread_reads_member ON thread_reads(member_id)',
+  // 投稿・広告の下書き。公開前の入力だけを持ち、掲示板や枠の空きには出さない。
+  `CREATE TABLE IF NOT EXISTS member_drafts (
+    id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL REFERENCES members(id),
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_member_drafts_member_kind ON member_drafts(member_id, kind, updated_at)',
 ];
 
 let initialized = false;
@@ -898,6 +908,8 @@ export async function ensureDatabase() {
     // 無料券で無料にした日数。請求額（amount_yen）は残りの日数ぶんだけなので、
     // 「何日ぶん配ったか」はここを見ないと分からない。売上には混ぜない。
     ['gift_days', 'ALTER TABLE ad_slots ADD COLUMN gift_days INTEGER NOT NULL DEFAULT 0'],
+    // 自分の投稿から消した印。行は残して成果の記録を守り、一覧と表示からだけ外す。
+    ['deleted_at', "ALTER TABLE ad_slots ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''"],
   ] as const) {
     if (!adColumnNames.has(columnName)) await env.DB.prepare(sql).run();
   }
@@ -961,31 +973,12 @@ export async function ensureDatabase() {
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_members_no ON members(member_no) WHERE member_no > 0').run();
   await ensureMailSchema();
   await seedDemoData();
-  // 累計100件までの案件は掲載期限なし。既存の30日期限も、ここで期限なしへ揃える。
-  await applyListingNoExpiryWindow();
   initialized = true;
 }
 
-async function countCumulativeListings() {
-  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE author_id NOT LIKE 'sample-%'")
-    .first<{ n: number }>();
-  return Number(row?.n ?? 0);
-}
-
-async function listingHasNoExpiry(requestId: string) {
-  const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM requests earlier
-    JOIN requests current ON current.id = ?
-    WHERE earlier.author_id NOT LIKE 'sample-%' AND current.author_id NOT LIKE 'sample-%'
-      AND (earlier.created_at < current.created_at OR (earlier.created_at = current.created_at AND earlier.id <= current.id))`)
-    .bind(requestId).first<{ n: number }>();
-  return Number(row?.n ?? LISTING_NO_EXPIRY_LIMIT + 1) <= LISTING_NO_EXPIRY_LIMIT;
-}
-
-async function applyListingNoExpiryWindow() {
-  await env.DB.prepare(`UPDATE requests SET deadline = ?
-    WHERE author_id NOT LIKE 'sample-%' AND deadline != ? AND id IN (
-      SELECT id FROM requests WHERE author_id NOT LIKE 'sample-%' ORDER BY created_at ASC, id ASC LIMIT ?
-    )`).bind(UNLIMITED_LISTING_DEADLINE, UNLIMITED_LISTING_DEADLINE, LISTING_NO_EXPIRY_LIMIT).run();
+/** 募集期限。空や不正な値は期限なし。既存の日付はそのまま募集期限として残す。 */
+function recruitmentDeadline(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : UNLIMITED_LISTING_DEADLINE;
 }
 
 function notifyIndustryMatches(preference: string, fields: readonly string[]) {
@@ -1481,6 +1474,7 @@ export async function deleteMobileAccount(user: SessionUser) {
     "DELETE FROM admin_media_refs WHERE slot_group IN ('request-photos','request-video') AND record_id IN (SELECT id FROM requests WHERE author_id = ?1)",
     ] : []),
     'DELETE FROM requests WHERE author_id = ?1',
+    'DELETE FROM member_drafts WHERE member_id = ?1',
     'DELETE FROM feedback WHERE member_id = ?1',
     'DELETE FROM mail_campaign_recipients WHERE member_id = ?1',
     'DELETE FROM mobile_auth_codes WHERE email = (SELECT email FROM members WHERE id = ?1)',
@@ -1860,8 +1854,8 @@ export async function createRequest(user: SessionUser, input: { category: string
       customMetadata: { ownerId: user.userId, requestId: id },
     });
   }
-  // 累計100件までは、画面で日付を選んでいても掲載期限を付けない。
-  const deadline = await countCumulativeListings() < LISTING_NO_EXPIRY_LIMIT ? UNLIMITED_LISTING_DEADLINE : input.deadline;
+  // 募集期限は任意。未設定なら期限なし。投稿自体は期限で消えない。
+  const deadline = recruitmentDeadline(input.deadline);
   await env.DB.prepare('INSERT INTO requests (id, author_id, category, work_intent, title, description, budget_label, budget_band, area, industry_tags, deadline, status, image_version, image_count, video_version, video_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(id, user.userId, input.category, input.intent ?? 'seek-work', input.title, input.description.slice(0, descriptionLimit(level)), input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), deadline, 'open', imageVersion, images.length, videoVersion, videoType, createdAt).run();
   await sendMatchingPushNotifications(user.userId, { id, title: input.title, industryTags: input.industryTags }).catch(() => undefined);
@@ -1967,7 +1961,7 @@ export async function updateRequest(user: SessionUser, id: string, input: {
     WHERE id = ? AND author_id = ?${immutable ? ' AND image_version = ?' : ''}`)
     .bind(input.intent ?? null, input.category, input.intent ?? null, input.title, input.description.slice(0, descriptionLimit(level)),
       input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags),
-      await listingHasNoExpiry(id) ? UNLIMITED_LISTING_DEADLINE : input.deadline,
+      recruitmentDeadline(input.deadline),
       input.status === 'closed' ? 'closed' : 'open', ...(images.length ? [version, images.length] : []), id, user.userId,
       ...(immutable ? [own.imageVersion] : []));
   const [result] = immutable ? await env.DB.batch([updated, refWrite(id, 'request-photos', version, keys)]) : [await updated.run()];
@@ -3048,8 +3042,8 @@ export async function extendRequest(memberId: string, requestId: string) {
     .bind(requestId, memberId).first<{ deadline: string; extendedAt: string }>();
   if (!row) throw new Error('この案件は延長できません。');
   if (row.extendedAt) throw new Error('この案件は、すでに1回延長しています。');
-  if (isUnlimitedListingDeadline(row.deadline) || await listingHasNoExpiry(requestId)) {
-    throw new Error('この案件は掲載期限がないので、延長は不要です。');
+  if (isUnlimitedListingDeadline(row.deadline)) {
+    throw new Error('この案件は募集期限がないので、延長は不要です。');
   }
 
   // 期限切れのものは今日から、まだ先のものはその期限から延ばす。
@@ -3158,7 +3152,7 @@ async function releaseStaleAdReservations() {
  */
 async function overlappingSlots(from: string, to: string, placement: string) {
   const rows = await env.DB.prepare(`SELECT start_date AS startDate, end_date AS endDate FROM ad_slots
-    WHERE status IN ('reserved', 'active') AND placement = ? AND start_date <= ? AND end_date >= ?`)
+    WHERE status IN ('reserved', 'active') AND deleted_at = '' AND placement = ? AND start_date <= ? AND end_date >= ?`)
     .bind(placement, to, from).all<{ startDate: string; endDate: string }>();
   return rows.results;
 }
@@ -3265,10 +3259,10 @@ export async function listActiveAds(viewerId: string, placement?: string): Promi
   const now = today();
   const rows = placement
     ? await env.DB.prepare(`${adSelect}
-        WHERE a.start_date <= ? AND a.end_date >= ? AND a.status = 'active' AND a.title <> '' AND a.placement = ?
+        WHERE a.start_date <= ? AND a.end_date >= ? AND a.status = 'active' AND a.title <> '' AND a.placement = ? AND a.deleted_at = ''
         ORDER BY a.created_at`).bind(now, now, placement).all<AdRow>()
     : await env.DB.prepare(`${adSelect}
-        WHERE a.start_date <= ? AND a.end_date >= ? AND a.status = 'active' AND a.title <> ''
+        WHERE a.start_date <= ? AND a.end_date >= ? AND a.status = 'active' AND a.title <> '' AND a.deleted_at = ''
         ORDER BY a.created_at`).bind(now, now).all<AdRow>();
   return rows.results.map(toAdSlot(viewerId));
 }
@@ -3283,7 +3277,7 @@ export async function listActiveAds(viewerId: string, placement?: string): Promi
 export async function listMemberAds(memberId: string): Promise<AdSlot[]> {
   await ensureDatabase();
   const rows = await env.DB.prepare(`${adSelect}
-    WHERE a.member_id = ? AND a.end_date >= ? AND a.status IN ('active', 'stopped')
+    WHERE a.member_id = ? AND a.end_date >= ? AND a.status IN ('active', 'stopped') AND a.deleted_at = ''
     ORDER BY a.start_date DESC`).bind(memberId, shiftDate(today(), -90)).all<AdRow>();
   return rows.results.map(toAdSlot(memberId));
 }
@@ -3300,7 +3294,7 @@ export async function listMemberAds(memberId: string): Promise<AdSlot[]> {
 export async function listMemberAdHistory(memberId: string): Promise<AdSlot[]> {
   await ensureDatabase();
   const rows = await env.DB.prepare(`${adSelect}
-    WHERE a.member_id = ? AND a.status IN ('active', 'stopped')
+    WHERE a.member_id = ? AND a.status IN ('active', 'stopped') AND a.deleted_at = ''
     ORDER BY a.start_date DESC`).bind(memberId).all<AdRow>();
   return rows.results.map(toAdSlot(memberId));
 }
@@ -3319,9 +3313,29 @@ export async function listMemberAdHistory(memberId: string): Promise<AdSlot[]> {
 export async function withdrawAd(memberId: string, adId: string) {
   await ensureDatabase();
   const result = await env.DB.prepare(
-    "UPDATE ad_slots SET status = 'stopped' WHERE id = ? AND member_id = ? AND status = 'active'")
+    "UPDATE ad_slots SET status = 'stopped' WHERE id = ? AND member_id = ? AND status = 'active' AND deleted_at = ''")
     .bind(adId, memberId).run();
   if (!result.meta.changes) throw new Error('この広告は取り下げられません。');
+}
+
+/**
+ * 自分の広告を一覧から消す。**本人の枠だけ。**
+ *
+ * 行そのものは残す。払った記録と表示・クリックの数字は、あとから
+ * 「いくらで何人に届いたか」を確かめる材料なので、消すと見返せなくなる。
+ * 掲載中なら先に止めて枠を空け、deleted_at を入れて自分の一覧から外す。
+ */
+export async function deleteMemberAd(memberId: string, adId: string) {
+  await ensureDatabase();
+  const row = await env.DB.prepare(
+    "SELECT id, status FROM ad_slots WHERE id = ? AND member_id = ? AND deleted_at = '' AND status IN ('active', 'stopped')")
+    .bind(adId, memberId).first<{ id: string; status: string }>();
+  if (!row) throw new Error('この広告は削除できません。');
+  const now = new Date().toISOString();
+  const result = await env.DB.prepare(
+    "UPDATE ad_slots SET deleted_at = ?, status = CASE WHEN status = 'active' THEN 'stopped' ELSE status END WHERE id = ? AND member_id = ? AND deleted_at = ''")
+    .bind(now, adId, memberId).run();
+  if (!result.meta.changes) throw new Error('この広告は削除できません。');
 }
 
 /**
@@ -3489,8 +3503,9 @@ export async function searchMembers(viewerId: string, filter: { keyword?: string
   if (!import.meta.env.DEV) where.push(...memberDirectorySampleFilter);
   if (keyword) {
     // メールでは探させない。**会員どうしの画面なので、連絡先は伏せたまま。**
-    where.push('(m.display_name LIKE ? OR m.company LIKE ? OR m.primary_industry LIKE ? OR m.industries_json LIKE ?)');
-    binds.push(like, like, like, like);
+    // メールでは探させない。ふりがな・会社の読み・紹介文・おすすめキーワードまで見る。
+    where.push('(m.display_name LIKE ? OR m.name_kana LIKE ? OR m.company LIKE ? OR m.company_kana LIKE ? OR m.primary_industry LIKE ? OR m.industries_json LIKE ? OR m.notify_industries LIKE ? OR m.company_pr LIKE ? OR m.recommendation_keywords LIKE ? OR m.business_area LIKE ?)');
+    binds.push(like, like, like, like, like, like, like, like, like, like);
   }
   if (filter.prefecture) { where.push('m.business_area = ?'); binds.push(filter.prefecture); }
 

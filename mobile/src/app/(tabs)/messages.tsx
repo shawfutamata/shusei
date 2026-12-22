@@ -192,8 +192,8 @@ function MessageSwipeRow({ thread, pinned, pinEnabled, busy, onClaim, onClosed, 
 
   const gesture = Gesture.Pan()
     .enabled(!busy)
-    .activeOffsetX([-12, 12])
-    .failOffsetY([-12, 12])
+    .activeOffsetX([-16, 16])
+    .failOffsetY([-28, 28])
     .onStart(() => {
       cancelAnimation(offset);
       origin.set(offset.get());
@@ -203,8 +203,8 @@ function MessageSwipeRow({ thread, pinned, pinEnabled, busy, onClaim, onClosed, 
       offset.set(Math.min(actionWidth, Math.max(-actionWidth, origin.get() + translationX)));
     })
     .onEnd(({ velocityX }) => {
-      const projected = offset.get() + Math.min(18, Math.max(-18, velocityX * 0.025));
-      const next = projected > 34 ? actionWidth : projected < -34 ? -actionWidth : 0;
+      const projected = offset.get() + Math.min(24, Math.max(-24, velocityX * 0.03));
+      const next = projected > 28 ? actionWidth : projected < -28 ? -actionWidth : 0;
       settled.set(next);
       offset.set(withTiming(next, settleAnimation, (finished) => {
         if (finished) runOnJS(reveal)(next);
@@ -212,9 +212,12 @@ function MessageSwipeRow({ thread, pinned, pinEnabled, busy, onClaim, onClosed, 
     })
     .onFinalize((_, success) => {
       if (success) return;
-      const previous = settled.get();
-      offset.set(withTiming(previous, settleAnimation, (finished) => {
-        if (finished) runOnJS(reveal)(previous);
+      // iOSの縦スクロールや戻る操作で途中キャンセルされても、十分に横へ動いていれば開いたままにする。
+      const current = offset.get();
+      const next = current > 28 ? actionWidth : current < -28 ? -actionWidth : settled.get();
+      settled.set(next);
+      offset.set(withTiming(next, settleAnimation, (finished) => {
+        if (finished) runOnJS(reveal)(next);
       }));
     });
 
@@ -232,7 +235,7 @@ function MessageSwipeRow({ thread, pinned, pinEnabled, busy, onClaim, onClosed, 
       {actionPanel('right', <Pressable style={[styles.swipeAction, styles.deleteAction]} accessibilityRole="button" accessibilityLabel="一覧から削除" disabled={busy} onPress={onHide}>
         <Ionicons name="trash-outline" size={21} color="#FFF" /><Text style={styles.actionText}>一覧から削除</Text>
       </Pressable>)}
-      <GestureDetector gesture={gesture} touchAction="pan-y">
+      <GestureDetector gesture={gesture}>
         <Animated.View style={animatedRow}>
           <View style={styles.row}>
             <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel={`${thread.partnerName}さんのプロフィール`}>

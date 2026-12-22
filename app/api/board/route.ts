@@ -67,9 +67,9 @@ export async function POST(request: Request) {
   if (blockedPost) {
     return NextResponse.json({ error: blockedPost }, { status: 400 });
   }
-  // 予算を決めていない人は「応相談」。期限を決めていない人は30日後。
+  // 予算を決めていない人は「応相談」。募集期限を決めていない人は期限なし。
   const filledBand = budgetBand || 'negotiable';
-  const filledDeadline = /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? deadline : defaultDeadline();
+  const filledDeadline = /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? deadline : '9999-12-31';
 
   // 写真は複数枚。何枚まで受けるかは db/data.ts がランクを見て切り詰める。
   const images: RequestImageUpload[] = [];
@@ -150,16 +150,4 @@ function isSupportedImage(buffer: ArrayBuffer, contentType: string) {
   if (contentType === 'image/jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (contentType === 'image/png') return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
   return bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP';
-}
-
-/**
- * 期限を決めていない投稿の既定。**空にはしない。**
- * 一覧は期限で絞り込みと並べ替えをしていて、空だと「あと〇日」も出せない。
- * 30日にしてあるのは、短すぎると出してすぐ消え、長すぎると古い投稿が
- * 残り続けて掲示板が死んで見えるため。延長は投稿者がいつでもできる。
- */
-function defaultDeadline() {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() + 30);
-  return date.toISOString().slice(0, 10);
 }

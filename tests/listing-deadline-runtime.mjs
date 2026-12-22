@@ -1,4 +1,4 @@
-// 累計100件までの案件が期限切れにならないことを、隔離D1で確かめる。本番には接続しない。
+// 募集期限を決めない投稿が期限なしになり、期限を過ぎても一覧に残ることを隔離D1で確かめる。本番には接続しない。
 import { Miniflare } from 'miniflare';
 import { Response, FormData } from 'undici';
 import assert from 'node:assert/strict';
@@ -38,11 +38,12 @@ try {
   const callback = await fetch('/api/auth/google/callback?' + new URLSearchParams({ state, code: 'fake' }), { headers: { cookie: oauthCookie } });
   const cookie = callback.headers.get('set-cookie').match(/member_session=[^;]+/)[0];
 
-  async function post(title) {
+  async function post(title, deadline) {
     const form = new FormData();
     form.set('intent', 'offer-work');
     form.set('title', title);
-    form.set('description', '掲載期限の確認用です');
+    form.set('description', '募集期限の確認用です');
+    if (deadline) form.set('deadline', deadline);
     return fetch('/api/board', { method: 'POST', headers: { origin: base, cookie }, body: form });
   }
 
@@ -52,14 +53,21 @@ try {
   const stored = await db.prepare('SELECT deadline FROM requests WHERE id=?').bind(firstId).first();
   assert.equal(stored.deadline, '9999-12-31');
 
+  const dated = await post('期限つきの案件', '2020-01-01');
+  assert.equal(dated.status, 201, await dated.clone().text());
+  const datedId = (await dated.json()).id;
+
   const board = await fetch('/api/board', { headers: { cookie } });
   assert.equal(board.status, 200);
   const data = await board.json();
   const listed = data.requests.find((item) => item.id === firstId);
+  const ended = data.requests.find((item) => item.id === datedId);
   assert.ok(listed, JSON.stringify(data.requests?.map((item) => item.id)));
+  assert.ok(ended, '募集期限を過ぎた投稿も一覧に残る');
   assert.equal(listed.deadline, '9999-12-31');
   assert.equal(listed.status, 'open');
-  console.log('PASS 累計100件までの案件は掲載期限なしになり、期限切れ表示にならない');
+  assert.equal(ended.deadline, '2020-01-01');
+  console.log('PASS 募集期限なしの投稿は期限なしになり、期限を過ぎた投稿も一覧に残る');
 } finally {
   await mf.dispose();
 }

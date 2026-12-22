@@ -57,7 +57,7 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 .ad-detail-offer:active { filter:brightness(.94); }
 .ad-detail-mine { margin:0; padding:12px 13px; border-radius:11px; background:#f4f7fc; color:#5b6b80; font-size:12px; font-weight:700; line-height:1.7; }
 .hero-image-slide { width:100%; aspect-ratio:3/2; padding:0; display:block; overflow:hidden; border:0; border-radius:23px; background:#1478d6; animation:hero-in .32s ease; }
-.hero-image-slide img { width:100%; height:100%; display:block; object-fit:cover; }
+.hero-image-slide img { width:100%; height:100%; display:block; object-fit:cover; -webkit-user-drag:none; user-select:none; }
 .hero-image-slide:focus-visible { outline:4px solid #93c5fd; outline-offset:3px; }
 /* 広告のバナー。出す人は絵を作らない。写真の上に、入れてもらった文字を重ねる。
    写真が無いときは紺のままでも成立するようにしてある。 */
@@ -111,7 +111,7 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 /* ×（上11px・高さ42px）がはみ出さない高さを確保する。帯より下に出ると、
    そのぶんだけ中身に丸が重なって見える。パソコンの幅では取っ手が消えるので、
    padding ではなく min-height で押さえる。 */
-.modal-top { position:sticky; top:0; z-index:3; min-height:70px; margin:0 -20px; padding:19px 20px 9px; background:#fff; }
+.modal-top { position:sticky; top:0; z-index:3; min-height:48px; margin:0; padding:4px 0 0; background:transparent; display:flex; align-items:center; justify-content:space-between; }
 /* ×は上の縁から離す。ぴったり寄せると、端末の縁や上に出るものと重なったとき
    まっさきに欠けるのがこのボタンになる。閉じられなくなるのは困る。 */
 .modal-close { position:absolute; top:18px; right:18px; width:34px; height:34px; border:0; border-radius:50%; background:#f0f4f9; color:#718096; font-size:19px; cursor:pointer; }
@@ -723,7 +723,9 @@ body { font-weight:600; }
 .ad-industry-pick { margin-top:12px; padding:13px; display:grid; gap:7px; border:1px solid #d7e0ed; border-radius:12px; background:#f9fbfe; }
 .ad-industry-pick>span { color:#34445d; font-size:12px; font-weight:900; }
 .ad-industry-pick>span small { margin-left:5px; color:#8794a7; font-size:9px; font-weight:700; }
-.ad-industry-pick select { width:100%; min-height:44px; padding:0 11px; border:1px solid #d7deea; border-radius:10px; background:#fff; color:var(--ink); font-size:12px; }
+.ad-industry-tags { display:flex; flex-wrap:wrap; gap:8px; }
+.ad-industry-tags button { min-height:36px; padding:0 12px; border:1px solid #d7deea; border-radius:999px; background:#fff; color:#315a9d; font-size:12px; font-weight:800; cursor:pointer; }
+.ad-industry-tags button.selected { border-color:#0f5fc4; background:#0f5fc4; color:#fff; }
 .ad-industry-pick>small { color:#7a889c; font-size:10px; line-height:1.7; }
 
 /* スマホの画面を縮めた絵。該当の枠だけ色を付ける。 */
@@ -3071,6 +3073,52 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .chat-pick-plus { font-size:24px; font-weight:800; line-height:1; }
 .chat-bar { align-items:stretch; }
 .chat-pick, .chat-send, .chat-bar textarea { min-height:48px; height:48px; }
-.modal.is-icon-only .modal-top { border:0; background:transparent; }
+.modal.is-icon-only .modal-top { border:0; background:transparent; display:flex; align-items:center; justify-content:space-between; }
 .modal.is-icon-only .sheet-handle { display:none; }
 .visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.page-back, .modal-back { display:inline-flex; align-items:center; justify-content:center; min-width:48px; min-height:48px; margin:0 0 4px -8px; padding:0; border:0; background:transparent; color:#17233c; font-size:28px; line-height:1; text-decoration:none; cursor:pointer; }
+.modal-back { margin:0; }
+.help-hide { width:100%; min-height:48px; margin-top:12px; border:0; border-radius:10px; background:#eef5ff; color:#174f8b; font-size:16px; font-weight:800; cursor:pointer; }
+.search-keyword { display:grid; gap:6px; margin:10px 0 12px; }
+.search-keyword span { color:#39475c; font-size:13px; font-weight:800; }
+.search-keyword input { min-height:48px; padding:0 12px; border:1px solid #d5dce7; border-radius:10px; background:#fff; color:#17233c; font-size:15px; }
+.home-request-badges { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.home-listing { padding:8px 0 18px; }
+.home-request-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; padding:0 16px 8px; }
+.home-request-card.is-grid { flex:none; width:auto; }
+.home-more { display:block; width:calc(100% - 32px); min-height:48px; margin:10px 16px 0; border:1px solid #c9d8ee; border-radius:10px; background:#fff; color:#0f5fc4; font-weight:800; cursor:pointer; }
+.home-request-copy .kind.is-new { margin-left:0; }
+.home-request-status { color:var(--accent-ink); font-size:11px; font-weight:800; }
+.home-request-status.is-ended, .deadline.ended { color:#8b97aa; }
+.need-badges { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.board-listing-card .need-badges { gap:6px; }
+.card-topline .kind.is-new { margin-left:0; }
+.ad-remain { display:grid; gap:2px; margin-top:8px; padding:8px 10px; border-radius:8px; background:#eaf3ff; color:#0b4a9e; }
+.ad-remain b { font-size:16px; font-weight:900; }
+.ad-remain small { color:#315fa4; font-size:12px; font-weight:700; }
+.ad-remain.is-full { background:#fdecec; color:#b42318; }
+.ad-range-note { margin:8px 0 0; color:#31548a; font-size:13px; font-weight:800; }
+.my-request-more { margin-left:auto; min-width:44px; min-height:44px; border:0; background:transparent; color:#17233c; font-size:22px; font-weight:800; cursor:pointer; }
+.my-request-top { display:flex; align-items:center; gap:8px; }
+.draft-list { display:grid; gap:8px; margin:12px 0; }
+.draft-list-head { margin:0; color:#174f8b; font-size:14px; font-weight:800; }
+.draft-card { padding:12px; display:grid; gap:6px; border:1px solid #d7e0ed; border-radius:12px; background:#fff; }
+.draft-save { width:100%; min-height:48px; margin-top:8px; border:1px solid #c9d8ee; border-radius:10px; background:#fff; color:#0f5fc4; font-weight:800; cursor:pointer; }
+.message-swipe-body { touch-action:pan-y; }
+.page-back-title { margin:0 0 8px; color:#17233c; font-size:26px; font-weight:900; }
+.page-back-lead { margin:0 0 14px; color:#4a5c76; font-size:14px; line-height:1.6; }
+.settings-section { display:grid; gap:8px; margin:0 0 18px; }
+.settings-section h2 { margin:4px 0 0; color:#17233c; font-size:16px; font-weight:900; }
+.settings-row { min-height:56px; padding:9px 12px; display:flex; align-items:center; justify-content:space-between; gap:10px; border:1px solid #d7e0ed; border-radius:12px; background:#fff; color:#17233c; text-align:left; text-decoration:none; cursor:pointer; }
+.settings-row span { display:grid; gap:2px; }
+.settings-row b { font-size:15px; font-weight:800; }
+.settings-row small { color:#526780; font-size:13px; line-height:1.4; }
+.settings-row i { color:#174f8b; font-style:normal; font-size:18px; }
+.settings-delete { min-height:44px; padding:0; border:0; background:transparent; color:#9b3b2f; font-size:14px; font-weight:700; text-align:left; cursor:pointer; }
+.category-guide-card { margin:0 0 14px; padding:14px; display:grid; gap:8px; border:1px solid #e7d7a8; border-radius:12px; background:#fff; }
+.category-guide-card-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.category-guide-card p { margin:0; color:#4a5c76; font-size:14px; line-height:1.6; }
+.category-guide-close { width:44px; height:44px; border:0; border-radius:22px; background:#f0f4f9; color:#41546e; font-size:22px; font-weight:800; cursor:pointer; }
+.detail-heart-header { min-height:44px; padding:0; border:0; background:transparent; color:#ef4f72; font-size:14px; font-weight:800; cursor:pointer; }
+.message-more { margin-top:4px; padding:0; border:0; background:transparent; color:#174f8b; font-size:11px; font-weight:800; cursor:pointer; }
+.owner-tools-row .is-danger { color:#9b3b2f; }

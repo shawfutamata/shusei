@@ -20,7 +20,8 @@ import FacebookLink from './FacebookLink';
 import { COMPANY_PR_MAX, areaMatchesPrefecture, areaMatchesRegion, prefectures, regions, requestAreaOptions, revenueBands, type Prefecture } from './profile-options';
 import { getIndustryGroup, industryGroups, industryIconPaths, matchesIndustry } from './industry-options';
 import { hasIndustryControlCharacter, industryKeywordMatches, normalizeIndustryKeyword } from './industry-keywords';
-import { isUnlimitedListingDeadline, listingDaysLeftLabel, listingDeadlineLabel } from './listing-deadline';
+import { isRecruiting, isUnlimitedListingDeadline, listingCardStatusLabel, listingDeadlineLabel, recruitmentStatusLabel } from './listing-deadline';
+import { matchesRequestKeyword } from './board-search';
 import { messagePinStorageKey, orderMessageThreads, readMessagePins, toggleMessagePin } from './message-pins';
 import { budgetBandLabel, budgetBands } from './budget-options';
 import { UNLIMITED, can, plans, type BillingCycle, type Feature, type Plan } from './entitlements';
@@ -36,7 +37,7 @@ import Tutorial from './Tutorial';
 import { entryPrompt } from './entry-prompt';
 import HomeScreenInstallGuide, { canOfferHomeScreenGuide } from './HomeScreenInstallGuide';
 import { takeSignupHomeInstallMarker } from './signup-home-install';
-import { InviteIcon, OfferIcon, PlanIcon, PostsIcon, ProfileIcon, ReceiptIcon, VoiceIcon } from './MyPageIcons';
+import { OfferIcon, PostsIcon } from './MyPageIcons';
 import type { BillingRecord } from './stripe';
 import PerkIcon from './PerkIcon';
 import { AD_MIN_DAYS, AD_ROTATE_MS, DEFAULT_PLACEMENT, adPlacements, placementName, placementSlots } from './ad-options';
@@ -256,6 +257,13 @@ function shiftDate(date: string, days: number) {
   return moved.toISOString().slice(0, 10);
 }
 
+function inclusiveDays(start: string, end: string) {
+  const from = Date.parse(`${start}T00:00:00Z`);
+  const to = Date.parse(`${end}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return 0;
+  return Math.round((to - from) / 86400000) + 1;
+}
+
 const weekdayNames = ['日', '月', '火', '水', '木', '金', '土'];
 function weekdayOf(date: string) {
   return new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -312,6 +320,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [memberRecommendationRetry, setMemberRecommendationRetry] = useState(0);
   const memberRecommendationKey = JSON.stringify([stats.memberId, stats.notifyIndustries, memberRecommendationRetry]);
   const [memberKeyword, setMemberKeyword] = useState('');
+  const [requestKeyword, setRequestKeyword] = useState('');
   const [memberIndustry, setMemberIndustry] = useState('all');
   const [memberPrefecture, setMemberPrefecture] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'open' | 'closed' | 'all'>('open');
@@ -365,13 +374,20 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [adHistory, setAdHistory] = useState<AdSlot[] | null>(null);
   /** 取り下げようとしている広告。**戻せない**ので、必ず一度確かめる。 */
   const [withdrawingAd, setWithdrawingAd] = useState<AdSlot | null>(null);
+  const [deletingAd, setDeletingAd] = useState<AdSlot | null>(null);
+  const [postMenu, setPostMenu] = useState<{ kind: 'request' | 'ad'; id: string } | null>(null);
+  const [drafts, setDrafts] = useState<{ id: string; kind: 'request' | 'ad'; payload: Record<string, unknown>; updatedAt: string }[]>([]);
+  const [requestDraftId, setRequestDraftId] = useState('');
+  const [requestDraftPayload, setRequestDraftPayload] = useState<Record<string, unknown> | null>(null);
+  const [adDraftId, setAdDraftId] = useState('');
+  const [messageMenu, setMessageMenu] = useState<MessageThread | null>(null);
   /** きょうの日付。期限を過ぎた投稿に印を付けるのに使う。 */
   const today = new Date().toISOString().slice(0, 10);
   const introBoxNote = introCounts.received || introCounts.sent
     ? `届いた ${introCounts.received}件・出した ${introCounts.sent}件`
     : 'まだオファーのやり取りはありません';
   /** 募集中＝終了しておらず、期限も過ぎていないもの。 */
-  const isPostOpen = useCallback((item: MyRequest) => item.status !== 'closed' && (isUnlimitedListingDeadline(item.deadline) || item.deadline >= today), [today]);
+  const isPostOpen = useCallback((item: MyRequest) => isRecruiting(item, today), [today]);
   const openPostCount = useMemo(() => myRequests.filter(isPostOpen).length, [myRequests, isPostOpen]);
   const shownPosts = useMemo(() => myRequests.filter((item) =>
     postFilter === 'all' ? true : postFilter === 'open' ? isPostOpen(item) : !isPostOpen(item)),
@@ -381,6 +397,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     intro: sum.intro + item.introCount, comment: sum.comment + item.referralCount,
   }), { intro: 0, comment: 0 }), [myRequests]);
   const [carouselIndex, setCarouselIndex] = useState(0);
+  const [homeVisibleCount, setHomeVisibleCount] = useState(8);
   const [carouselPaused, setCarouselPaused] = useState(false);
   const [viewedHistory, setViewedHistory] = useState<{ key: string; ids: string[] } | null>(null);
   const historyStorageKey = requestHistoryKey(stats.memberId);
@@ -500,6 +517,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   // 掲示板の上位に出すとき、どの大分類の一覧を狙うか。空なら全業種。
   const [adIndustry, setAdIndustry] = useState('');
   const [adStart, setAdStart] = useState('');
+  const [adEnd, setAdEnd] = useState('');
   const [adDays, setAdDays] = useState(30);
   /** 無料券を使うか。既定は使う。取っておきたい人だけ外す。 */
   const [adUseGift, setAdUseGift] = useState(true);
@@ -533,13 +551,14 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       (budgetFilter === 'all' || item.budgetBand === budgetFilter) &&
       // 希望エリアが入っていればそれで、無ければ投稿者の所在地で拾う。
       matchesArea(item, regionFilter) &&
-      matchesIndustry(item.industryTags, industryFilter));
+      matchesIndustry(item.industryTags, industryFilter) &&
+      matchesRequestKeyword(item, requestKeyword));
     // 業種別プロモーション。その業種で絞ったときだけ、出稿した人を先頭に出す。
     if (industryFilter === 'all') return matched;
     const now = new Date().toISOString();
     const promoted = (item: BoardRequest) => item.promoUntil > now && matchesIndustry([item.promoIndustry], industryFilter);
     return [...matched].sort((a, b) => Number(promoted(b)) - Number(promoted(a)));
-  }, [budgetFilter, filter, industryFilter, regionFilter, statusMatched]);
+  }, [budgetFilter, filter, industryFilter, regionFilter, requestKeyword, statusMatched]);
   // 通知はアプリを出してから。それまでは選んだ業種をホームのおすすめに使う。
   // 自分の投稿は外す。おすすめは「自分が紹介できる相手」を出す場所なので。
   // 判定は名前ではなくIDで行う。同姓同名の会員がいると、名前では他人の投稿まで消える。
@@ -893,6 +912,16 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
    * 分からなくなる。ここは動かさず、いきなりその向きにする。
    */
   useEffect(() => {
+    if (activeTab !== 'home') return;
+    function onScroll() {
+      if (window.innerHeight + window.scrollY < document.documentElement.scrollHeight - 280) return;
+      setHomeVisibleCount((current) => Math.min(requests.length, current + 8));
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [activeTab, requests.length]);
+
+  useEffect(() => {
     if (modal !== 'gacha' || gachaSpinning) return;
     const season = gacha?.season;
     if (!season || season.motion !== 'wheel' || !gacha?.drawnToday || !gacha.prize) return;
@@ -1052,6 +1081,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     // 広告にする、を選んでいたら、投稿の見出しと本文を持って申し込みへ進む。
     const toAd = !editing && postAsAd;
     const adSeed = { title: String(body.get('title') ?? ''), description: String(body.get('description') ?? '') };
+    if (requestDraftId) void fetch(`/api/drafts/${encodeURIComponent(requestDraftId)}`, { method: 'DELETE' }).catch(() => undefined);
+    setRequestDraftId(''); setRequestDraftPayload(null);
     setModal(null); setEditingRequest(null); form.reset(); setRequestIndustries([]); clearRequestPhoto();
     setPostAsAd(false);
     await refreshBoard();
@@ -1184,6 +1215,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   function beginRequest() {
     if (!stats.termsAgreedAt) { setModal('terms'); return; }
     setEditingRequest(null); setRequestIndustries([]); clearRequestPhoto(); removeRequestVideo();
+    setRequestDraftId(''); setRequestDraftPayload(null);
     setRequestDetail(false);
     setModal('request');
   }
@@ -1200,7 +1232,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }
 
   function closeRequestModal() {
-    setModal(null); setEditingRequest(null);
+    setModal(null); setEditingRequest(null); setRequestDraftPayload(null);
   }
 
   /** 自分の投稿を消す。取り消せないので、確かめてから呼ぶ。 */
@@ -1228,6 +1260,57 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       .catch(() => { if (alive) setAdHistory([]); });
     return () => { alive = false; };
   }, [activeTab, postKind, adHistory]);
+
+  useEffect(() => {
+    if (activeTab !== 'posts' && modal !== 'request' && modal !== 'ads') return;
+    let alive = true;
+    fetch('/api/drafts').then((response) => response.ok ? response.json() : null)
+      .then((data) => { if (alive && data) setDrafts((data as { drafts: typeof drafts }).drafts ?? []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [activeTab, modal]);
+
+  async function saveRequestDraft(form: HTMLFormElement) {
+    const body = new FormData(form);
+    const payload = {
+      intent: String(body.get('intent') ?? ''),
+      title: String(body.get('title') ?? ''),
+      description: String(body.get('description') ?? ''),
+      budgetBand: String(body.get('budgetBand') ?? ''),
+      budgetLabel: String(body.get('budgetLabel') ?? ''),
+      area: String(body.get('area') ?? ''),
+      deadline: String(body.get('deadline') ?? ''),
+      industryTags: requestIndustries,
+    };
+    const response = await fetch('/api/drafts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: requestDraftId || undefined, kind: 'request', payload }) });
+    const result = await response.json() as { draft?: { id: string }; error?: string };
+    if (!response.ok) return showToast(result.error ?? '下書きを保存できませんでした。');
+    setRequestDraftId(result.draft?.id ?? '');
+    showToast('下書きを保存しました。自分の投稿から続きを書けます。');
+  }
+
+  async function saveAdDraft() {
+    const response = await fetch('/api/drafts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: adDraftId || undefined, kind: 'ad', payload: { placement: adPlacement, title: adDraft.title, description: adDraft.description, linkUrl: adDraft.linkUrl, industry: adIndustry, startDate: adStart, endDate: adEnd, days: adDays } }) });
+    const result = await response.json() as { draft?: { id: string }; error?: string };
+    if (!response.ok) return showToast(result.error ?? '下書きを保存できませんでした。');
+    setAdDraftId(result.draft?.id ?? adDraftId);
+    showToast('下書きを保存しました。自分の投稿から続きを書けます。');
+  }
+
+  async function confirmDeleteAd() {
+    const target = deletingAd;
+    if (!target || busy) return;
+    setBusy(true);
+    const response = await fetch(`/api/ads/${encodeURIComponent(target.id)}?remove=1`, { method: 'DELETE' });
+    setBusy(false); setDeletingAd(null);
+    if (!response.ok) {
+      const result = await response.json().catch(() => null) as { error?: string } | null;
+      return showToast(result?.error ?? '削除できませんでした。');
+    }
+    setAdHistory((current) => (current ?? []).filter((ad) => ad.id !== target.id));
+    setAdInfo((current) => current ? { ...current, slots: current.slots.filter((ad) => ad.id !== target.id) } : current);
+    showToast('広告を削除しました。');
+  }
 
   /**
    * 掲載を途中で取り下げる。**戻せない。**
@@ -1289,11 +1372,12 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const nextOpenDay = adCalendarDays.find((day) => day.remaining > 0);
   // 選んだ期間に満枠の日が1日でもあれば申し込めない。
   const periodOpen = useMemo(() => {
-    if (!adInfo || !adStart) return false;
-    const last = shiftDate(adStart, adDays - 1);
+    if (!adInfo || !adStart || !adEnd) return false;
+    const last = adEnd;
+    const span = inclusiveDays(adStart, last);
     const inRange = adCalendarDays.filter((day) => day.date >= adStart && day.date <= last);
-    return inRange.length === adDays && inRange.every((day) => day.remaining > 0);
-  }, [adInfo, adCalendarDays, adStart, adDays]);
+    return span >= AD_MIN_DAYS && inRange.length === span && inRange.every((day) => day.remaining > 0);
+  }, [adInfo, adCalendarDays, adStart, adEnd, adDays]);
   /**
    * ガチャの無料券で、いま選んでいる日数を全部まかなえるか。
    * **まかなえるときだけ無料になる。** 足りないぶんを値引きにすると、
@@ -1554,6 +1638,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     // 投稿から来たときは、見出しと本文を写しておく。
     // 打ち直させない。文言はあとから直せる。
     setAdDraft({ ...emptyAdDraft, ...draft });
+    setAdIndustry(getIndustryGroup(stats.industries[0] ?? stats.primaryIndustry ?? '')?.name ?? '');
     setAdStep(0);
     setAdFlow(true);
   }
@@ -1574,6 +1659,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     const timer = window.setTimeout(() => {
       setAdStart(nextOpenDay.date);
       setAdDays((current) => Math.max(AD_MIN_DAYS, Math.min(current, adInfo?.maxDays ?? 30)));
+      setAdEnd(shiftDate(nextOpenDay.date, Math.max(AD_MIN_DAYS, Math.min(30, adInfo?.maxDays ?? 30)) - 1));
     }, 0);
     return () => window.clearTimeout(timer);
   }, [modal, adStart, nextOpenDay, adInfo?.maxDays]);
@@ -1603,6 +1689,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       if (data.url) { window.location.assign(data.url); return; }
       // 無料券で足りたときは、支払いを通さずその場で掲載が始まっている。
       if (data.free) {
+        if (adDraftId) void fetch(`/api/drafts/${encodeURIComponent(adDraftId)}`, { method: 'DELETE' }).catch(() => undefined);
+        setAdDraftId('');
         showToast(data.message || '掲載を始めました。');
         closeAdSettings();
         await Promise.all([loadAdInfo(), ...(SHOW_MEMBER_GACHA ? [loadGacha()] : [])]);
@@ -1713,7 +1801,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
    * 押して開いた先（詳細）に置いてある。
    */
   /** いま効いている絞り込みの数。閉じていても効いていることが分かるように出す。 */
-  const activeFilterCount = [statusFilter !== 'open', regionFilter !== 'all', industryFilter !== 'all', budgetFilter !== 'all']
+  const activeFilterCount = [statusFilter !== 'open', regionFilter !== 'all', industryFilter !== 'all', budgetFilter !== 'all', requestKeyword.trim() !== '']
     .filter(Boolean).length;
   const activeMemberFilterCount = [memberKeyword.trim() !== '', memberPrefecture !== 'all', memberIndustry !== 'all']
     .filter(Boolean).length;
@@ -1722,7 +1810,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     <article className={isOpenRequest(need) ? 'need-card board-listing-card' : 'need-card board-listing-card closed'} key={need.id} onClick={() => openNeed(need)}>
       <div className="need-row">
         <div className="need-main">
-          <div className="card-topline"><span className="need-badges"><span className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</span>{need.sample && <span className="kind is-sample">サンプル</span>}{/* 募集が終わったものには付けない。「NEW」と「募集終了」が並ぶと、どちらを信じるか分からない。 */}{isNewPost(need.createdAt) && isOpenRequest(need) && <span className="kind is-new">NEW</span>}</span><span className="card-top-actions">{isOpenRequest(need) ? <span className="deadline">{listingDaysLeftLabel(need.deadline, daysLeft(need.deadline))}</span> : <span className="deadline ended">募集終了</span>}<button className={favoriteIds.includes(need.id) ? 'card-heart active' : 'card-heart'} aria-label={favoriteIds.includes(need.id) ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={(event) => { event.stopPropagation(); toggleFavorite(need); }}>♥</button></span></div>
+          <div className="card-topline"><span className="need-badges"><span className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</span>{need.sample && <span className="kind is-sample">サンプル</span>}{/* 募集が終わったものには付けない。「NEW」と「募集終了」が並ぶと、どちらを信じるか分からない。 */}{isNewPost(need.createdAt) && isOpenRequest(need) && <span className="kind is-new">NEW</span>}</span><span className="card-top-actions"><span className={isOpenRequest(need) ? 'deadline' : 'deadline ended'}>{listingCardStatusLabel(need)}</span><button className={favoriteIds.includes(need.id) ? 'card-heart active' : 'card-heart'} aria-label={favoriteIds.includes(need.id) ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={(event) => { event.stopPropagation(); toggleFavorite(need); }}>♥</button></span></div>
           <h3><button type="button" className="need-title-button" onClick={(event) => { event.stopPropagation(); openNeed(need); }}>{need.title}</button></h3>
           {/* **本文は一覧に出さない。** 1行に切り詰めた説明はどれも似た書き出しに
               なって読み分けられず、そのぶん高さだけが増える。見出しと予算で
@@ -1884,16 +1972,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
    * マイページのタイル。**それぞれが下層ページの入口**で、マイページ自体には
    * 中身を並べない。全部を1枚に積むと、下の欄が遠くなって使われなくなる。
    */
-  // **6つちょうど**にしてある。3列なので、7つあると最後の1枚だけが3段目に
-  // ぽつんと残る。「仲間を招待」はこの下の帯に出してあり、ここには入れない。
   const mypageTiles = [
-    // 数はタイルの右肩に出す。説明文にすると2行になって、タイルの高さが揃わない。
-    { key: 'offers', icon: <OfferIcon className="mypage-glyph" />, label: 'オファー', badge: introCounts.received, note: introCounts.sent ? `出した ${introCounts.sent}件` : '', go: () => goTab('offers') },
-    { key: 'posts', icon: <PostsIcon className="mypage-glyph" />, label: '自分の投稿', badge: myRequests.length, note: openPostCount ? `募集中 ${openPostCount}件` : '', go: () => goTab('posts') },
-    { key: 'plan', icon: <PlanIcon className="mypage-glyph" />, label: 'プラン', badge: 0, note: planName(stats), go: () => goTab('plan') },
-    { key: 'receipts', icon: <ReceiptIcon className="mypage-glyph" />, label: '支払い履歴', badge: receipts?.length ?? 0, note: '', go: () => goTab('receipts') },
-    { key: 'profile', icon: <ProfileIcon className="mypage-glyph" />, label: 'プロフィール', badge: 0, note: '', go: () => goTab('profile') },
-    { key: 'feedback', icon: <VoiceIcon className="mypage-glyph" />, label: 'ご意見', badge: 0, note: '', go: () => goTab('feedback') },
+    { key: 'offers', icon: <OfferIcon className="mypage-glyph" />, label: 'オファー', badge: introCounts.received, note: introCounts.sent ? `出したオファーあり` : '', go: () => goTab('offers') },
+    { key: 'posts', icon: <PostsIcon className="mypage-glyph" />, label: '自分の投稿', badge: 0, note: '', go: () => goTab('posts') },
   ];
 
   // 出しすぎない歯止め。枠を押さえるときは日ごとに3件までしか通さないので
@@ -1905,9 +1986,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   // その業種を見に行っている人には、その業種の広告が出たほうが合っているため。
   const listAds = useMemo(() => {
     const lookingAt = getIndustryGroup(industryFilter)?.name ?? '';
-    const picked = ads.filter((ad) => ad.placement === 'list'
-      && (!ad.industry || myIndustryGroups.has(ad.industry) || ad.industry === lookingAt));
-    return (mounted ? shuffle(picked) : picked).slice(0, placementSlots('list'));
+    const listed = ads.filter((ad) => ad.placement === 'list');
+    const fits = (ad: AdSlot) => Boolean(ad.industry) && (myIndustryGroups.has(ad.industry) || ad.industry === lookingAt);
+    const ordered = [...(mounted ? shuffle(listed) : listed)].sort((a, b) => Number(fits(b)) - Number(fits(a)));
+    return ordered.slice(0, placementSlots('list'));
   }, [ads, industryFilter, myIndustryGroups, mounted]);
 
   // 出稿された広告を先に置く。お金をいただいている枠なので、いちばん先に目に入る場所に出す。
@@ -2155,25 +2237,22 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <div className="hero-swipe-area" {...bannerSwipe.handlers}>
           <button key={carouselIndex} className={`hero-image-slide${slide?.ad ? ' is-ad' : ''}${slide?.sample ? ' is-sample' : ''}`} onClick={openCurrentBanner} aria-label={`${slide?.alt ?? ''}を開く`}>{slide?.sample && <span className="sample-flag">サンプル</span>}{slide?.ad
             ? <AdBanner ad={{ title: slide.ad.title, description: slide.ad.description, imageUrl: slide.ad.imageUrl, by: slide.ad.memberCompany || slide.ad.memberName }} />
-            : <img src={slide?.src} alt={slide?.alt ?? ''} />}</button>
+            : <img src={slide?.src} alt={slide?.alt ?? ''} draggable={false} />}</button>
           </div>
-          <div className="carousel-dots" aria-label="バナーを切り替える">{slides.map((entry, index) => <button key={index} aria-label={`${index + 1}枚目${entry.ad ? '（広告）' : ''}`} className={`${carouselIndex === index ? 'active' : ''}${entry.ad ? ' is-ad' : ''}`} onClick={() => { setCarouselPaused(true); setCarouselIndex(index); }} />)}</div>
+          {slides.length > 1 && <div className="carousel-dots" aria-label="バナーを切り替える">{slides.map((entry, index) => <button key={index} aria-label={`${index + 1}枚目${entry.ad ? '（広告）' : ''}`} className={`${carouselIndex === index ? 'active' : ''}${entry.ad ? ' is-ad' : ''}`} onClick={() => { setCarouselPaused(true); setCarouselIndex(index); }} />)}</div>}
         </section>
 
         {adsFree && <button className="ad-entry-open home-ad-campaign" type="button" onClick={openAdSettings}>
           <span><b>広告掲載は完全無料（0円）</b><small>{campaignUntilLabel()}まで。カード登録・お支払い不要</small></span><i aria-hidden="true">›</i>
         </button>}
 
-        <HomeShelf title={recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'} count={recommended.length}
-          note={!recommendFallback ? ''
-            : !hasRecommendationFilters ? '業種やキーワードを登録すると、関係のある案件がここに並びます。'
-            : '条件に合う、ほかの会員の募集中の案件はまだありません。かわりに募集中のものを並べています。'}
-          emptyTitle={ownMatching > 0 ? 'いまは、ご自身の投稿だけです' : 'まだ募集中の案件がありません'}
-          emptyText={ownMatching > 0 ? `選んだ業種に合う案件は${ownMatching}件ありますが、すべてご自身の投稿です。ここにはオファーできる相手だけを並べるため、ご自身の分は出しません。ほかの会員が投稿すると並びます。`
-            : 'ほかの会員が案件を投稿すると、ここに並びます。'}
-          onMore={recommendFallback ? () => showSearch() : showRecommend}>
-          {recommended.map((need) => <HomeRequestCard key={need.id} need={need} favorite={favoriteIds.includes(need.id)} onOpen={() => openNeed(need)} onFavorite={() => toggleFavorite(need)} />)}
-        </HomeShelf>
+        <section className="home-listing">
+          <div className="home-section-heading"><div><h2>{recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'}</h2><p>{recommended.length ? `${Math.min(recommended.length, 10)}件` : 'まだありません'}</p></div><button onClick={recommendFallback ? () => showSearch() : showRecommend}>もっと見る</button></div>
+          {!recommendFallback ? null : <p className="home-shelf-note">{!hasRecommendationFilters ? '業種やキーワードを登録すると、関係のある案件がここに並びます。' : '条件に合う、ほかの会員の募集中の案件はまだありません。かわりに募集中のものを並べています。'}</p>}
+          {recommended.length ? <div className="home-request-grid">{recommended.slice(0, 10).map((need) => <HomeRequestCard key={need.id} grid need={need} favorite={favoriteIds.includes(need.id)} onOpen={() => openNeed(need)} onFavorite={() => toggleFavorite(need)} />)}</div>
+            : <div className="home-empty"><span>♡</span><div><b>{ownMatching > 0 ? 'いまは、ご自身の投稿だけです' : 'まだ募集中の案件がありません'}</b><p>{ownMatching > 0 ? `選んだ業種に合う案件は${ownMatching}件ありますが、すべてご自身の投稿です。ここにはオファーできる相手だけを並べるため、ご自身の分は出しません。ほかの会員が投稿すると並びます。` : 'ほかの会員が案件を投稿すると、ここに並びます。'}</p></div><button onClick={recommendFallback ? () => showSearch() : showRecommend}>探してみる</button></div>}
+          {recommended.length > 10 && <button type="button" className="home-more" onClick={recommendFallback ? () => showSearch() : showRecommend}>もっと見る</button>}
+        </section>
 
         {/* ガチャの入口。**閲覧履歴の上に置く。** おすすめを見たあと、
             まだ下まで進む前のところ。いちばん下だと、毎日引いてもらうものが
@@ -2205,9 +2284,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           {viewedRequests.map((need) => <HomeRequestCard key={need.id} need={need} favorite={favoriteIds.includes(need.id)} onOpen={() => openNeed(need)} onFavorite={() => toggleFavorite(need)} />)}
         </HomeShelf>
 
-        <section className="industry-home">
-          <div className="home-section-heading"><div><p>業種から探す</p><h2>ジャンル別の案件検索</h2></div><button onClick={() => showSearch('all')}>すべて見る</button></div>
-          <div className="industry-grid">{industryGroups.map((group) => <button key={group.name} onClick={() => showSearch(group.name)}><span><IndustryIcon group={group.name} /></span><b>{group.name}</b><small>{requests.filter((item) => matchesIndustry(item.industryTags, group.name)).length}件</small></button>)}</div>
+        <section className="home-listing">
+          <div className="home-section-heading"><div><h2>案件一覧</h2></div><span>{requests.length}件</span></div>
+          <div className="home-request-grid">{requests.slice(0, homeVisibleCount).map((need) => <HomeRequestCard key={need.id} grid need={need} favorite={favoriteIds.includes(need.id)} onOpen={() => openNeed(need)} onFavorite={() => toggleFavorite(need)} />)}</div>
+          {homeVisibleCount < requests.length && <p className="home-shelf-note">下へ進むと、続きの案件が表示されます。</p>}
         </section>
 
 
@@ -2223,13 +2303,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
         {searchMode === 'members' ? <>
           <div className="section-title"><div><p>MEMBERS</p><h2>人を探す</h2></div><span>{members ? `${members.length}人` : '…'}</span></div>
-          <p className="member-search-lead">業種とエリアで会員を探せます。押すと、その方のプロフィールと<b>いま出している案件</b>が見られます。そのまま<b>メッセージ</b>も送れます。</p>
+          <p className="member-search-lead">名前・会社・業種・紹介文などで会員を探せます。押すと、その方のプロフィールと<b>いま出している案件</b>が見られます。そのまま<b>メッセージ</b>も送れます。</p>
+          <label className="search-keyword"><span>キーワードで探す</span>
+            <input value={memberKeyword} onChange={(event) => setMemberKeyword(event.target.value)}
+              maxLength={40} placeholder="名前・会社・業種・紹介文" /></label>
           <details className="member-filters">
             <summary>絞り込む{activeMemberFilterCount > 0 && <i>{activeMemberFilterCount}</i>}<span aria-hidden="true">▾</span></summary>
             <div className="member-filters-body">
-            <label className="wide"><span>名前・会社・業種で探す</span>
-              <input value={memberKeyword} onChange={(event) => setMemberKeyword(event.target.value)}
-                maxLength={40} placeholder="例：山田／内装" /></label>
             <label><span>エリア</span><select value={memberPrefecture} onChange={(event) => setMemberPrefecture(event.target.value)}>
               <option value="all">全国</option>
               {regions.map((region) => <optgroup label={region.name} key={region.name}>
@@ -2276,9 +2356,18 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
               </div>)}
           </div>
         </> : <>
-        <div className="section-title"><div><p>REQUESTS</p><h2>{industryFilter === 'all' ? '仕事の掲示板' : industryFilter}<button type="button" className="info-button" onClick={() => setModal('categories')} aria-label="仕事を出す・仕事を探すの違いを見る">i</button></h2></div><span>{shown.length}件</span></div>
+        <div className="section-title"><div><p>REQUESTS</p><h2>{industryFilter === 'all' ? '仕事の掲示板' : industryFilter}<button type="button" className="info-button" onClick={() => setModal((current) => current === 'categories' ? null : 'categories')} aria-label={modal === 'categories' ? '投稿の種類の説明を隠す' : '仕事を出す・仕事を探すの違いを見る'} aria-expanded={modal === 'categories'}>i</button></h2></div><span>{shown.length}件</span></div>
+        {modal === 'categories' && <div className="category-guide-card">
+          <div className="category-guide-card-head"><b>投稿の種類</b><button type="button" className="category-guide-close" onClick={() => setModal(null)} aria-label="説明を隠す">×</button></div>
+          <p>頼む側か、サービスを提供する側かで選んでください。</p>
+          {categoryGuide.map((item) => <p key={item.key}><b>{item.label}</b>　{item.detail}　例：{item.example}</p>)}
+          <button type="button" className="help-hide" onClick={() => setModal(null)}>隠す</button>
+        </div>}
         {industryFilter !== 'all' && <button className="clear-industry" onClick={() => setIndustryFilter('all')}><IndustryIcon group={getIndustryGroup(industryFilter)?.name ?? 'その他'} />{industryFilter}で絞り込み中 <i>×</i></button>}
         {industryFilter !== 'all' && getIndustryGroup(industryFilter) && <div className="subindustry-filter" aria-label="詳細業種で絞り込む"><button className={industryFilter === getIndustryGroup(industryFilter)?.name ? 'selected' : ''} onClick={() => setIndustryFilter(getIndustryGroup(industryFilter)?.name ?? 'all')}>すべて</button>{getIndustryGroup(industryFilter)?.children.map((industry) => <button key={industry} className={industryFilter === industry ? 'selected' : ''} onClick={() => setIndustryFilter(industry)}>{industry}</button>)}</div>}
+        <label className="search-keyword"><span>キーワードで探す</span>
+          <input value={requestKeyword} onChange={(event) => setRequestKeyword(event.target.value)}
+            maxLength={40} placeholder="タイトル・本文・業種・エリア・投稿者" /></label>
         <div className="filters" role="group" aria-label="投稿を絞り込む">{([['all', 'すべて'], ...workIntentKeys.map(key => [key, workIntentOptions[key].label])] as ['all' | WorkIntent, string][]).map(([key,label]) => <button key={key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}<span>{count(key)}</span></button>)}</div>
         {/* 絞り込みは畳んでおく。開いたままだと、それだけで画面の半分を占めて
             肝心の投稿が1件も見えない。使う人は「まず並びを見て、合わなければ
@@ -2338,6 +2427,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           onRetry={() => setMemberRecommendationRetry((version) => version + 1)}
           onOpen={openMember} />
       </div> : activeTab === 'history' ? <section className="mobile-board" {...panelProps('history')}>
+        <button type="button" className="page-back" onClick={() => goTab('home')} aria-label="戻る">‹</button>
         <div className="section-title"><div><h2>閲覧履歴</h2></div><span>{viewedRequests.length}件</span></div>
         <div className="card-list">
           {viewedRequests.length ? viewedRequests.map(needCard) : <div className="empty">
@@ -2354,7 +2444,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           : threads.length === 0 ? <div className="received-empty"><span>✉</span><b>やり取りはまだありません</b>
             <p>オファーやリファラルを送ると、相手とおふたりだけのやり取りがここにまとまります。</p>
             <button className="submit-button" onClick={() => showSearch()}>案件を見る</button></div>
-          : <><p className="messages-swipe-help">右にスワイプすると固定、左にスワイプすると一覧から削除できます。</p>
+          : <><p className="messages-swipe-help">右にスワイプすると固定、左にスワイプすると一覧から削除のボタンが開きます。「操作」からも選べます。</p>
           <ul className="message-list">{orderMessageThreads(threads, messagePins).map((thread) => <MessageSwipeItem key={thread.key} thread={thread} pinned={messagePins.includes(thread.key)}
             onOpen={() => openThread(thread)} onProfile={() => openMember(thread.partnerId)}
             onPin={() => {
@@ -2362,7 +2452,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
               setMessagePins(next);
               try { localStorage.setItem(messagePinStorageKey(stats.memberId), JSON.stringify(next)); } catch { showToast('会話の固定を保存できませんでした。'); }
             }}
-            onHide={() => setHidingThread(thread)} />)}</ul></>}
+            onHide={() => setHidingThread(thread)}
+            onMenu={() => setMessageMenu(thread)} />)}</ul></>}
       </section> : activeTab === 'mypage' ? <section className="profile-page" aria-labelledby="profile-page-title">
         <header className="profile-page-heading mypage-heading">
           <div><p>MY PAGE</p><h1 id="profile-page-title">マイページ</h1></div>
@@ -2400,16 +2491,6 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <i aria-hidden="true">›</i>
         </button>
 
-        <button className="mypage-invite" onClick={() => goTab('invite')}>
-          <span className="mypage-invite-icon" aria-hidden="true"><InviteIcon className="mypage-glyph" /></span>
-          <span className="mypage-invite-copy">
-            <b>仲間を招待する</b>
-            <small>{stats.level >= rankThresholds.length
-              ? `参加した仲間 ${stats.inviteCount}人・最高ランクです`
-              : `参加した仲間 ${stats.inviteCount}人・あと${invitesToNextRank}人で ${rankNames[stats.level]}`}</small>
-          </span>
-          <span className="mypage-invite-go" aria-hidden="true">›</span>
-        </button>
         <nav className="mypage-grid" aria-label="マイページのメニュー">
           {mypageTiles.map((tile) => <button key={tile.key} className="mypage-tile" onClick={tile.go}>
             <span className="mypage-tile-icon" aria-hidden="true">{tile.icon}
@@ -2429,27 +2510,37 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
         <LegalLinks />
       </section> : activeTab === 'settings' ? <section className="profile-page" aria-labelledby="settings-title">
-        <header className="profile-page-heading"><p>SETTINGS</p><h1 id="settings-title">設定</h1></header>
-        <nav className="settings-list" aria-label="設定の項目">
-          <button type="button" onClick={() => goTab('profile')}>プロフィール</button>
-          <button type="button" onClick={() => goTab('plan')}>プラン</button>
-          <button type="button" onClick={() => goTab('invite')}>仲間を招待する</button>
-          <a href="/settings/mail">メール配信設定</a>
-          <button type="button" onClick={() => setModal('keywordSettings')}>こんな人を探しています</button>
-          <button type="button" onClick={() => setTutorial(true)}>使い方をもう一度見る</button>
-          <button type="button" onClick={() => goTab('feedback')}>ご意見</button>
-          <button type="button" onClick={() => goTab('blocks')}>ブロックした会員を見る</button>
-          <button type="button" onClick={() => goTab('delete')}>アカウント削除を依頼する</button>
-          <button type="button" onClick={signOut} disabled={busy}>{busy ? 'ログアウト中…' : 'ログアウト'}</button>
-        </nav>
+        <button type="button" className="page-back" onClick={showMyPage} aria-label="戻る">‹</button>
+        <h1 id="settings-title" className="page-back-title">設定</h1>
+        <section className="settings-section"><h2>会員情報</h2>
+          <button type="button" className="settings-row" onClick={() => goTab('profile')}><b>プロフィール</b><i>›</i></button>
+          <button type="button" className="settings-row" onClick={() => goTab('plan')}><span><b>プラン</b><small>{planName(stats)}</small></span><i>›</i></button>
+          <button type="button" className="settings-row" onClick={() => goTab('invite')}><b>仲間を招待する</b><i>›</i></button>
+          <button type="button" className="settings-row" onClick={() => goTab('receipts')}><b>支払い履歴</b><i>›</i></button>
+        </section>
+        <section className="settings-section"><h2>通知・アプリ</h2>
+          <a className="settings-row" href="/settings/mail"><span><b>メール配信設定</b><small>お知らせ、メッセージ、案件、オファーのメール</small></span><i>›</i></a>
+          <a className="settings-row" href="/settings/line"><span><b>LINE連携</b><small>連携の条件を確認できます。</small></span><i>›</i></a>
+          <button type="button" className="settings-row" onClick={() => setModal('keywordSettings')}><b>こんな人を探しています</b><i>›</i></button>
+        </section>
+        <section className="settings-section"><h2>ヘルプ</h2>
+          <button type="button" className="settings-row" onClick={() => setTutorial(true)}><b>使い方をもう一度見る</b><i>›</i></button>
+          <button type="button" className="settings-row" onClick={() => goTab('feedback')}><b>ご意見</b><i>›</i></button>
+          <button type="button" className="settings-row" onClick={() => goTab('blocks')}><b>ブロックした会員を見る</b><i>›</i></button>
+          <LegalLinks />
+        </section>
+        <section className="settings-section"><h2>アカウント</h2>
+          <button type="button" className="settings-row" onClick={signOut} disabled={busy}><b>{busy ? 'ログアウト中…' : 'ログアウト'}</b><i>›</i></button>
+          <button type="button" className="settings-delete" onClick={() => goTab('delete')}>アカウント削除を依頼する</button>
+        </section>
         <LineConnectionCard />
-        <LegalLinks />
-        <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
-      </section> : activeTab === 'blocks' ? <section className="profile-page"><BlockedMembersPanel /><button className="profile-back" onClick={() => goTab('settings')}>設定へ戻る</button></section> : activeTab === 'delete' ? <section className="profile-page"><AccountDeletionPanel /><button className="profile-back" onClick={() => goTab('settings')}>設定へ戻る</button></section> : activeTab === 'offers' ? <section className="profile-page" aria-labelledby="offers-title">
-        <header className="profile-page-heading"><p>OFFERS</p><h1 id="offers-title">オファーのやり取り</h1><span>届いたオファーと、あなたが出したオファーです。相手とそのままやり取りできます。</span></header>
+      </section> : activeTab === 'blocks' ? <section className="profile-page"><button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button><BlockedMembersPanel /></section> : activeTab === 'delete' ? <section className="profile-page"><button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button><AccountDeletionPanel /></section> : activeTab === 'offers' ? <section className="profile-page" aria-labelledby="offers-title">
+        <button type="button" className="page-back" onClick={showMyPage} aria-label="戻る">‹</button>
+        <h1 id="offers-title" className="page-back-title">オファーのやり取り</h1>
+        <p className="page-back-lead">届いたオファーと、あなたが出したオファーです。相手とそのままやり取りできます。</p>
         <ReceivedIntroductions onUpgrade={() => goTab('plan')} />
-        <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
       </section> : activeTab === 'plan' ? <section className="profile-page" aria-labelledby="plan-title">
+        <button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button>
         <header className="profile-page-heading"><p>PLAN</p><h1 id="plan-title">プラン</h1><span>今のプランと、切り替え・お支払いの手続きです。</span></header>
         {/* キャンペーン中は、いちばん先に「いま無料であること」と「いつまでか」を
             出す。あとから知ると不意打ちになるので、終わりの日は必ず添える。 */}
@@ -2512,8 +2603,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           </div>
         </details>
 
-        <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
       </section> : activeTab === 'invite' ? <section className="profile-page" aria-labelledby="invite-title">
+        <button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button>
         <header className="profile-page-heading"><p>INVITE</p><h1 id="invite-title">仲間を招待する</h1><span>あなたの招待リンク（または招待コード）から入会した方の人数で<b>ランクが上がります</b>。ランクが上がると、案件に付けられる写真や動画、掲示板の絞り込みが増えます。</span></header>
         {referral && <section className="invite-card" aria-label="仲間を招待する">
           <div className="invite-heading"><p>INVITE</p><h2>仲間を招待する</h2><span>{referral.freeMonths
@@ -2545,8 +2636,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         <ReferralBenefits level={stats.level} invitedCount={stats.inviteCount}
           onDetails={() => { setPreviewRankLevel(Math.min(stats.level + 1, rankNames.length)); setOpenPerk(''); setModal('perks'); }} />
 
-        <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
       </section> : activeTab === 'receipts' ? <section className="profile-page" aria-labelledby="receipts-title">
+        <button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button>
         <header className="profile-page-heading"><p>RECEIPTS</p><h1 id="receipts-title">支払い履歴</h1><span>お支払いのたびに領収書が作られます。ここからいつでも開いて、印刷や保存ができます。</span></header>
         <section className="receipt-card" aria-label="支払い履歴">
           <div className="receipt-heading"><p>RECEIPTS</p><h2>支払い履歴</h2><span>お支払いのたびに領収書が作られます。ここからいつでも開いて、印刷や保存ができます。</span></div>
@@ -2562,8 +2653,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             </li>)}</ul>}
         </section>
 
-        <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
       </section> : activeTab === 'feedback' ? <section className="profile-page" aria-labelledby="feedback-title">
+        <button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button>
         <header className="profile-page-heading"><p>YOUR VOICE</p><h1 id="feedback-title">こうしてほしい、を聞かせてください</h1><span>{serviceName}は作っている途中です。足りないところ、使いにくいところを教えてください。</span></header>
         <section className="feedback-card" aria-label="機能改善のご意見">
           <div className="feedback-heading"><p>YOUR VOICE</p><h2>こうしてほしい、を聞かせてください</h2><span>{serviceName}は作っている途中です。使ってみて足りないところ、使いにくいところを教えてください。いただいたご意見は運営が必ず読みます。</span></div>
@@ -2575,10 +2666,41 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </section>
 
 
-        <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
       </section> : activeTab === 'posts' ? <section className="profile-page" aria-labelledby="my-posts-title">
         {/* 自分の投稿。件数が増えるので、マイページの中ではなく1ページ取る。 */}
-        <header className="profile-page-heading"><p>MY POSTS</p><h1 id="my-posts-title">自分の投稿</h1><span>これまでに出したものが、すべて残ります。掲示板への投稿と、広告とを切り替えてご覧いただけます。</span></header>
+        <button type="button" className="page-back" onClick={showMyPage} aria-label="戻る">‹</button>
+        <h1 id="my-posts-title" className="page-back-title">自分の投稿</h1>
+        <p className="page-back-lead">掲示板への投稿と、広告とを切り替えて見られます。</p>
+        {drafts.length > 0 && <div className="draft-list">
+          <p className="draft-list-head">下書き {drafts.length}件</p>
+          {drafts.map((draft) => <div className="draft-card" key={draft.id}>
+            <b>{String(draft.payload.title || '（タイトル未入力）')}</b>
+            <small>{draft.kind === 'ad' ? '広告の下書き' : '投稿の下書き'}　{draft.updatedAt.slice(0, 10).replace(/-/g, '/')}</small>
+            <div className="my-request-actions">
+              <button type="button" onClick={() => {
+                if (draft.kind === 'ad') {
+                  openAdSettings();
+                  startAdFlow({ title: String(draft.payload.title ?? ''), description: String(draft.payload.description ?? ''), linkUrl: String(draft.payload.linkUrl ?? '') });
+                  setAdDraftId(draft.id);
+                  if (typeof draft.payload.placement === 'string') setAdPlacement(draft.payload.placement);
+                  if (typeof draft.payload.industry === 'string') setAdIndustry(draft.payload.industry);
+                  if (typeof draft.payload.startDate === 'string') setAdStart(draft.payload.startDate);
+                  if (typeof draft.payload.endDate === 'string') setAdEnd(draft.payload.endDate);
+                  if (typeof draft.payload.days === 'number') setAdDays(draft.payload.days);
+                } else {
+                  setEditingRequest(null);
+                  setRequestDraftId(draft.id);
+                  setRequestDraftPayload(draft.payload);
+                  setRequestIndustries(Array.isArray(draft.payload.industryTags) ? draft.payload.industryTags.filter((item): item is string => typeof item === 'string') : []);
+                  setMeetingDraft(String(draft.payload.title ?? ''));
+                  setRequestDetail(true);
+                  setModal('request');
+                }
+              }}>続きを書く</button>
+              <button type="button" className="is-danger" onClick={() => { void fetch(`/api/drafts/${encodeURIComponent(draft.id)}`, { method: 'DELETE' }).then(() => setDrafts((current) => current.filter((item) => item.id !== draft.id))); }}>削除する</button>
+            </div>
+          </div>)}
+        </div>}
 
         {/* 掲示板と広告の切り替え。**どちらも「自分が出したもの」**なので同じ場所にまとめる。
             広告は買う画面（広告タブ）にも出るが、あちらは直近90日ぶんだけ。ここは全部残す。 */}
@@ -2597,7 +2719,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </dl>
 
         <div className="post-filters" role="group" aria-label="投稿の絞り込み">
-          {([['all', 'すべて', myRequests.length], ['open', '募集中', openPostCount], ['closed', '終わった募集', myRequests.length - openPostCount]] as const).map(([key, label, count]) =>
+          {([['all', 'すべて', myRequests.length], ['open', '募集中', openPostCount], ['closed', '募集終了', myRequests.length - openPostCount]] as const).map(([key, label, count]) =>
             <button key={key} className={postFilter === key ? 'selected' : ''} onClick={() => setPostFilter(key)} aria-pressed={postFilter === key}>{label} <span>{count}</span></button>)}
         </div>
 
@@ -2606,24 +2728,20 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           : !shownPosts.length
           ? <p className="my-requests-empty">この条件に当てはまる投稿はありません。</p>
           : <ul className="my-request-list">{shownPosts.map((item) => {
-            const expired = !isUnlimitedListingDeadline(item.deadline) && item.deadline < today;
             return <li key={item.id} className={`my-request${isPostOpen(item) ? '' : ' is-done'}`}>
               <div className="my-request-top">
-                <span className="my-request-state">{item.status === 'closed' ? '募集終了' : expired ? '期限切れ' : '募集中'}</span>
+                <span className="my-request-state">{recruitmentStatusLabel(item, today)}</span>
                 <small>{item.createdAt.slice(0, 10).replace(/-/g, '/')} 投稿</small>
+                <button type="button" className="my-request-more" aria-label={`${item.title}の操作`} onClick={() => setPostMenu({ kind: 'request', id: item.id })}>⋯</button>
               </div>
               <b className={`kind ${workBadge(item.workIntent).className}`}>{workBadge(item.workIntent).label}</b><b className="my-request-title">{item.title}</b>
               <p className="my-request-meta">
-                <span>期限 {listingDeadlineLabel(item.deadline)}</span>
+                <span>募集期限 {listingDeadlineLabel(item.deadline)}</span>
                 <span>オファー {item.offerCount}件</span>
                 <span>リファラル {item.referralCount}件</span>
                 {item.imageCount > 0 && <span>写真 {item.imageCount}枚</span>}
                 {item.hasVideo && <span>動画あり</span>}
               </p>
-              <div className="my-request-actions">
-                <button onClick={() => openEditRequest(item)}>編集する</button>
-                <button className="is-danger" onClick={() => setDeletingRequest(item)}>削除する</button>
-              </div>
             </li>;
           })}</ul>}
         </> : <>
@@ -2644,6 +2762,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                   <div className="my-request-top">
                     <span className={`my-request-state is-${state.tone}`}>{state.label}</span>
                     <small>{formatRange(ad.startDate, ad.endDate)}</small>
+                    <button type="button" className="my-request-more" aria-label={`${ad.title || '広告'}の操作`} onClick={() => setPostMenu({ kind: 'ad', id: ad.id })}>⋯</button>
                   </div>
                   <b className="my-request-title">{ad.title || '（内容が未入力）'}</b>
                   <p className="my-request-meta">
@@ -2652,18 +2771,17 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                     <span>表示 {ad.viewCount}回</span>
                     <span>クリック {ad.clickCount}回</span>
                   </p>
-                  {state.tone === 'live' && <div className="my-request-actions">
-                    <button className="is-danger" onClick={() => setWithdrawingAd(ad)}>掲載を取り下げる</button>
-                  </div>}
                 </li>;
               })}</ul>
             </>}
         </>}
 
-        <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
       </section> : <section className="profile-page" aria-labelledby="profile-settings-title">
-        {/* プロフィール設定。入口は右上の顔写真と、マイページの「プロフィールを編集する」。 */}
-        <header className="profile-page-heading"><p>PROFILE</p><h1 id="profile-settings-title">プロフィール設定</h1>{registrationProfilePending && <p>会員登録ができました。会社名や業種を入力して、プロフィールを完成させましょう。</p>}<span>ここで登録した内容が、案件やオファーのときに相手に見えます。</span></header>
+        {/* プロフィール設定。入口は右上の顔写真と、設定の「プロフィール」。 */}
+        <button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button>
+        <h1 id="profile-settings-title" className="page-back-title">プロフィール設定</h1>
+        {registrationProfilePending && <p>会員登録ができました。会社名や業種を入力して、プロフィールを完成させましょう。</p>}
+        <p className="page-back-lead">ここで登録した内容が、案件やオファーのときに相手に見えます。</p>
         <div className="profile-form profile-page-form">
           <label className="photo-upload is-overlay"><input type="file" accept="image/*" onChange={choosePhoto} /><span className="photo-upload-preview">{photoPreview ? <img src={photoPreview} alt="登録する顔写真のプレビュー" /> : stats.avatarUrl ? <img src={stats.avatarUrl} alt="登録する顔写真のプレビュー" /> : null}<b>＋</b></span>{photoChecking ? <small>読み込んでいます…</small> : null}</label>
           <label>お名前 <small className="req">必須</small><input value={profileName} onChange={(event) => setProfileName(event.target.value)} maxLength={40} placeholder="鈴木 襷" required /></label>
@@ -2702,7 +2820,6 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <label>Facebook <small>任意・オファーのあとに直接やり取りできます</small><input value={profileFacebook} onChange={(event) => setProfileFacebook(event.target.value)} maxLength={200} placeholder="https://www.facebook.com/your.name" inputMode="url" /></label>
           <button className="profile-save-button" onClick={saveProfile} disabled={busy || !profileName.trim() || !profileCompany.trim()}>{busy ? '保存中…' : 'プロフィールを保存する'}</button>
         </div>
-        <button className="profile-back" onClick={showMyPage}>マイページへ戻る</button>
       </section>}
     </main>
 
@@ -2788,14 +2905,14 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
       {modal === 'request' && !canPostRequest && !editingRequest && <Modal title="今月分の投稿は完了しています" lead={`${planCatalog[stats.plan].name}プランで投稿できる案件は月${stats.requestLimit}件までです。`} onClose={() => setModal(null)}><div className="quota-block"><p>来月になるとまた投稿できます。今すぐ続けて投稿したい場合は、マイページのプラン欄からスタンダードへお切り替えください。何件でも投稿できるようになります。</p>{referral?.freeMonths && <p>仲間を1人招待して{referral.qualifyDays}日続けてご利用いただくと、スタンダードを1ヶ月お試しいただけます。マイページの「仲間を招待する」から招待リンクをお送りください。</p>}<button className="submit-button" onClick={() => { setModal(null); showMyPage(); }}>マイページを開く</button></div></Modal>}
 
-      {modal === 'request' && (canPostRequest || editingRequest) && <Modal title={editingRequest ? '案件を編集' : 'こんな人を探しています'} lead={editingRequest ? '直したいところを書き替えて、保存してください。' : 'ひとことで大丈夫です。「〇〇できる方いませんか」だけでも出せます。'} onClose={closeRequestModal}><form className="form" key={editingRequest?.id ?? 'new-'+meetingDraft} onSubmit={submitRequest}><fieldset className="request-purpose" style={{ padding: 12, borderRadius: 12, minWidth: 0 }}><legend>投稿の種類</legend>{categoryGuide.map((item) => <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', minHeight: 44 }}><input type="radio" name="intent" required value={item.key} defaultChecked={!!editingRequest && workIntentFor(editingRequest.workIntent) === item.key} style={{ width: 18, height: 18, minHeight: 18, flex: '0 0 auto', margin: 0 }} /><span><b>{item.label}</b><small style={{display: 'block'}}>{item.summary}</small></span></label>)}</fieldset><label>タイトル<input name="title" required maxLength={90} placeholder="例：採用に強い動画制作会社" defaultValue={editingRequest?.title ?? meetingDraft.slice(0,90)} /></label><p className="request-policy-note"><b>投稿ルール</b>{requestPostingRule}</p>{/* **ここから下は任意。** 良い投稿の条件ではあるが、投稿がある条件では
+      {modal === 'request' && (canPostRequest || editingRequest) && <Modal title={editingRequest ? '案件を編集' : 'こんな人を探しています'} lead={editingRequest ? '直したいところを書き替えて、保存してください。' : 'ひとことで大丈夫です。「〇〇できる方いませんか」だけでも出せます。'} onClose={closeRequestModal}><form className="form" key={editingRequest?.id ?? `new-${requestDraftId || meetingDraft}`} onSubmit={submitRequest}><fieldset className="request-purpose" style={{ padding: 12, borderRadius: 12, minWidth: 0 }}><legend>投稿の種類</legend>{categoryGuide.map((item) => <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', minHeight: 44 }}><input type="radio" name="intent" required value={item.key} defaultChecked={editingRequest ? workIntentFor(editingRequest.workIntent) === item.key : String(requestDraftPayload?.intent ?? '') === item.key} style={{ width: 18, height: 18, minHeight: 18, flex: '0 0 auto', margin: 0 }} /><span><b>{item.label}</b><small style={{display: 'block'}}>{item.summary}</small></span></label>)}</fieldset><label>タイトル<input name="title" required maxLength={90} placeholder="例：採用に強い動画制作会社" defaultValue={editingRequest?.title ?? String(requestDraftPayload?.title ?? meetingDraft).slice(0,90)} /></label><p className="request-policy-note"><b>投稿ルール</b>{requestPostingRule}</p>{/* **ここから下は任意。** 良い投稿の条件ではあるが、投稿がある条件では
           ない。予算も期限もまだ決まっていないから探しているので、決めさせない。
           書きたい人だけが開く（直すときは開いた状態で出す）。 */}
         {!requestDetail && <button type="button" className="request-more" onClick={() => setRequestDetail(true)}>
           <b>詳しく書く</b><small>業種・予算・期限・写真　どれも任意です</small><i>開く</i>
         </button>}
         <div className="request-detail" hidden={!requestDetail}>
-        <label>詳しい内容 <small>任意</small>{descriptionLimit(stats.level) > 600 && <small className="req">上限なし</small>}<textarea name="description" maxLength={descriptionLimit(stats.level)} rows={4} placeholder="どんな課題があり、どんな人をオファーしてほしいか" defaultValue={editingRequest?.description ?? meetingDraft} /></label><IndustryPicker legend="関連する業種" note="任意・3個まで。選ぶとその業種の会員にお知らせが届きます" selected={requestIndustries} activeGroup={requestIndustryGroup} onGroupChange={setRequestIndustryGroup} onToggle={(industry) => toggleIndustry(industry, requestIndustries, setRequestIndustries, 3)} /><label>予算 <small>任意・選ばないと「応相談」</small><select name="budgetBand" defaultValue={editingRequest?.budgetBand ?? ''}><option value="">選ばない（応相談）</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>予算のくわしい書き方 <small>任意</small><input name="budgetLabel" maxLength={60} placeholder="例：月額20〜40万円／初回は50万円まで" defaultValue={editingRequest?.budgetLabel ?? ''} /></label><label>希望エリア <small>任意</small><select name="area" defaultValue={editingRequest?.area ?? ''}><option value="">指定しない</option>{requestAreaOptions.map((area) => <option value={area} key={area}>{area}</option>)}</select></label><label>募集期限 <small>任意・累計100件までは期限なし。それ以降は決めないと30日後</small><input name="deadline" type="date" min="2026-08-27" defaultValue={editingRequest && !isUnlimitedListingDeadline(editingRequest.deadline) ? editingRequest.deadline : ''} /></label>{editingRequest && <label>募集状況<select name="status" defaultValue={editingRequest.status}><option value="open">募集中</option><option value="closed">募集を終了する</option></select></label>}{/* 写真と動画の枠は、**使えない人にも見せておく**。隠してしまうと
+        <label>詳しい内容 <small>任意</small>{descriptionLimit(stats.level) > 600 && <small className="req">上限なし</small>}<textarea name="description" maxLength={descriptionLimit(stats.level)} rows={4} placeholder="どんな課題があり、どんな人をオファーしてほしいか" defaultValue={editingRequest?.description ?? String(requestDraftPayload?.description ?? meetingDraft)} /></label><IndustryPicker legend="関連する業種" note="任意・3個まで。選ぶとその業種の会員にお知らせが届きます" selected={requestIndustries} activeGroup={requestIndustryGroup} onGroupChange={setRequestIndustryGroup} onToggle={(industry) => toggleIndustry(industry, requestIndustries, setRequestIndustries, 3)} /><label>予算 <small>任意・選ばないと「応相談」</small><select name="budgetBand" defaultValue={editingRequest?.budgetBand ?? String(requestDraftPayload?.budgetBand ?? '')}><option value="">選ばない（応相談）</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>予算のくわしい書き方 <small>任意</small><input name="budgetLabel" maxLength={60} placeholder="例：月額20〜40万円／初回は50万円まで" defaultValue={editingRequest?.budgetLabel ?? String(requestDraftPayload?.budgetLabel ?? '')} /></label><label>希望エリア <small>任意</small><select name="area" defaultValue={editingRequest?.area ?? String(requestDraftPayload?.area ?? '')}><option value="">指定しない</option>{requestAreaOptions.map((area) => <option value={area} key={area}>{area}</option>)}</select></label><label>募集期限 <small>任意・決めないと期限なし。期限を過ぎても投稿は残り、募集終了になります</small><input name="deadline" type="date" min="2026-08-27" defaultValue={editingRequest && !isUnlimitedListingDeadline(editingRequest.deadline) ? editingRequest.deadline : (typeof requestDraftPayload?.deadline === 'string' && !isUnlimitedListingDeadline(requestDraftPayload.deadline) ? requestDraftPayload.deadline : '')} /></label>{editingRequest && <label>募集状況<select name="status" defaultValue={editingRequest.status}><option value="open">募集中</option><option value="closed">募集を終了する</option></select></label>}{/* 写真と動画の枠は、**使えない人にも見せておく**。隠してしまうと
           「そんな機能がある」ことに気づかないので、上のランクへ上がる理由が
           伝わらない。掲示板の絞り込みと同じで、鍵の札を出して押せなくする。 */}
         <div className="request-photos"><p><b>写真を付ける <em>任意</em></b><small>{photoLimit(stats.level) > 1 ? `${stats.rank}は${photoLimit(stats.level)}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります'}<br />
@@ -2823,7 +2940,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </div>}
         </div>
         {/* 出すのに要るのはカテゴリとタイトルだけ。業種を選んでいなくても押せる。 */}
-        <button className="submit-button" disabled={busy || videoProgress >= 0}>{busy ? '保存しています…' : editingRequest ? '保存する' : postAsAd ? '投稿して広告の申し込みへ' : '投稿する'}</button></form></Modal>}
+        <button className="submit-button" disabled={busy || videoProgress >= 0}>{busy ? '保存しています…' : editingRequest ? '保存する' : postAsAd ? '投稿して広告の申し込みへ' : '投稿する'}</button>{!editingRequest && <button type="button" className="draft-save" onClick={(event) => { const form = event.currentTarget.form; if (form) void saveRequestDraft(form); }}>下書き保存</button>}</form></Modal>}
 
       {deletingRequest && <Modal title="この案件を削除しますか" lead="削除すると元に戻せません。" onClose={() => setDeletingRequest(null)}>
         <div className="quota-block">
@@ -2844,6 +2961,30 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <p>残りの日数ぶんの<b>返金と、お使いになった無料券の払い戻しはございません</b>。これまでの表示数・クリック数のレポートは、そのまま残ります。</p>
           <button className="submit-button is-danger" onClick={confirmWithdrawAd} disabled={busy}>{busy ? '取り下げています…' : '取り下げる'}</button>
           <button className="quota-cancel" onClick={() => setWithdrawingAd(null)} disabled={busy}>やめる</button>
+        </div>
+      </Modal>}
+
+      {deletingAd && <Modal title="この広告を削除しますか" lead="自分の投稿から消します。" onClose={() => setDeletingAd(null)}>
+        <div className="quota-block">
+          <p><b>{deletingAd.title || '（内容が未入力）'}</b></p>
+          <p>掲載中ならその場で止まり、空いた枠はほかの方が申し込めます。元に戻せません。</p>
+          <button className="submit-button is-danger" onClick={confirmDeleteAd} disabled={busy}>{busy ? '削除しています…' : '削除する'}</button>
+          <button className="quota-cancel" onClick={() => setDeletingAd(null)} disabled={busy}>やめる</button>
+        </div>
+      </Modal>}
+
+      {postMenu && <Modal title="操作" lead="編集・コピー・削除ができます。" onClose={() => setPostMenu(null)}>
+        <div className="quota-block">
+          {postMenu.kind === 'request' && <>
+            <button type="button" className="submit-button" onClick={() => { const item = myRequests.find((entry) => entry.id === postMenu.id); setPostMenu(null); if (item) openEditRequest(item); }}>編集する</button>
+            <button type="button" className="submit-button" onClick={() => { const id = postMenu.id; setPostMenu(null); void navigator.clipboard.writeText(requestLinkUrl(id)).then(() => showToast('案件のURLをコピーしました。')).catch(() => showToast('コピーできませんでした。')); }}>URLをコピー</button>
+            <button type="button" className="submit-button is-danger" onClick={() => { const item = myRequests.find((entry) => entry.id === postMenu.id); setPostMenu(null); if (item) setDeletingRequest(item); }}>削除する</button>
+          </>}
+          {postMenu.kind === 'ad' && <>
+            <button type="button" className="submit-button" onClick={() => { setPostMenu(null); openAdSettings(); }}>掲載内容を見る</button>
+            <button type="button" className="submit-button is-danger" onClick={() => { const ad = (adHistory ?? []).find((entry) => entry.id === postMenu.id); setPostMenu(null); if (ad) setDeletingAd(ad); }}>削除する</button>
+          </>}
+          <button type="button" className="quota-cancel" onClick={() => setPostMenu(null)}>閉じる</button>
         </div>
       </Modal>}
 
@@ -3056,6 +3197,19 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
       {/* やり取りを一覧から消す前の確認。**相手のぶんは消えない**ことを
           はっきり書く。ここを書かないと、相手の記録まで消したと思われる。 */}
+      {messageMenu && <Modal title={`${messageMenu.partnerName}さんとの会話`} lead="固定するか、一覧から削除できます。" onClose={() => setMessageMenu(null)}>
+        <div className="quota-block">
+          <button type="button" className="submit-button" onClick={() => {
+            const next = toggleMessagePin(messagePins, messageMenu.key);
+            setMessagePins(next);
+            try { localStorage.setItem(messagePinStorageKey(stats.memberId), JSON.stringify(next)); } catch { showToast('会話の固定を保存できませんでした。'); }
+            setMessageMenu(null);
+          }}>{messagePins.includes(messageMenu.key) ? '固定を解除' : '固定する'}</button>
+          <button type="button" className="submit-button is-danger" onClick={() => { setHidingThread(messageMenu); setMessageMenu(null); }}>一覧から削除…</button>
+          <button type="button" className="quota-cancel" onClick={() => setMessageMenu(null)}>キャンセル</button>
+        </div>
+      </Modal>}
+
       {!!hidingThread && <div className="chat-confirm" role="dialog" aria-modal="true" aria-label="やり取りを一覧から消す">
         <div className="chat-confirm-box">
           <b>このやり取りを一覧から消しますか？</b>
@@ -3303,7 +3457,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                       return <button type="button" key={item.key}
                         className={`ad-placement${adPlacement === item.key ? ' is-picked' : ''}`}
                         aria-pressed={adPlacement === item.key}
-                        onClick={() => { setAdPlacement(item.key); setAdStart(''); }}>
+                        onClick={() => { setAdPlacement(item.key); setAdStart(''); setAdEnd(''); }}>
                         <PlacementDemo placement={item.key} />
                         <span className="ad-placement-copy">
                           <b>{item.name}<em>{item.slots}枠</em></b>
@@ -3311,9 +3465,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                           <small>{item.detail}</small>
                           {/* どちらを選べばよいか。**枠の違いより先に、自分が当てはまるか**で決められる。 */}
                           <span className="ad-placement-fit"><em>こんな人におすすめ</em>{item.fit}</span>
-                          <i className={firstOpen ? '' : 'is-full'}>{!firstOpen ? 'ただいま満枠です'
-                            : fromToday ? `${item.slots}枠のうち 残り${firstOpen.remaining}枠`
-                            : `${formatDay(firstOpen.date)}から 残り${firstOpen.remaining}枠`}</i>
+                          <span className={`ad-remain${firstOpen ? '' : ' is-full'}`}>{!firstOpen ? <b>ただいま満枠です</b>
+                            : <><b>残り {firstOpen.remaining}枠</b><small>{fromToday ? '今日から出せます' : `${formatDay(firstOpen.date)}から出せます`}</small></>}</span>
                         </span>
                       </button>;
                     })}</div>
@@ -3330,28 +3483,31 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                         どちらの枠でも選べるが、**効き方が違う**ので言い方も変える。
                         掲示板の上位は「その方にだけ出す」、バナーは「その方に先に出す」。
                         当たる相手は、その会員が登録している業種で決まる。 */}
-                    <label className="ad-industry-pick">
-                      <span>{adPlacement === 'list' ? <>どの業種の方に出しますか <small>任意</small></> : <>特に届けたい業種 <small>任意</small></>}</span>
-                      <select value={adIndustry} onChange={(event) => setAdIndustry(event.target.value)}>
-                        <option value="">{adPlacement === 'list' ? 'すべての業種の方に出す' : '業種を選ばない'}</option>
-                        {industryGroups.map((group) => <option value={group.name} key={group.name}>
-                          {adPlacement === 'list' ? `${group.name}の方にだけ出す` : `${group.name}の方に先に出す`}
-                        </option>)}
-                      </select>
-                      <small>{adPlacement === 'list'
-                        ? <>業種を選ぶと、その業種を登録している方にだけ出ます。届く人数は減りますが、その業種の方に確実に当たります。</>
-                        : <>バナーは<b>どちらを選んでも会員全員に出ます</b>。業種を選ぶと、その業種を登録している方の画面で<b>先のほうに回ります</b>。届く人数は減りません。</>}</small>
-                    </label>
+                    <div className="ad-industry-pick">
+                      <span>届けたい業種 <small>任意</small></span>
+                      <div className="ad-industry-tags">
+                        <button type="button" className={adIndustry === '' ? 'selected' : ''} onClick={() => setAdIndustry('')}>指定しない</button>
+                        {industryGroups.map((group) => <button type="button" key={group.name} className={adIndustry === group.name ? 'selected' : ''} onClick={() => setAdIndustry(group.name)}>{group.name}</button>)}
+                      </div>
+                      <small>選んだ業種の方に先に出します。対象の方がいなければ、ほかの方にも出します。</small>
+                    </div>
                     <div className="ad-step-actions"><button type="button" onClick={() => setAdStep(0)}>戻る</button><button type="button" className="submit-button" disabled={!adDraft.title.trim()} onClick={() => setAdStep(2)}>{adDraft.title.trim() ? '次へ：掲載期間の指定' : 'タイトルをご入力ください'}</button></div>
                   </div>}
 
                   {adStep === 2 && <div className="ad-step">
-                    <p className="ad-step-head"><b>掲載期間</b><span>カレンダーから掲載開始日を選び、掲載日数をご指定ください。{placementName(adPlacement)}は同一期間に{currentPlacement.slots}枠までです。</span></p>
-                    <AdCalendar days={adCalendarDays} startDate={adStart} spanDays={adDays} onPick={setAdStart} />
-                    <label className="ad-days"><span>掲載日数 <small>{AD_MIN_DAYS}〜{adInfo.maxDays}日</small></span>
-                      <input type="range" min={AD_MIN_DAYS} max={adInfo.maxDays} value={adDays} onChange={(event) => setAdDays(Number(event.target.value))} />
-                      <b>{adDays}日</b>
-                    </label>
+                    <p className="ad-step-head"><b>掲載期間</b><span>カレンダーで開始日と終了日を選ぶと、その期間に絞れます。{placementName(adPlacement)}は同一期間に{currentPlacement.slots}枠までです。</span></p>
+                    <AdCalendar days={adCalendarDays} startDate={adStart} endDate={adEnd || (adStart ? shiftDate(adStart, adDays - 1) : '')} onPick={(date) => {
+                      if (!adStart || (adStart && adEnd && adStart !== adEnd && date)) {
+                        setAdStart(date); setAdEnd(''); setAdDays(AD_MIN_DAYS); return;
+                      }
+                      const start = date < adStart ? date : adStart;
+                      const end = date < adStart ? adStart : date;
+                      const span = inclusiveDays(start, end);
+                      if (span < AD_MIN_DAYS) { setAdStart(date); setAdEnd(''); return; }
+                      if (span > (adInfo.maxDays ?? 30)) return;
+                      setAdStart(start); setAdEnd(end); setAdDays(span);
+                    }} />
+                    <p className="ad-range-note">{!adStart ? '開始日を選んでください' : !adEnd ? '続けて終了日を選んでください' : `${formatRange(adStart, adEnd)}（${adDays}日）`}</p>
                     {/* 動かした結果がいくらになるのか、その場で見えるようにする */}
                     <p className="ad-quote">
                       {/* **ふだんの値段は消さずに残す。** 取り消し線で並べておくと、
@@ -3387,7 +3543,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                     <p className={`ad-period${adStart && !periodOpen ? ' is-full' : ''}`}>{!adStart
                       ? 'カレンダーから掲載開始日をお選びください'
                       : periodOpen
-                        ? `掲載期間　${formatRange(adStart, shiftDate(adStart, adDays - 1))}`
+                        ? `掲載期間　${formatRange(adStart, adEnd || shiftDate(adStart, adDays - 1))}`
                         : 'ご指定の期間に満枠の日が含まれています。掲載日数を短くするか、開始日を変更してください'}</p>
                     <div className="ad-step-actions"><button type="button" onClick={() => setAdStep(1)}>戻る</button><button type="button" className="submit-button" disabled={!adStart || !periodOpen} onClick={() => setAdStep(3)}>次へ：内容のご確認</button></div>
                   </div>}
@@ -3397,13 +3553,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                     <AdBanner ad={{ title: adDraft.title, description: adDraft.description, imageUrl: adDraft.imagePreview, by: stats.company || shownName }} />
                     <dl className="ad-check">
                       <div><dt>掲載枠</dt><dd>{placementName(adPlacement)}<small>{currentPlacement.slots}枠のうち1枠{adPlacement === 'list'
-                        ? `／${adIndustry ? `${adIndustry}の方にだけ` : 'すべての業種の方に'}`
-                        : `／会員全員に${adIndustry ? `（${adIndustry}の方に先に）` : ''}`}</small></dd></div><div><dt>掲載期間</dt><dd>{adStart && formatRange(adStart, shiftDate(adStart, adDays - 1))}<small>{adDays}日間</small></dd></div>
+                        ? `／${adIndustry ? `${adIndustry}の方に先に` : 'すべての業種の方に'}`
+                        : `／会員全員に${adIndustry ? `（${adIndustry}の方に先に）` : ''}`}</small></dd></div><div><dt>掲載期間</dt><dd>{adStart && formatRange(adStart, adEnd || shiftDate(adStart, adDays - 1))}<small>{adDays}日間</small></dd></div>
                       <div><dt>リンク先</dt><dd>{adDraft.linkUrl ? adDraft.linkUrl.replace(/^https?:\/\//, '') : <em>設定なし</em>}</dd></div>
                       {adGiftUse > 0 && <div><dt>無料券</dt><dd>{adGiftUse}日分を使用<small>{adFreeByGift ? '掲載期間ぶんをすべて無料券でまかないます' : `残り${adChargeDays}日分をお支払いいただきます`}</small></dd></div>}
                       <div className="ad-check-pay"><dt>お支払い額</dt><dd>{adsFree || adFreeByGift ? '0円' : adTotalPrice(adPlacement, adChargeDays, adInfo.discountRate)}<small>{adsFree ? `${freeCampaign.name}のため無料（${campaignUntilLabel()}まで）` : adFreeByGift ? `無料券 ${adGiftUse}日分を使います` : <>{adDailyPrice(adPlacement)}×{adChargeDays}日{adInfo.discountRate > 0 && `・${adInfo.rank}の${Math.round(adInfo.discountRate * 100)}%OFF`}・税込・1回のみ</>}</small></dd></div>
                     </dl>
-                    <div className="ad-step-actions"><button type="button" onClick={() => setAdStep(2)}>戻る</button><button className="submit-button" disabled={busy || !adStart || !periodOpen}>{busy ? '処理しています…' : (adsFree || adFreeByGift) ? '無料で申し込む' : 'お支払いへ進む'}</button></div>
+                    <div className="ad-step-actions"><button type="button" onClick={() => setAdStep(2)}>戻る</button><button type="button" onClick={() => void saveAdDraft()}>下書き保存</button><button className="submit-button" disabled={busy || !adStart || !periodOpen}>{busy ? '処理しています…' : (adsFree || adFreeByGift) ? '無料で申し込む' : 'お支払いへ進む'}</button></div>
                     <p className="ad-note">{adsFree || adFreeByGift
                       ? 'お支払いはありません。指定した期間に掲載されます。掲載内容は掲載開始後も変更いただけます。'
                       : 'お支払いは決済代行会社（Stripe）の画面で行います。掲載内容は掲載開始後も変更いただけます。'}</p>
@@ -3412,19 +3568,11 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </div>
       </Modal>}
 
-      {modal === 'categories' && <Modal title="投稿の種類" lead="頼む側か、サービスを提供する側かで選んでください。" onClose={() => setModal(null)}>
-        <ul className="category-guide">{categoryGuide.map((item) => <li key={item.key}>
-          <p className="category-guide-head"><span className={`kind ${workIntentOptions[item.key].className}`}>{item.label}</span><b>{item.summary}</b></p>
-          <p className="category-guide-detail">{item.detail}</p>
-          <p className="category-guide-example"><small>例</small>{item.example}</p>
-        </li>)}</ul>
-        <p className="category-guide-note">あとから選び直せます。近いものを選んでいただければ大丈夫です。</p>
-      </Modal>}
 
       {modal === 'responses' && <Modal title="オファーのやり取り" lead="届いたオファーと、あなたが出したオファーです。相手とそのままやり取りできます。" onClose={() => setModal(null)}><ReceivedIntroductions onUpgrade={() => { setModal(null); goTab('plan'); }} /></Modal>}
 
-      {modal === 'detail' && selected && <Modal title="案件の詳細" lead={`${selected.authorName}さんの案件です。`} iconOnly onClose={() => setModal(null)}><article className="need-detail">
-        <div className="card-topline"><span className={`kind ${workBadge(selected.workIntent).className}`}>{workBadge(selected.workIntent).label}</span>{selected.sample && <span className="kind is-sample">サンプル</span>}<button className={favoriteIds.includes(selected.id) ? 'detail-heart active' : 'detail-heart'} onClick={() => toggleFavorite(selected)}>♥ {favoriteIds.includes(selected.id) ? '保存済み' : 'お気に入り'}</button></div>
+      {modal === 'detail' && selected && <Modal title="案件の詳細" lead={`${selected.authorName}さんの案件です。`} iconOnly onClose={() => setModal(null)} action={<button className={favoriteIds.includes(selected.id) ? 'detail-heart-header active' : 'detail-heart-header'} onClick={() => toggleFavorite(selected)}>{favoriteIds.includes(selected.id) ? '♥ 保存済み' : '♡ お気に入り'}</button>}><article className="need-detail">
+        <div className="card-topline"><span className={`kind ${workBadge(selected.workIntent).className}`}>{workBadge(selected.workIntent).label}</span>{selected.sample && <span className="kind is-sample">サンプル</span>}</div>
         <h3>{selected.title}</h3>
         {!selected.sample && isOpenRequest(selected) && <RequestLinkCopy key={selected.id} url={requestLinkUrl(selected.id)} />}
         {selected.imageUrls.length > 1
@@ -3434,14 +3582,16 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         {selected.videoUrl && <video className="need-video" src={selected.videoUrl} controls playsInline preload="metadata" />}
         <div className="industry-tags">{selected.industryTags.map((industry) => <span key={industry}>{industry}</span>)}</div>
         <ActivityCounts need={selected} size="detail" />
-        <dl><div><dt>予算</dt><dd>{budgetText(selected)}</dd></div><div><dt>希望エリア</dt><dd>{selected.area || '指定なし'}</dd></div><div><dt>募集期限</dt><dd>{listingDeadlineLabel(selected.deadline)}</dd></div></dl>
+        <dl><div><dt>予算</dt><dd>{budgetText(selected)}</dd></div><div><dt>希望エリア</dt><dd>{selected.area || '指定なし'}</dd></div><div><dt>募集期限</dt><dd>{listingDeadlineLabel(selected.deadline)}</dd></div><div><dt>状態</dt><dd>{recruitmentStatusLabel(selected)}</dd></div></dl>
         <div className="detail-author"><Avatar src={selected.authorAvatarUrl} name={selected.authorName} className="member-avatar" /><p><b>{selected.authorName}</b><span>{selected.authorPositionTitle && `${selected.authorPositionTitle}｜`}{selected.authorCompany || '会社名未設定'}</span>{!!selected.authorBusinessArea && <small>{selected.authorBusinessArea}</small>}</p><FacebookLink url={selected.authorFacebookUrl} name={selected.authorName} /></div>
         {selected.mine
           ? <div className="owner-tools">
               <p className="owner-tools-head"><b>あなたの案件</b><span>{stats.rank}の特典が使えます</span></p>
               <div className="owner-tools-row">
+                <button onClick={() => { const item = myRequests.find((entry) => entry.id === selected.id); setModal(null); if (item) openEditRequest(item); }}>編集する</button>
                 <button disabled={busy || !canExtend(selected)} onClick={() => extendOwnRequest(selected)}>{selected.extendedAt ? '延長ずみ' : `期限を${EXTEND_DAYS}日のばす`}</button>
                 <button onClick={() => { setSelected(null); openAdSettings(); }}>広告で上位に出す</button>
+                <button className="is-danger" onClick={() => { const item = myRequests.find((entry) => entry.id === selected.id); if (item) setDeletingRequest(item); }}>削除する</button>
               </div>
               <p className="owner-tools-note">{ownerToolsNote(selected)}</p>
             </div>
@@ -3650,10 +3800,9 @@ function PlacementDemo({ placement }: { placement: string }) {
   </span>;
 }
 
-function AdCalendar({ days, startDate, spanDays, onPick }: {
-  days: AdCalendarDay[]; startDate: string; spanDays: number; onPick: (date: string) => void;
+function AdCalendar({ days, startDate, endDate, onPick }: {
+  days: AdCalendarDay[]; startDate: string; endDate: string; onPick: (date: string) => void;
 }) {
-  const endDate = startDate ? shiftDate(startDate, spanDays - 1) : '';
   const months = useMemo(() => {
     const grouped = new Map<string, AdCalendarDay[]>();
     for (const day of days) {
@@ -3807,14 +3956,14 @@ function MemberRecommendations({ result, onSettings, onRetry, onOpen }: {
   </section>;
 }
 
-function HomeRequestCard({ need, favorite, onOpen, onFavorite }: { need: BoardRequest; favorite: boolean; onOpen: () => void; onFavorite: () => void }) {
+function HomeRequestCard({ need, favorite, onOpen, onFavorite, grid = false }: { need: BoardRequest; favorite: boolean; onOpen: () => void; onFavorite: () => void; grid?: boolean }) {
   const primaryIndustry = need.industryTags[0] || 'その他';
   const primaryGroup = getIndustryGroup(primaryIndustry)?.name ?? 'その他';
-  return <article className="home-request-card"><button className={favorite ? 'home-heart active' : 'home-heart'} aria-label={favorite ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={onFavorite}>♥</button><button className="home-request-open" onClick={onOpen}>
+  return <article className={grid ? 'home-request-card is-grid' : 'home-request-card'}><button className={favorite ? 'home-heart active' : 'home-heart'} aria-label={favorite ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={onFavorite}>♥</button><button className="home-request-open" onClick={onOpen}>
     <span className={need.thumbUrl ? 'home-request-cover has-photo' : 'home-request-cover'}>{need.thumbUrl
       ? <img src={need.thumbUrl} alt="" loading="lazy" decoding="async" />
       : <><IndustryIcon group={primaryGroup} /><small>{primaryIndustry}</small></>}</span>
-    <span className="home-request-copy"><small><b className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</b>{isNewPost(need.createdAt) && <b className="kind is-new">NEW</b>} あと{daysLeft(need.deadline)}日</small><strong>{need.title}</strong><span>{budgetText(need)}</span><em>{need.authorName}</em></span>
+    <span className="home-request-copy"><small className="home-request-badges"><b className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</b>{isNewPost(need.createdAt) && isOpenRequest(need) && <b className="kind is-new">NEW</b>}<span className={isOpenRequest(need) ? 'home-request-status' : 'home-request-status is-ended'}>{listingCardStatusLabel(need)}</span></small><strong>{need.title}</strong><span>{budgetText(need)}</span><em>{need.authorName}</em></span>
   </button></article>;
 }
 
@@ -3849,7 +3998,7 @@ function ActivityCounts({ need, size = 'card' }: { need: BoardRequest; size?: 'c
  * 絵と結果とボタンが縦に並んで初めて成り立つものは、いつもの高さ（画面の
  * 9割）だと中身が見切れて、回した結果を見るのにスクロールが要る。
  */
-function Modal({ title, lead, onClose, children, full = false, iconOnly = false }: { title: React.ReactNode; lead: string; onClose: () => void; children: React.ReactNode; full?: boolean; iconOnly?: boolean }) { return <div className="modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><section className={`modal${full ? ' is-full' : ''}${iconOnly ? ' is-icon-only' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-top"><span className="sheet-handle" /><button className="modal-close" onClick={onClose} aria-label="閉じる">×</button></div>{iconOnly ? <h2 id="modal-title" className="visually-hidden">{title}</h2> : <><h2 id="modal-title">{title}</h2><p className="modal-lead">{lead}</p></>}{children}</section></div>; }
+function Modal({ title, lead, onClose, children, full = false, iconOnly = false, action }: { title: React.ReactNode; lead: string; onClose: () => void; children: React.ReactNode; full?: boolean; iconOnly?: boolean; action?: React.ReactNode }) { return <div className="modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><section className={`modal${full ? ' is-full' : ''}${iconOnly ? ' is-icon-only' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-top"><button className="modal-back" onClick={onClose} aria-label={iconOnly ? '戻る' : '閉じる'}>‹</button>{action}</div>{iconOnly ? <h2 id="modal-title" className="visually-hidden">{title}</h2> : <><h2 id="modal-title">{title}</h2><p className="modal-lead">{lead}</p></>}{children}</section></div>; }
 function Avatar({ src, name, className }: { src: string; name: string; className: string }) { return <span className={className}>{src ? <img src={src} alt={`${name}さんの顔写真`} /> : <span>{name.slice(0, 1)}</span>}</span>; }
 /**
  * 画面に出すプラン名。**管理画面の一覧と同じ言い方にそろえる。**
@@ -3908,31 +4057,59 @@ function ProfileIndustryField({ id, label, note, selected, draft, error, submitO
   </fieldset>;
 }
 
-function MessageSwipeItem({ thread, pinned, onOpen, onProfile, onPin, onHide }: {
-  thread: MessageThread; pinned: boolean; onOpen: () => void; onProfile: () => void; onPin: () => void; onHide: () => void;
+function MessageSwipeItem({ thread, pinned, onOpen, onProfile, onPin, onHide, onMenu }: {
+  thread: MessageThread; pinned: boolean; onOpen: () => void; onProfile: () => void; onPin: () => void; onHide: () => void; onMenu: () => void;
 }) {
   const startX = useRef<number | null>(null);
+  const startY = useRef<number | null>(null);
+  const dragging = useRef(false);
+  const offsetRef = useRef(0);
   const [offset, setOffset] = useState(0);
-  function finish(clientX: number) {
-    if (startX.current == null) return;
-    const delta = clientX - startX.current;
+  function setOff(value: number) {
+    offsetRef.current = value;
+    setOffset(value);
+  }
+  function settle() {
+    const current = offsetRef.current;
     startX.current = null;
-    if (delta > 48) setOffset(92);
-    else if (delta < -48) setOffset(-92);
-    else setOffset(0);
+    startY.current = null;
+    dragging.current = false;
+    if (current > 40) setOff(92);
+    else if (current < -40) setOff(-92);
+    else setOff(0);
   }
   return <li className="message-swipe">
-    <button type="button" className="message-swipe-pin" onClick={() => { setOffset(0); onPin(); }}>{pinned ? '固定を解除' : '固定する'}</button>
-    <button type="button" className="message-swipe-hide" onClick={() => { setOffset(0); onHide(); }}>一覧から削除</button>
+    <button type="button" className="message-swipe-pin" onClick={() => { setOff(0); onPin(); }}>{pinned ? '固定を解除' : '固定する'}</button>
+    <button type="button" className="message-swipe-hide" onClick={() => { setOff(0); onHide(); }}>一覧から削除</button>
     <div className="message-swipe-body" style={{ transform: `translateX(${offset}px)` }}
-      onPointerDown={(event) => { startX.current = event.clientX; }}
-      onPointerUp={(event) => finish(event.clientX)}
-      onPointerCancel={() => { startX.current = null; setOffset(0); }}>
-      <button className="message-face" onClick={() => { if (offset) { setOffset(0); return; } onProfile(); }}
+      onPointerDown={(event) => {
+        startX.current = event.clientX;
+        startY.current = event.clientY;
+        dragging.current = false;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (startX.current == null || startY.current == null) return;
+        const dx = event.clientX - startX.current;
+        const dy = event.clientY - startY.current;
+        if (!dragging.current) {
+          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+          if (Math.abs(dy) > Math.abs(dx) + 4) {
+            startX.current = null;
+            return;
+          }
+          dragging.current = true;
+        }
+        event.preventDefault();
+        setOff(Math.max(-92, Math.min(92, dx)));
+      }}
+      onPointerUp={settle}
+      onPointerCancel={settle}>
+      <button className="message-face" onClick={() => { if (offset) { setOff(0); return; } onProfile(); }}
         aria-label={`${thread.partnerName}さんのプロフィールを見る`}>
         <Avatar src={thread.partnerAvatarUrl} name={thread.partnerName} className="member-avatar" />
       </button>
-      <button className={thread.unread ? 'message-row is-unread' : 'message-row'} onClick={() => { if (offset) { setOffset(0); return; } onOpen(); }}>
+      <button className={thread.unread ? 'message-row is-unread' : 'message-row'} onClick={() => { if (offset) { setOff(0); return; } onOpen(); }}>
         <span className="member-avatar" aria-hidden="true" />
         <span className="message-main">
           <b>{pinned ? '📌 ' : ''}{thread.partnerName}{thread.partnerCompany && <small>{thread.partnerCompany}</small>}</b>
@@ -3943,6 +4120,7 @@ function MessageSwipeItem({ thread, pinned, onOpen, onProfile, onPin, onHide }: 
         <span className="message-side">
           <time dateTime={thread.lastAt}>{shortDate(thread.lastAt)}</time>
           {thread.unread > 0 && <i className="message-unread">{thread.unread}</i>}
+          <button type="button" className="message-more" onClick={(event) => { event.stopPropagation(); onMenu(); }} aria-label={`${thread.partnerName}さんとの会話の操作`}>操作</button>
         </span>
       </button>
     </div>
@@ -3950,7 +4128,7 @@ function MessageSwipeItem({ thread, pinned, onOpen, onProfile, onPin, onHide }: 
 }
 
 function isOpenRequest(need: BoardRequest) {
-  return need.status === 'open' && (isUnlimitedListingDeadline(need.deadline) || new Date(`${need.deadline}T23:59:59+09:00`).getTime() >= Date.now());
+  return isRecruiting(need);
 }
 /**
  * 投稿されてから間もないものに付ける印の長さ。**出した時刻から72時間。**
@@ -3967,7 +4145,6 @@ function isNewPost(createdAt: string) {
   return Number.isFinite(posted) && Date.now() - posted < NEW_POST_HOURS * 3600000;
 }
 
-function daysLeft(value: string) { const deadline = new Date(`${value}T23:59:59+09:00`).getTime(); return Math.max(0, Math.ceil((deadline - Date.now()) / 86400000)); }
 
 async function makeCroppedPhoto(source: string, area: Area, originalName: string) {
   const image = await loadPhoto(source);

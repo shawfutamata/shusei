@@ -17,7 +17,7 @@ const COMPOSER_LINE_HEIGHT = 22;
 
 export default function ThreadScreen() {
   const { chat, key, name } = useLocalSearchParams<{ chat: string; key?: string; name?: string }>();
-  if (!chat) return <SafeAreaView style={styles.safe}><BackBar title="やり取り" /><Text style={styles.lead}>このやり取りは表示できません。</Text></SafeAreaView>;
+  if (!chat) return <SafeAreaView style={styles.safe}><View style={styles.threadHead}><BackBar title="やり取り" /><Text style={styles.lead}>このやり取りは表示できません。</Text></View></SafeAreaView>;
   // 別の相手に遷移した場合、前の会話の内容や下書き、拡大画像を引き継がない。
   return <Conversation key={chat} chat={chat} threadKey={key} name={name} />;
 }
@@ -138,8 +138,10 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <BackBar title={direct ? `${partner}さんとのやり取り` : thread?.title || 'やり取り'} />
-        <Text style={styles.lead}>{direct ? 'おふたりだけのやり取りです。ほかの会員には見えません。' : `${partner}さんとのやり取りです。ほかの会員には見えません。`}</Text>
+        <View style={styles.threadHead}>
+          <BackBar title={direct ? `${partner}さんとのやり取り` : thread?.title || 'やり取り'} />
+          <Text style={styles.lead}>{direct ? 'おふたりだけのやり取りです。ほかの会員には見えません。' : `${partner}さんとのやり取りです。ほかの会員には見えません。`}</Text>
+        </View>
         {thread?.partnerId ? <Pressable onPress={() => router.push({ pathname: '/member/[id]', params: { id: thread.partnerId } })}><Text style={styles.link}>プロフィールを見る</Text></Pressable> : null}
         <ScrollView ref={scroller} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => { if (shouldFollow.current) scroller.current?.scrollToEnd({ animated: false }); }}
@@ -240,7 +242,8 @@ function ConversationImage({ path, onClose }: { path: string; onClose: () => voi
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: AppColors.paper },
-  lead: { paddingHorizontal: 16, color: '#4A5C76', fontSize: 13, lineHeight: 20 },
+  threadHead: { paddingHorizontal: 16, paddingTop: 4 },
+  lead: { color: '#4A5C76', fontSize: 13, lineHeight: 20 },
   link: { paddingHorizontal: 16, paddingVertical: 6, color: AppColors.blue, fontWeight: '800' },
   list: { padding: 16, gap: 10 },
   locked: { color: '#30425F', fontSize: 14, lineHeight: 22 },

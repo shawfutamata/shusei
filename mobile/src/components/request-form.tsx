@@ -8,7 +8,7 @@ import { AppColors } from '@/constants/app';
 import { budgetBands } from '@/constants/budget-options';
 import { industryCatalog } from '@/constants/industries';
 import { rankNames } from '@/constants/rank-perks';
-import { boardApi, requestApi } from '@/lib/api';
+import { boardApi, draftApi, requestApi } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
@@ -30,8 +30,9 @@ export type RequestDraft = {
 
 const emptyDraft: RequestDraft = { intent: 'offer-work', title: '', description: '', budgetBand: '', budgetLabel: '', area: '', industryTags: [], deadline: '', status: 'open' };
 
-export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone }: { initial?: Partial<RequestDraft>; requestId?: string; photoLimit: number; level?: number; onDone: () => void }) {
+export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1, onDone }: { initial?: Partial<RequestDraft>; requestId?: string; draftId?: string; photoLimit: number; level?: number; onDone: () => void }) {
   const [draft, setDraft] = useState<RequestDraft>({ ...emptyDraft, ...initial });
+  const [savedDraftId, setSavedDraftId] = useState(draftId ?? '');
   const [detail, setDetail] = useState(Boolean(requestId));
   const [photos, setPhotos] = useState<{ thumb: string; full: string }[]>([]);
   const [video, setVideo] = useState('');
@@ -85,6 +86,7 @@ export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone 
         onDone();
         return;
       }
+      if (savedDraftId) await draftApi.remove(savedDraftId).catch(() => undefined);
       Alert.alert(requestId ? '保存しました' : '投稿しました', requestId ? '案件を更新しました。' : '掲示板に掲載しました。');
       onDone();
     } catch (error) {
@@ -115,8 +117,8 @@ export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone 
         <ChoicePicker label="予算（任意）" value={draft.budgetBand} onChange={(budgetBand) => patch({ budgetBand })} options={[{ value: '', label: '選ばない（応相談）' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
         <TextField label="予算のくわしい書き方（任意）" value={draft.budgetLabel} onChangeText={(budgetLabel) => patch({ budgetLabel })} placeholder="例：月額20〜40万円" />
         <ChoicePicker label="希望エリア（任意）" value={draft.area} onChange={(area) => patch({ area })} options={[{ value: '', label: '指定しない' }, ...requestAreaOptions.map((area) => ({ value: area, label: area }))]} />
-        <Field label="募集期限（任意・累計100件までは期限なし。それ以降は決めないと30日後）">
-          <Pressable style={styles.add} onPress={() => setDateOpen(true)}><Text style={styles.addText}>{draft.deadline || '日付を選ぶ'}</Text></Pressable>
+        <Field label="募集期限（任意・決めないと期限なし。過ぎても投稿は残ります）">
+          <Pressable style={styles.add} onPress={() => setDateOpen(true)}><Text style={styles.addText}>{draft.deadline && draft.deadline !== '9999-12-31' ? draft.deadline : '期限なし'}</Text></Pressable>
         </Field>
         <DatePicker visible={dateOpen} value={draft.deadline} onClose={() => setDateOpen(false)} onPick={(deadline) => { patch({ deadline }); setDateOpen(false); }} />
         {!!requestId && <ChoicePicker label="募集状況" value={draft.status} onChange={(status) => patch({ status: status === 'closed' ? 'closed' : 'open' })} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集を終了する' }]} />}
@@ -136,6 +138,13 @@ export function RequestForm({ initial, requestId, photoLimit, level = 1, onDone 
           <Pressable style={[styles.intent, postAsAd && styles.intentOn]} onPress={() => setPostAsAd(true)}><Text style={styles.intentTitle}>広告も出す</Text><Text style={styles.intentText}>投稿のあと、続けてお申し込みへ</Text></Pressable>
         </Field>}
       </>}
+      {!requestId && <Pressable style={styles.add} disabled={busy} onPress={() => {
+        setBusy(true);
+        draftApi.save({ id: savedDraftId || undefined, kind: 'request', payload: { ...draft, postAsAd } })
+          .then((result) => { setSavedDraftId(result.draft.id); Alert.alert('下書きを保存しました', 'あとから「自分の投稿」で続きを書けます。'); })
+          .catch((error) => Alert.alert('下書きを保存できませんでした', error instanceof Error ? error.message : ''))
+          .finally(() => setBusy(false));
+      }}><Text style={styles.addText}>{busy ? '保存しています…' : '下書き保存'}</Text></Pressable>}
       <PrimaryButton label={busy ? '保存しています…' : requestId ? '保存する' : includeAd && postAsAd ? '投稿して広告の設定へ' : '投稿する'} onPress={submit} disabled={busy} />
     </View>
   );

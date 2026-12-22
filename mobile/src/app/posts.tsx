@@ -1,46 +1,79 @@
+import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BackBar, EmptyState, Screen } from '@/components/chrome';
 import { AppColors } from '@/constants/app';
-import { adHistoryApi, requestApi, type AdSlot, type MyRequest } from '@/lib/api';
+import { serviceUrl } from '@/constants/brand';
+import { adHistoryApi, draftApi, requestApi, type AdSlot, type MemberDraft, type MyRequest } from '@/lib/api';
+import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { adState, placementName, workIntentLabel } from '@/lib/board-view';
-import { isUnlimitedListingDeadline, listingDeadlineLabel } from '@/lib/listing-deadline';
+import { isRecruiting, listingDeadlineLabel } from '@/lib/listing-deadline';
 
 export default function PostsScreen() {
   const board = useBoard();
+  const { openAdSheet } = useAdSheet();
   const [kind, setKind] = useState<'request' | 'ad'>('request');
   const [requests, setRequests] = useState<MyRequest[]>([]);
   const [ads, setAds] = useState<AdSlot[] | null>(null);
+  const [drafts, setDrafts] = useState<MemberDraft[]>([]);
   const [filter, setFilter] = useState<'all' | 'open' | 'closed'>('all');
+  const [menu, setMenu] = useState<{ kind: 'request' | 'ad'; id: string; title: string } | null>(null);
   function load() {
     requestApi.mine().then((result) => setRequests(result.requests)).catch(() => setRequests([]));
     adHistoryApi.mine().then((result) => setAds(result.ads)).catch(() => setAds([]));
+    draftApi.list().then((result) => setDrafts(result.drafts)).catch(() => setDrafts([]));
   }
   useEffect(() => { load(); }, []);
   const today = new Date().toISOString().slice(0, 10);
-  const openCount = requests.filter((item) => item.status !== 'closed' && (isUnlimitedListingDeadline(item.deadline) || item.deadline >= today)).length;
-  const shown = useMemo(() => requests.filter((item) => filter === 'all' || (filter === 'open') === (item.status !== 'closed' && (isUnlimitedListingDeadline(item.deadline) || item.deadline >= today))), [filter, requests, today]);
+  const openCount = requests.filter((item) => isRecruiting(item, today)).length;
+  const shown = useMemo(() => requests.filter((item) => filter === 'all' || (filter === 'open') === isRecruiting(item, today)), [filter, requests, today]);
   function confirmRemove(id: string) {
     Alert.alert('削除しますか', 'オファーとやり取りも消えます。', [
       { text: 'やめる', style: 'cancel' },
       { text: '削除する', style: 'destructive', onPress: () => { requestApi.remove(id).then(() => { load(); void board.refresh(); }).catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : '')); } },
     ]);
   }
-  function withdraw(id: string) {
-    Alert.alert('掲載を取り下げますか', '取り下げると、その場で出なくなります。', [
+  function confirmRemoveAd(id: string, title: string) {
+    Alert.alert('この広告を削除しますか', `${title || 'この広告'}を自分の投稿から消します。掲載中ならその場で止まり、空いた枠はほかの方が申し込めます。元に戻せません。`, [
       { text: 'やめる', style: 'cancel' },
-      { text: '取り下げる', style: 'destructive', onPress: () => {
-        void adHistoryApi.withdraw(id).then(() => { load(); void board.refresh(); })
-          .catch((error) => Alert.alert('取り下げられませんでした', error instanceof Error ? error.message : ''));
+      { text: '削除する', style: 'destructive', onPress: () => {
+        void adHistoryApi.remove(id).then(() => { load(); void board.refresh(); })
+          .catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : ''));
       } },
+    ]);
+  }
+  async function copyRequest(id: string) {
+    await Clipboard.setStringAsync(`${serviceUrl}/?request=${encodeURIComponent(id)}`);
+    Alert.alert('コピーしました', '案件のURLをコピーしました。');
+  }
+  function confirmRemoveDraft(id: string) {
+    Alert.alert('下書きを削除しますか', '保存した内容は元に戻せません。', [
+      { text: 'やめる', style: 'cancel' },
+      { text: '削除する', style: 'destructive', onPress: () => { draftApi.remove(id).then(load).catch((error) => Alert.alert('削除できませんでした', error instanceof Error ? error.message : '')); } },
     ]);
   }
   return (
     <Screen>
       <BackBar title="自分の投稿" />
       <Text style={styles.lead}>掲示板への投稿と、広告とを切り替えて見られます。</Text>
+      {drafts.length > 0 && <View style={styles.drafts}>
+        <Text style={styles.kind}>下書き {drafts.length}件</Text>
+        {drafts.map((draft) => (
+          <View key={draft.id} style={styles.card}>
+            <Text style={styles.meta}>{draft.kind === 'ad' ? '広告の下書き' : '投稿の下書き'}　{draft.updatedAt.slice(0, 10).replace(/-/g, '/')}</Text>
+            <Text style={styles.title}>{String(draft.payload.title || '（タイトル未入力）')}</Text>
+            <View style={styles.actions}>
+              <Pressable onPress={() => {
+                if (draft.kind === 'ad') openAdSheet({ draftId: draft.id, title: String(draft.payload.title ?? ''), description: String(draft.payload.description ?? '') });
+                else router.push({ pathname: '/(tabs)/create', params: { draftId: draft.id } });
+              }}><Text style={styles.link}>続きを書く</Text></Pressable>
+              <Pressable onPress={() => confirmRemoveDraft(draft.id)}><Text style={styles.danger}>削除する</Text></Pressable>
+            </View>
+          </View>
+        ))}
+      </View>}
       <View style={styles.row}>
         <Tab label={`掲示板への投稿 ${requests.length}`} selected={kind === 'request'} onPress={() => setKind('request')} />
         <Tab label={`広告 ${ads?.length ?? ''}`} selected={kind === 'ad'} onPress={() => setKind('ad')} />
@@ -48,20 +81,21 @@ export default function PostsScreen() {
       {kind === 'request' ? <>
         <Text style={styles.meta}>投稿 {requests.length}件　募集中 {openCount}件　届いたオファー {requests.reduce((sum, item) => sum + item.introCount, 0)}件</Text>
         <View style={styles.row}>
-          {([['all', 'すべて'], ['open', '募集中'], ['closed', '終わった募集']] as const).map(([key, label]) => <Tab key={key} label={label} selected={filter === key} onPress={() => setFilter(key)} />)}
+          {([['all', 'すべて'], ['open', '募集中'], ['closed', '募集終了']] as const).map(([key, label]) => <Tab key={key} label={label} selected={filter === key} onPress={() => setFilter(key)} />)}
         </View>
         {shown.length ? shown.map((item) => (
           <View key={item.id} style={styles.card}>
-            <Pressable accessibilityRole="link" style={styles.requestLink} onPress={() => router.push({ pathname: '/request/[id]', params: { id: item.id } })}>
-            <Text style={styles.meta}>{postState(item, today)}　{item.createdAt.slice(0, 10).replace(/-/g, '/')}</Text>
-            <Text style={styles.kind}>{workIntentLabel(item.workIntent)}</Text>
-            <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.meta}>期限 {listingDeadlineLabel(item.deadline)}　オファー {item.offerCount}件　リファラル {item.referralCount}件{item.imageCount ? `　写真 ${item.imageCount}枚` : ''}{item.hasVideo ? '　動画あり' : ''}</Text>
-            <Text style={styles.link}>案件の詳細を見る ›</Text>
-            </Pressable>
-            <View style={styles.actions}>
-              <Pressable onPress={() => router.push({ pathname: '/edit-request', params: { id: item.id } })}><Text style={styles.link}>編集する</Text></Pressable>
-              <Pressable onPress={() => confirmRemove(item.id)}><Text style={styles.danger}>削除する</Text></Pressable>
+            <View style={styles.cardHead}>
+              <Pressable accessibilityRole="link" style={styles.requestLink} onPress={() => router.push({ pathname: '/request/[id]', params: { id: item.id } })}>
+                <Text style={styles.meta}>{isRecruiting(item, today) ? '募集中' : '募集終了'}　{item.createdAt.slice(0, 10).replace(/-/g, '/')}</Text>
+                <Text style={styles.kind}>{workIntentLabel(item.workIntent)}</Text>
+                <Text style={styles.title}>{item.title}</Text>
+                <Text style={styles.meta}>募集期限 {listingDeadlineLabel(item.deadline)}　オファー {item.offerCount}件　リファラル {item.referralCount}件{item.imageCount ? `　写真 ${item.imageCount}枚` : ''}{item.hasVideo ? '　動画あり' : ''}</Text>
+                <Text style={styles.link}>案件の詳細を見る ›</Text>
+              </Pressable>
+              <Pressable style={styles.more} onPress={() => setMenu({ kind: 'request', id: item.id, title: item.title })} accessibilityRole="button" accessibilityLabel={`${item.title}の操作`}>
+                <Text style={styles.moreText}>⋯</Text>
+              </Pressable>
             </View>
           </View>
         )) : <EmptyState title={requests.length ? 'この条件に当てはまる投稿はありません' : 'まだ投稿がありません'} text="下の投稿から、探している人を書いてみてください。" />}
@@ -69,21 +103,38 @@ export default function PostsScreen() {
         const state = adState(ad);
         return (
           <View key={ad.id} style={styles.card}>
-            <Text style={styles.meta}>{state.label}　{placementName(ad.placement)}</Text>
-            <Text style={styles.title}>{ad.title || '（内容が未入力）'}</Text>
-            <Text style={styles.meta}>{ad.startDate} 〜 {ad.endDate}　表示 {ad.viewCount}回　クリック {ad.clickCount}回</Text>
-            {state.live && <Pressable onPress={() => withdraw(ad.id)}><Text style={styles.danger}>掲載を取り下げる</Text></Pressable>}
+            <View style={styles.cardHead}>
+              <View style={{ flex: 1, gap: 6 }}>
+                <Text style={styles.meta}>{state.label}　{placementName(ad.placement)}</Text>
+                <Text style={styles.title}>{ad.title || '（内容が未入力）'}</Text>
+                <Text style={styles.meta}>{ad.startDate} 〜 {ad.endDate}　表示 {ad.viewCount}回　クリック {ad.clickCount}回</Text>
+              </View>
+              <Pressable style={styles.more} onPress={() => setMenu({ kind: 'ad', id: ad.id, title: ad.title })} accessibilityRole="button" accessibilityLabel={`${ad.title || '広告'}の操作`}>
+                <Text style={styles.moreText}>⋯</Text>
+              </Pressable>
+            </View>
           </View>
         );
       }) : <EmptyState title="まだ広告を出していません" text="ご自身の掲載は、ここに残ります。" />}
+      <Modal transparent animationType="fade" visible={menu !== null} onRequestClose={() => setMenu(null)}>
+        <Pressable style={styles.overlay} onPress={() => setMenu(null)}>
+          <View style={styles.menu}>
+            <Text style={styles.menuTitle}>{menu?.title || '操作'}</Text>
+            {menu?.kind === 'request' && <>
+              <Pressable style={styles.menuItem} onPress={() => { const id = menu.id; setMenu(null); router.push({ pathname: '/edit-request', params: { id } }); }}><Text style={styles.link}>編集する</Text></Pressable>
+              <Pressable style={styles.menuItem} onPress={() => { const id = menu.id; setMenu(null); void copyRequest(id); }}><Text style={styles.link}>URLをコピー</Text></Pressable>
+              <Pressable style={styles.menuItem} onPress={() => { const id = menu.id; setMenu(null); confirmRemove(id); }}><Text style={styles.danger}>削除する</Text></Pressable>
+            </>}
+            {menu?.kind === 'ad' && <>
+              <Pressable style={styles.menuItem} onPress={() => { setMenu(null); openAdSheet(); }}><Text style={styles.link}>掲載内容を見る</Text></Pressable>
+              <Pressable style={styles.menuItem} onPress={() => { const current = menu; setMenu(null); confirmRemoveAd(current.id, current.title); }}><Text style={styles.danger}>削除する</Text></Pressable>
+            </>}
+            <Pressable style={styles.menuItem} onPress={() => setMenu(null)}><Text style={styles.meta}>閉じる</Text></Pressable>
+          </View>
+        </Pressable>
+      </Modal>
     </Screen>
   );
-}
-
-function postState(item: MyRequest, today: string) {
-  if (item.status === 'closed') return '募集終了';
-  if (!isUnlimitedListingDeadline(item.deadline) && item.deadline < today) return '期限切れ';
-  return '募集中';
 }
 
 function Tab({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
@@ -98,11 +149,19 @@ const styles = StyleSheet.create({
   tabText: { color: '#66758C', fontSize: 13, fontWeight: '700' },
   tabTextOn: { color: '#fff' },
   card: { padding: 14, gap: 6, borderWidth: 1, borderColor: AppColors.line, borderRadius: 12, backgroundColor: '#fff' },
+  cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   meta: { color: AppColors.muted, fontSize: 12 },
   kind: { color: AppColors.blueDark, fontWeight: '800' },
   title: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
-  requestLink: { gap: 6, minHeight: 48 },
+  requestLink: { flex: 1, gap: 6, minHeight: 48 },
   actions: { flexDirection: 'row', gap: 16 },
   link: { color: AppColors.blue, fontWeight: '800' },
   danger: { color: '#9B3B2F', fontWeight: '800' },
+  more: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  moreText: { color: AppColors.ink, fontSize: 22, fontWeight: '800' },
+  drafts: { gap: 8 },
+  overlay: { flex: 1, backgroundColor: 'rgba(21,41,67,0.45)', justifyContent: 'flex-end' },
+  menu: { padding: 18, gap: 8, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: '#fff' },
+  menuTitle: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
+  menuItem: { minHeight: 48, justifyContent: 'center' },
 });
