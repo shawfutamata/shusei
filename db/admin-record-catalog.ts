@@ -106,7 +106,7 @@ export const columnLabels: Record<string, string> = {
   fingerprint: '照合', matches: '一致', status_network: '状態', started_at: '始めた日時',
   pinned_until: '先頭に出す期限', extended_at: '延長した日時', promo_industry: '優先する業種',
   promo_until: '優先の期限', image_count: '写真の枚数', video_version: '動画の版',
-  video_type: '動画の種類', points: 'ポイント', badge: 'バッヂ', avatar_key: '顔写真の保管名',
+  video_type: '動画の種類', payload: '下書きの内容', points: 'ポイント', badge: 'バッヂ', avatar_key: '顔写真の保管名',
   avatar_version: '顔写真の版', deauthorize_lease_until: '解除作業の期限',
 };
 
@@ -124,6 +124,10 @@ export const recordKinds: RecordKind[] = [
     note: '見出しと本文、期限、状態を直せます。削除は、届いたオファーとやり取りと写真も一緒に消します。',
     deleteWarning: `この投稿と、届いたオファー、やり取り、写真を消します。${gone}`,
     readonly: ['image_count', 'image_version', 'video_version', 'video_type', 'created_at'] },
+  { key: 'member-drafts', table: 'member_drafts', group: '投稿', label: '投稿・広告の下書き', access: 'content', order: 'updated_at',
+    note: '会員が公開前に保存した投稿と広告の下書きです。掲示板や広告枠には出ません。',
+    deleteWarning: `この下書きを消します。${gone}`,
+    readonly: ['member_id', 'kind', 'created_at'] },
   { key: 'request-reports', table: 'request_reports', group: '異議', label: '異議申立', access: 'content', order: 'created_at',
     note: '異議の理由と詳しい内容を直し、対応済みにもできます。一覧の「対応済みにする」も残しています。',
     deleteWarning: `この異議申立を消します。${gone}` },

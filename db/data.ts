@@ -1474,6 +1474,7 @@ export async function deleteMobileAccount(user: SessionUser) {
     "DELETE FROM admin_media_refs WHERE slot_group IN ('request-photos','request-video') AND record_id IN (SELECT id FROM requests WHERE author_id = ?1)",
     ] : []),
     'DELETE FROM requests WHERE author_id = ?1',
+    'DELETE FROM member_drafts WHERE member_id = ?1',
     'DELETE FROM feedback WHERE member_id = ?1',
     'DELETE FROM mail_campaign_recipients WHERE member_id = ?1',
     'DELETE FROM mobile_auth_codes WHERE email = (SELECT email FROM members WHERE id = ?1)',
