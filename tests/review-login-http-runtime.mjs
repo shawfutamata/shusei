@@ -58,9 +58,10 @@ async function withServer(bindings, run) {
 await withServer({}, async ({ fetchPath, post }) => {
   const login = await fetchPath('/login/member');
   assert.equal(login.status, 200);
-  assert.doesNotMatch(await login.text(), /認証コードを送る|login-code|login-field/);
-  const denied = await post('/api/auth/request-code', { email: reviewEmail });
-  assert.equal(denied.status, 403);
+  assert.match(await login.text(), /認証コードを送る/);
+  const requested = await post('/api/auth/request-code', { email: reviewEmail });
+  assert.equal(requested.status, 200, await requested.text());
+  assert.equal(sent, 0, 'unknown review address without secrets still does not send mail');
 });
 
 await withServer({ REVIEW_AUTH_EMAIL: reviewEmail, REVIEW_AUTH_CODE: reviewCode }, async ({ db, fetchPath, post }) => {
@@ -75,12 +76,12 @@ await withServer({ REVIEW_AUTH_EMAIL: reviewEmail, REVIEW_AUTH_CODE: reviewCode 
   assert.doesNotMatch(await admin.text(), /認証コードを送る|login-code|login-field/);
 
   const other = await post('/api/auth/request-code', { email: otherEmail });
-  assert.equal(other.status, 403);
-  assert.equal(sent, 0);
+  assert.equal(other.status, 200, await other.clone().text());
+  assert.equal(sent, 1, 'regular members can request a web email code');
 
   const requested = await post('/api/auth/request-code', { email: reviewEmail });
   assert.equal(requested.status, 200, await requested.text());
-  assert.equal(sent, 0);
+  assert.equal(sent, 1);
   const verified = await post('/api/auth/session', { email: reviewEmail, code: reviewCode });
   assert.equal(verified.status, 200, await verified.clone().text());
   const cookie = (verified.headers.get('set-cookie') || '').split(';')[0];
@@ -90,9 +91,9 @@ await withServer({ REVIEW_AUTH_EMAIL: reviewEmail, REVIEW_AUTH_CODE: reviewCode 
 
   const mobileReq = await post('/api/mobile/auth/request-code', { email: reviewEmail });
   assert.equal(mobileReq.status, 200, await mobileReq.text());
-  assert.equal(sent, 0);
+  assert.equal(sent, 1);
   const mobileVer = await post('/api/mobile/auth/verify-code', { email: reviewEmail, code: reviewCode });
   assert.equal(mobileVer.status, 200, await mobileVer.text());
 });
 
-console.log('PASS review login HTTP: form only when secrets set, admin stays Google-only, web and mobile review login, other web emails stay Google-only.');
+console.log('PASS review login HTTP: member email form always shown, admin stays Google-only, web and mobile review login, regular members can use web email codes.');

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { serviceName } from '@/app/brand';
 import BrandMark from '@/app/BrandMark';
 import { LINE_LINK_CONSENT_LABEL } from '@/app/line-data-consent';
+import { LOGIN_AFTER_LINE_UNLINK } from '@/app/line-notification-copy';
 import '@/app/line.css';
 import styles from './LineSettings.module.css';
 type Status = { withdrawalReady: boolean; enabled: boolean; notificationsReady: boolean; linked: boolean; displayName: string; notifyMessage: boolean; notifyOffer: boolean; canUnlink: boolean; canEnable: boolean; friendUrl: string };
@@ -114,7 +115,7 @@ export default function LineSettings({ initialMessage, mobileDraft }: { initialM
     <div className={styles.header}><p>LINE</p><h1>LINE連携</h1><span>{lead}</span></div>
     {(error || message) && <p ref={feedbackRef} tabIndex={-1} role={error ? 'alert' : 'status'} className={`line-feedback ${styles.feedback} ${error ? 'line-error' : 'line-status'}`}>{error || message}</p>}
     {purpose && <section className={styles.confirmation} aria-label="操作の確認"><h2 ref={privacyHeadingRef} tabIndex={-1}>{purpose === 'unlink' ? 'LINE連携解除の確認' : '退会の確認'}</h2>
-      <div className={styles.caution}>{purpose === 'unlink' ? <><b>LINEとの連動を解除します</b><ul><li>LINE通知が止まり、LINE側の{serviceName}との連動も解除します。LINEでログインした端末はログアウトします。</li><li>会員情報・投稿・登録メールは残ります。</li><li>再ログインには、登録メールと同じGoogleアカウントが必要です。ご用意できない場合は、先に運営窓口へご相談ください。</li></ul></> : <><b>退会は元に戻せません</b><p>会員登録とLINE連携を削除します。取引・請求・共有記録がある場合は、この画面では削除せず運営窓口での確認が必要です。バックアップ等の取扱いは運営への確認が必要です。</p></>}</div>
+      <div className={styles.caution}>{purpose === 'unlink' ? <><b>LINEとの連動を解除します</b><ul><li>LINE通知が止まり、LINE側の{serviceName}との連動も解除します。LINEでログインした端末はログアウトします。</li><li>会員情報・投稿・登録メールは残ります。</li><li>{LOGIN_AFTER_LINE_UNLINK}</li></ul></> : <><b>退会は元に戻せません</b><p>会員登録とLINE連携を削除します。取引・請求・共有記録がある場合は、この画面では削除せず運営窓口での確認が必要です。バックアップ等の取扱いは運営への確認が必要です。</p></>}</div>
       <p className={styles.confirmLead}>この操作のため、登録メールアドレスへの確認コード送信を依頼します。</p>
       {!privacyPending && <button className={`line-unlink ${styles.sendCode}`} disabled={busy} onClick={() => void privacy()}>{sent ? '確認コードを再送' : '確認コードをメールで送る'}</button>}
       {(privacyError || privacyMessage) && <p ref={privacyFeedbackRef} tabIndex={-1} role={privacyError ? 'alert' : 'status'} className={`line-feedback ${styles.feedback} ${privacyError ? 'line-error' : 'line-status'}`}>{privacyError || privacyMessage}</p>}

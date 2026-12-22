@@ -4,9 +4,10 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
-const built = await build({ entryPoints:['app/settings/line/about/page.tsx'], bundle:true, write:false, format:'cjs', platform:'node', loader:{'.css':'empty','.module.css':'empty'}, jsx:'transform', jsxFactory:'__ui.createElement', tsconfigRaw:{compilerOptions:{jsx:'react',paths:{'@/*':['./*']}}} });
+import { resolve } from 'node:path';
+const built = await build({ entryPoints:['app/settings/line/about/page.tsx'], bundle:true, write:false, format:'cjs', platform:'node', loader:{'.css':'empty','.module.css':'empty'}, jsx:'transform', jsxFactory:'__ui.createElement', alias:{'cloudflare:workers':resolve('tests/fixtures/cloudflare-workers-stub.mjs')}, tsconfigRaw:{compilerOptions:{jsx:'react',paths:{'@/*':['./*']}}} });
 const loaded={exports:{}};
-vm.runInNewContext(built.outputFiles[0].text,{module:loaded,exports:loaded.exports,__ui:{createElement(type,props,...children){return {type,props:props||{},children};}}});
+vm.runInNewContext(built.outputFiles[0].text,{module:loaded,exports:loaded.exports,require(name){if(name==='cloudflare:workers')return {env:{}};throw new Error(name);},TextEncoder,TextDecoder,URL,crypto,Buffer,console,__ui:{createElement(type,props,...children){return {type,props:props||{},children};}}});
 const tree=loaded.exports.default();
 const all=(node,p)=>!node||typeof node!=='object'?[]:[...(p(node)?[node]:[]),...(node.children||[]).flat(Infinity).flatMap(child=>all(child,p))];
 const text=node=>typeof node==='string'||typeof node==='number'?String(node):(node?.children||[]).flat(Infinity).map(text).join('');
@@ -25,7 +26,7 @@ test('details page only provides same-site read and return links, no forms or ac
 });
 test('details page separates unlink from withdrawal and avoids an unverified deletion promise',()=>{
   assert.match(content,/LINE連携の解除だけではTASUKIを退会しません/);assert.match(content,/バックアップ等の取扱いは運営窓口へ/);
-  assert.match(content,/未確認の削除期限をお約束するものではありません/);
+  assert.match(content,/バックアップ等の記録は、通常の画面操作と同時には消えません/);
   assert.doesNotMatch(content,/全ての情報を即時削除|バックアップは\d+日/);
   for(const id of ['notifications','unlink','withdraw'])assert.equal(all(tree,n=>n.props.id===id).length,1);
 });

@@ -307,7 +307,7 @@ test('settings design: general OFF keeps stop and unlink reachable outside close
 test('settings design: irreversible warnings and errors stay outside disclosures', async () => {
   const f = await ready('settings');
   const confirmation = f.nodes(n => n.type === 'section' && n.props['aria-label'] === '操作の確認')[0];
-  assert.match(textOf(confirmation), /LINEでログインした端末はログアウト/); assert.match(textOf(confirmation), /会員情報・投稿・登録メールは残ります/); assert.match(textOf(confirmation), /同じGoogleアカウント/);
+  assert.match(textOf(confirmation), /LINEでログインした端末はログアウト/); assert.match(textOf(confirmation), /会員情報・投稿・登録メールは残ります/); assert.match(textOf(confirmation), /メールに届く6桁の認証コード/);
   assert.ok(f.nodes(n => n.type === 'details').every(detail => !all(detail, node => node.type === 'section' && node.props['aria-label'] === '操作の確認').length));
   request(f); await f.reject(f.requests.length - 1); const alert = f.nodes(n => n.props.role === 'alert')[0]; assert.ok(alert); assert.ok(f.focus.includes(textOf(alert)));
 });

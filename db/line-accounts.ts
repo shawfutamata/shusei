@@ -143,7 +143,7 @@ export async function unlinkLineAccount(memberId: string, token: string) {
   // LINEだけのセッションでは解除しない。別の入口で本人確認済みかを確かめ、締め出しを防ぐ。
   const proof = token ? await getMobileSessionAccess(token) : null;
   if (!proof?.membership.canUseApp || proof.user.userId !== memberId || await env.DB.prepare('SELECT token_hash FROM line_sessions WHERE token_hash=?').bind(await hashMobileSecret(token)).first()) {
-    throw new Error('先に登録メールと同じGoogleアカウントでログインし直してください。LINE以外のログイン方法を確認してから解除できます。');
+    throw new Error('先にGoogle、または登録メールの認証コードでログインし直してください。LINE以外のログイン方法を確認してから解除できます。');
   }
   if (await requestLineDeauthorization(memberId) !== 'accepted') throw new Error('LINE側の解除を確認できませんでした。本人確認から再試行してください。');
   await removeLineAccount(memberId);

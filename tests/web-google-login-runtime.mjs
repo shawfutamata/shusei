@@ -23,12 +23,12 @@ try{
  assert.doesNotMatch(registrationHtml,/またはメールで|メールで登録|メールでも新規登録|one-time-code|type="email"/);
  const registrationError=await fetch('/register?login=failed');assert.match(await registrationError.text(),/認証できませんでした/);
  // 登録画面へ案内する入口でも、廃止したメール登録を勧めない。
- for(const path of ['/login','/login/member']){const page=await fetch(path);assert.equal(page.status,200);const html=await page.text();assert.match(html,/Googleアカウントで登録/);assert.doesNotMatch(html,/Googleまたはメールで登録|Google・メールで無料登録/);}
+ for(const path of ['/login','/login/member']){const page=await fetch(path);assert.equal(page.status,200);const html=await page.text();assert.match(html,/Googleで登録できます|GoogleまたはLINEで登録できます/);assert.match(html,/認証コードを送る/);assert.doesNotMatch(html,/Googleまたはメールで登録|Google・メールで無料登録/);}
  await fetch('/meeting/missing');
  await post('/api/mobile/auth/request-code',{email:'invalid'});
  for(const [id,mail,status] of [['existing','member@example.com','active'],['admin','admin@example.com','pending'],['denied','denied@example.com','pending']])await db.prepare('INSERT INTO members(id,email,display_name,membership_status,created_at) VALUES(?,?,?,?,?)').bind(id,mail,'Existing Name',status,new Date().toISOString()).run();
- for(const path of ['/api/auth/request-code','/api/auth/session']){const r=await post(path,{email,code:'123456'});assert.equal(r.status,403);assert.match((await r.json()).error,/Google/);assert.equal(r.headers.get('set-cookie'),null);}
- assert.equal(sent,0);
+ const unknownWeb=await post('/api/auth/request-code',{email:'nobody@example.com'});assert.equal(unknownWeb.status,200,await unknownWeb.clone().text());assert.equal(sent,0);
+ const webBad=await post('/api/auth/session',{email,code:'123456'});assert.equal(webBad.status,400);assert.equal(webBad.headers.get('set-cookie'),null);
  async function start(back='/'){const r=await fetch('/api/auth/google/start?return_to='+encodeURIComponent(back));assert.equal(r.status,307);return {cookie:r.headers.getSetCookie().map(x=>x.split(';')[0]).join('; '),state:new URL(r.headers.get('location')).searchParams.get('state')};}
  async function callback(back='/',query){const s=await start(back);return fetch('/api/auth/google/callback?'+(query??new URLSearchParams({state:s.state,code:'fake'})),{headers:{cookie:s.cookie}});}
  const count=async()=> (await db.prepare('SELECT count(*) AS n FROM members').first()).n;
@@ -52,5 +52,5 @@ try{
  const out=await fetch('/api/auth/session',{method:'DELETE',headers:{origin:base,cookie}});assert.equal(out.status,200);assert.match(out.headers.get('set-cookie'),/Max-Age=0/);assert.equal((await fetch('/',{headers:{cookie}})).status,307);
  // モバイル専用のメールコード入口を維持する。
  const mobile=await post('/api/mobile/auth/request-code',{email:'member@example.com'});assert.equal(mobile.status,200,await mobile.text());assert.equal(sent,1);assert.match(otp,/^\d{6}$/);const mobileVerify=await post('/api/mobile/auth/verify-code',{email:'member@example.com',code:otp});assert.equal(mobileVerify.status,200,await mobileVerify.text());
- console.log('PASS Web POST blocked without mail/session; existing member/session preserved; unknown/denied/cancelled/state/unverified failures; safe return_to; admin Google login; logout; mobile email request retained.');
+ console.log('PASS Web email code login; existing member/session preserved; unknown/denied/cancelled/state/unverified failures; safe return_to; admin Google login; logout; mobile email request retained.');
 }finally{await mf.dispose();}

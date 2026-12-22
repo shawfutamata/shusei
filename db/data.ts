@@ -979,7 +979,45 @@ export async function requestMobileAuthCode(rawEmail: string) {
   if (!canUseMembership(membership.status, membership.currentPeriodEnd)) {
     throw new Error('このメールアドレスには現在利用権限がありません。運営窓口へお問い合わせください。');
   }
+  await issueMobileAuthCode(email, reviewCode);
+}
 
+/**
+ * Webの会員ログイン用。アプリと同じ6桁コードを使うが、未登録かどうかは画面に出さない。
+ *
+ * 登録の有無で返事を変えると、メールアドレスを入れるだけで会員名簿を探れてしまう。
+ * 送れない相手にも同じ成功を返し、確認コードの照合も同じ失敗の仕方にする。
+ */
+export async function requestWebMemberAuthCode(rawEmail: string) {
+  await ensureDatabase();
+  const email = normalizeAuthEmail(rawEmail);
+  if (!email) throw new Error('正しいメールアドレスを入力してください。');
+
+  const reviewCode = await configuredReviewCode(email);
+  if (reviewCode) {
+    await requestMobileAuthCode(email);
+    return;
+  }
+
+  const membership = await env.DB.prepare(`SELECT membership_status AS status,
+    membership_period_end AS currentPeriodEnd FROM members WHERE email = ?`)
+    .bind(email).first<{ status: MembershipStatus; currentPeriodEnd: string }>();
+  const eligible = Boolean(membership && canUseMembership(membership.status, membership.currentPeriodEnd));
+  if (!eligible) {
+    await storeSilentWebAuthChallenge(email);
+    return;
+  }
+
+  try {
+    await requestMobileAuthCode(email);
+  } catch (error) {
+    // 1分以内の再送は、届いたコードをそのまま使ってもらう。返事を変えると再送制限の有無で会員だと分かってしまう。
+    if (error instanceof Error && error.message === '認証コードは1分後に再送できます。') return;
+    throw error;
+  }
+}
+
+async function issueMobileAuthCode(email: string, reviewCode: string) {
   const existing = await env.DB.prepare('SELECT requested_at AS requestedAt, attempts, expires_at AS expiresAt FROM mobile_auth_codes WHERE email = ?')
     .bind(email).first<{ requestedAt: string; attempts: number; expiresAt: string }>();
   // 通常会員の1分制限は、メールの送りすぎを防ぐために残す。
@@ -1018,13 +1056,43 @@ export async function requestMobileAuthCode(rawEmail: string) {
     body: JSON.stringify({
       from: env.AUTH_FROM_EMAIL,
       to: [email],
-      subject: '会員アプリ ログイン認証コード',
-      html: `<div style="font-family:Arial,sans-serif;color:#15213a"><h2>ログイン認証コード</h2><p>アプリに次の6桁を入力してください。</p><p style="font-size:34px;font-weight:800;letter-spacing:8px;color:#2563eb">${code}</p><p>有効期限は10分です。心当たりがない場合はこのメールを破棄してください。</p></div>`,
+      subject: `${serviceName} ログイン認証コード`,
+      html: `<div style="font-family:Arial,sans-serif;color:#15213a"><h2>ログイン認証コード</h2><p>次の6桁を入力してください。</p><p style="font-size:34px;font-weight:800;letter-spacing:8px;color:#2563eb">${code}</p><p>有効期限は10分です。心当たりがない場合はこのメールを破棄してください。</p></div>`,
     }),
   });
   if (!delivery.ok) {
     await env.DB.prepare('DELETE FROM mobile_auth_codes WHERE email = ?').bind(email).run();
     throw new Error('認証メールを送信できませんでした。');
+  }
+}
+
+/** 未登録・利用停止のアドレスにも、届かない確認コードと同じ形の記録だけ残す。 */
+async function storeSilentWebAuthChallenge(email: string) {
+  const existing = await env.DB.prepare('SELECT requested_at AS requestedAt FROM mobile_auth_codes WHERE email = ?')
+    .bind(email).first<{ requestedAt: string }>();
+  if (existing && Date.now() - new Date(existing.requestedAt).getTime() < 60_000) return;
+
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 10 * 60_000).toISOString();
+  const codeHash = await hashMobileSecret(`${email}:${code}`);
+  await env.DB.prepare(`INSERT INTO mobile_auth_codes (email, code_hash, expires_at, requested_at, attempts)
+    VALUES (?, ?, ?, ?, 0)
+    ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at,
+      requested_at = excluded.requested_at, attempts = 0`)
+    .bind(email, codeHash, expiresAt, now.toISOString()).run();
+}
+
+export async function verifyWebMemberAuthCode(rawEmail: string, rawCode: string) {
+  try {
+    return await verifyMobileAuthCode(rawEmail, rawCode);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    // 未登録・利用停止を、コード違いと区別できる文言では返さない。
+    if (message === '登録済みの会員メールアドレスを入力してください。' || message === 'このメールアドレスには現在利用権限がありません。運営窓口へお問い合わせください。') {
+      throw new Error('認証コードが違います。');
+    }
+    throw error;
   }
 }
 
@@ -2658,11 +2726,22 @@ async function claimImmediateOfferSlot(recipientId: string) {
  * の分をそのまま積み上げると、次に見えるようになったときの件数が実際に
  * 届いた日と合わなくなる。
  *
+ * **当日（Asia/Tokyo）より前の未送信分は、メールせず通知済みにする。**
+ * 障害で何日か止まると、復旧した夜に過去分が一気に届いてしまうため。
+ *
  * 呼ぶのは1日1回（app/api/admin/offer-digest、GitHub Actionsの日次実行）。
  * 何度呼んでも、その時点で残っている未通知ぶんをまとめるだけなので壊れない。
  */
 export async function sendPendingOfferDigest() {
   await ensureDatabase();
+  const today = jstDate();
+  // created_at は UTC の ISO 文字列。日本時間の当日0時より前を過去分とする。
+  const startOfTodayUtc = new Date(`${today}T00:00:00+09:00`).toISOString();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE introductions SET notified = 1 WHERE notified = 0 AND created_at < ?').bind(startOfTodayUtc),
+    env.DB.prepare('UPDATE ad_introductions SET notified = 1 WHERE notified = 0 AND created_at < ?').bind(startOfTodayUtc),
+  ]);
+
   const pending = await env.DB.prepare(`
     SELECT recipient_id AS recipientId, COUNT(*) AS pending FROM (
       SELECT r.author_id AS recipient_id FROM introductions i
