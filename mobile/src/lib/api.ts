@@ -199,7 +199,7 @@ export type AdOfferInfo = {
 };
 export type AdExtendPreview = {
   id: string; startDate: string; endDate: string; placement: string;
-  canExtend: boolean; reason: string; extraDaysMax: number;
+  canExtend: boolean; reason: string; extraDaysMax: number; extraFrom: string;
   days: AdCalendarDay[];
 };
 

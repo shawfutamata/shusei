@@ -207,7 +207,7 @@ type AdOffer = {
 
 type AdExtendPreview = {
   id: string; startDate: string; endDate: string; placement: string;
-  canExtend: boolean; reason: string; extraDaysMax: number;
+  canExtend: boolean; reason: string; extraDaysMax: number; extraFrom: string;
   days: AdCalendarDay[];
 };
 
@@ -248,16 +248,16 @@ function giftState(state: string) {
 }
 
 /** その枠がいまどういう状態か。掲載前・掲載中・終わった、を1か所で決める。
- * 終わった枠も内容は直せる。延長は掲載中・掲載予定だけ。停止と削除はどちらも不可。 */
+ * 終わった枠も内容は直せる。空き枠があれば延長（再掲載）もできる。停止と削除はどちらも不可。 */
 function adState(ad: AdSlot) {
   const now = new Date().toISOString().slice(0, 10);
   if (ad.status === 'stopped') return { label: '掲載停止中', tone: 'stopped', editable: false, extendable: false };
-  if (ad.endDate && ad.endDate < now) return { label: '掲載終了', tone: 'past', editable: true, extendable: false };
+  if (ad.endDate && ad.endDate < now) return { label: '掲載終了', tone: 'past', editable: true, extendable: true };
   if (ad.startDate > now) return { label: '掲載予定', tone: 'soon', editable: true, extendable: true };
   return { label: ad.title ? '掲載中' : '内容が未入力', tone: ad.title ? 'live' : 'todo', editable: true, extendable: true };
 }
 
-const endedAdEditNote = '掲載は終わっています。タイトルや説明文などの内容は編集できます。掲載期間の延長はできません。内容を保存しても、掲載は再開しません。';
+const endedAdEditNote = '掲載は終わっています。タイトルや説明文などの内容は編集できます。空き枠があれば、掲載期間を延ばして再掲載できます。内容を保存しただけでは、掲載は再開しません。';
 
 
 /** 日付をずらす。YYYY-MM-DD のまま扱う（サーバー側と同じ数え方）。 */
@@ -265,6 +265,26 @@ function shiftDate(date: string, days: number) {
   const moved = new Date(`${date}T00:00:00Z`);
   moved.setUTCDate(moved.getUTCDate() + days);
   return moved.toISOString().slice(0, 10);
+}
+
+function adToday() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function extendFromDate(ad: AdSlot, preview?: AdExtendPreview | null) {
+  if (preview?.extraFrom) return preview.extraFrom;
+  const now = adToday();
+  if (ad.endDate && ad.endDate < now) return now;
+  return ad.endDate ? shiftDate(ad.endDate, 1) : now;
+}
+
+function extendNewEndDate(ad: AdSlot, extraDays: number, preview?: AdExtendPreview | null) {
+  return shiftDate(extendFromDate(ad, preview), Math.max(1, extraDays) - 1);
+}
+
+function extendRangeStart(ad: AdSlot, preview?: AdExtendPreview | null) {
+  if (ad.endDate && ad.endDate < adToday()) return extendFromDate(ad, preview);
+  return ad.startDate;
 }
 
 function inclusiveDays(start: string, end: string) {
@@ -1760,12 +1780,26 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   function startEditingAd(ad: AdSlot) {
     setExtendingAd('');
     setExtendPreview(null);
+    setExtendDays(1);
     setEditingAd(ad.id);
     setAdFileName('');
     setAdIndustry(ad.industry);
     setAdDraft({ title: ad.title, description: ad.description, linkUrl: ad.linkUrl, image: null, imagePreview: '' });
     // 編集中は申し込み案内もほかの枠も出さない。見出しから読めるよう、シートは先頭に戻す。
     window.setTimeout(() => document.querySelector('.modal-scroll')?.scrollTo({ top: 0 }), 40);
+    if (adState(ad).tone === 'past') void loadExtendPreview(ad.id);
+  }
+
+  async function loadExtendPreview(id: string) {
+    const response = await fetch(`/api/ads/${encodeURIComponent(id)}/extend`);
+    const data = await response.json().catch(() => null) as (AdExtendPreview & { error?: string }) | null;
+    if (!response.ok || !data) {
+      setExtendPreview({ id, startDate: '', endDate: '', placement: '', canExtend: false, reason: data?.error ?? '延長できる日数を確認できませんでした。', extraDaysMax: 0, extraFrom: '', days: [] });
+      setExtendDays(0);
+      return;
+    }
+    setExtendPreview(data);
+    setExtendDays(data.extraDaysMax > 0 ? 1 : 0);
   }
 
   async function startExtendingAd(ad: AdSlot) {
@@ -1854,6 +1888,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       if (data.url) { window.location.assign(data.url); return; }
       if (!response.ok) return showToast(data.error ?? '延長できませんでした。');
       setExtendingAd('');
+      setEditingAd('');
       setExtendPreview(null);
       showToast(data.message || '掲載期間を延長しました。');
       await loadAdInfo();
@@ -3499,7 +3534,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           （オファーの案内で同じ食い違いがあったのと同じ理由）。 */}
       {modal === 'ads' && adInfo && <Modal title={editingAd ? '掲載内容を編集' : extendingAd ? '掲載期間を延長' : '広告を出す'}
         lead={editingAd
-          ? 'タイトル・説明文・リンク先・画像・届けたい業種を直せます。'
+          ? 'タイトル・説明文・リンク先・画像・届けたい業種を直せます。掲載が終わった広告は、空き枠があればこの画面から期間を延ばせます。'
           : extendingAd
             ? '空き枠がある日だけ、掲載期間を延ばせます。'
             : adsFree
@@ -3582,17 +3617,38 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                     </div>
                     <AdPreview draft={adDraft} fallbackImage={ad.imageUrl} by={stats.company || shownName} />
                     <div className="ad-step-actions"><button type="button" onClick={() => setEditingAd('')} disabled={busy}>キャンセル</button><button className="submit-button" disabled={busy}>{busy ? '保存しています…' : '変更を保存'}</button></div>
+                    {state.tone === 'past' && <div className="ad-extend">
+                      <p className="ad-step-head"><b>掲載期間の延長（再掲載）</b><span>空き枠がある日だけ、本日から掲載を再開できます。内容の保存とは別に操作します。</span></p>
+                      {!extendPreview ? <p className="ad-note">延長できる日数を確認しています…</p>
+                        : !extendPreview.canExtend ? <p className="ad-note">{extendPreview.reason || '現在空き枠がないため延長できません。'}</p>
+                        : <>
+                            <p className="ad-extend-max">あと<b>{extendPreview.extraDaysMax}日</b>まで延長できます。</p>
+                            <label className="ad-extend-days"><span>延長する日数</span>
+                              <input type="number" min={1} max={extendPreview.extraDaysMax} value={extendDays} onChange={(event) => setExtendDays(Math.max(1, Math.min(extendPreview.extraDaysMax, Number(event.target.value) || 1)))} /></label>
+                            <p className="ad-range-note">延長後の掲載期間　{formatRange(extendRangeStart(ad, extendPreview), extendNewEndDate(ad, extendDays, extendPreview))}（終了日 {formatDay(extendNewEndDate(ad, extendDays, extendPreview))}）</p>
+                            <p className="ad-quote">
+                              {adsFree && <s>{adTotalPrice(ad.placement, extendDays)}</s>}
+                              <b>{adsFree ? '0円' : adTotalPrice(ad.placement, extendDays, adInfo.discountRate)}</b>
+                              <small>{adsFree
+                                ? `${freeCampaign.name}のため、${campaignUntilLabel()}までは延長も無料です`
+                                : <>{adDailyPrice(ad.placement)} × {extendDays}日（税込・1回のみ）{adInfo.discountRate > 0 && `／${adInfo.rank}の${Math.round(adInfo.discountRate * 100)}%OFF適用`}</>}</small>
+                            </p>
+                            <div className="ad-step-actions">
+                              <button type="button" className="submit-button" disabled={busy} onClick={() => void saveAdExtend(ad.id)}>{busy ? '処理しています…' : adsFree ? '無料で延長する' : '延長してお支払いへ進む'}</button>
+                            </div>
+                          </>}
+                    </div>}
                   </form>
                 : extendingAd === ad.id
                 ? <div className="ad-extend">
-                    <p className="ad-step-head"><b>掲載期間を延長する</b><span>いまの掲載終了日は{formatDay(ad.endDate)}です。空き枠がある日だけ延長できます。</span></p>
+                    <p className="ad-step-head"><b>掲載期間を延長する</b><span>{state.tone === 'past' ? '掲載は終わっています。本日から空き枠がある日だけ、再掲載できます。' : `いまの掲載終了日は${formatDay(ad.endDate)}です。空き枠がある日だけ延長できます。`}</span></p>
                     {!extendPreview ? <p className="ad-note">延長できる日数を確認しています…</p>
-                      : !extendPreview.canExtend ? <p className="ad-note">{extendPreview.reason}</p>
+                      : !extendPreview.canExtend ? <p className="ad-note">{extendPreview.reason || '現在空き枠がないため延長できません。'}</p>
                       : <>
                           <p className="ad-extend-max">あと<b>{extendPreview.extraDaysMax}日</b>まで延長できます。</p>
                           <label className="ad-extend-days"><span>延長する日数</span>
                             <input type="number" min={1} max={extendPreview.extraDaysMax} value={extendDays} onChange={(event) => setExtendDays(Math.max(1, Math.min(extendPreview.extraDaysMax, Number(event.target.value) || 1)))} /></label>
-                          <p className="ad-range-note">延長後の掲載期間　{formatRange(ad.startDate, shiftDate(ad.endDate, extendDays))}（終了日 {formatDay(shiftDate(ad.endDate, extendDays))}）</p>
+                          <p className="ad-range-note">延長後の掲載期間　{formatRange(extendRangeStart(ad, extendPreview), extendNewEndDate(ad, extendDays, extendPreview))}（終了日 {formatDay(extendNewEndDate(ad, extendDays, extendPreview))}）</p>
                           <p className="ad-quote">
                             {adsFree && <s>{adTotalPrice(ad.placement, extendDays)}</s>}
                             <b>{adsFree ? '0円' : adTotalPrice(ad.placement, extendDays, adInfo.discountRate)}</b>

@@ -20,6 +20,26 @@ function inclusiveDays(start: string, endDate: string) {
   return Math.round((to - from) / 86400000) + 1;
 }
 
+function adToday() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function extendFromDate(ad: AdSlot, preview?: AdExtendPreview | null) {
+  if (preview?.extraFrom) return preview.extraFrom;
+  const now = adToday();
+  if (ad.endDate && ad.endDate < now) return now;
+  return ad.endDate ? shiftDate(ad.endDate, 1) : now;
+}
+
+function extendNewEndDate(ad: AdSlot, extraDays: number, preview?: AdExtendPreview | null) {
+  return shiftDate(extendFromDate(ad, preview), Math.max(1, extraDays) - 1);
+}
+
+function extendRangeStart(ad: AdSlot, preview?: AdExtendPreview | null) {
+  if (ad.endDate && ad.endDate < adToday()) return extendFromDate(ad, preview);
+  return ad.startDate;
+}
+
 export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; description?: string; draftId?: string; editId?: string; extendId?: string } | null; onClose: () => void }) {
   const board = useBoard();
   const canAcceptNew = mobileAdIntakeAllowed(board.stats);
@@ -233,6 +253,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
     setEditing(ad);
     setExtending(null);
     setExtendPreview(null);
+    setExtendDays(1);
     setTitle(ad.title);
     setDescription(ad.description);
     setLinkUrl(ad.linkUrl);
@@ -240,6 +261,15 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
     setImage('');
     setFlow(false);
     setTimeout(() => scrollRef.current?.scrollTo({ y: 0, animated: true }), 80);
+    if (adTone(ad).tone === 'past') {
+      adOfferApi.extendPreview(ad.id).then((preview) => {
+        setExtendPreview(preview);
+        setExtendDays(preview.extraDaysMax > 0 ? 1 : 0);
+      }).catch((cause) => {
+        setExtendPreview({ id: ad.id, startDate: ad.startDate, endDate: ad.endDate, placement: ad.placement, canExtend: false, reason: cause instanceof Error ? cause.message : '延長できる日数を確認できませんでした。', extraDaysMax: 0, extraFrom: '', days: [] });
+        setExtendDays(0);
+      });
+    }
   }
 
   async function beginExtend(ad: AdSlot) {
@@ -260,19 +290,21 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
   }
 
   async function saveExtend() {
-    if (!extending || !extendPreview?.canExtend || busy) return;
+    const target = extending ?? (editing && adTone(editing).tone === 'past' ? editing : null);
+    if (!target || !extendPreview?.canExtend || busy) return;
     if (!mobileAdIntakeAllowed(board.stats)) {
       Alert.alert('掲載期間を延長できません', '現在、アプリでは掲載期間の延長を受け付けていません。');
       return;
     }
     setBusy(true);
     try {
-      const result = await adOfferApi.extend(extending.id, extendDays);
+      const result = await adOfferApi.extend(target.id, extendDays);
       if (result.url) {
         Alert.alert('掲載期間を延長できません', '現在、アプリでは掲載期間の延長を受け付けていません。');
         return;
       }
       setExtending(null);
+      setEditing(null);
       setExtendPreview(null);
       Alert.alert('延長しました', result.message || '掲載期間を延長しました。');
       await reload();
@@ -288,7 +320,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
   const showingFlow = canCreate && !full && flow;
   const lead = withdrawing
     ? '取り下げると、その場で出なくなります。'
-    : editing ? 'タイトル・説明文・リンク先・画像・届けたい業種を直せます。'
+    : editing ? 'タイトル・説明文・リンク先・画像・届けたい業種を直せます。掲載が終わった広告は、空き枠があればこの画面から期間を延ばせます。'
     : extending ? '空き枠がある日だけ、掲載期間を延ばせます。'
     : canCreate ? '掲載する場所、内容、期間を指定できます。' : 'ご自身の広告の掲載状況や実績を確認できます。';
 
@@ -375,13 +407,32 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                             <Pressable style={styles.backBtn} onPress={() => setEditing(null)} disabled={busy}><Text style={styles.backBtnText}>キャンセル</Text></Pressable>
                             <Pressable style={[styles.next, busy && styles.disabled]} onPress={saveEdit} disabled={busy}><Text style={styles.nextText}>{busy ? '保存しています…' : '変更を保存'}</Text></Pressable>
                           </View>
+                          {state.tone === 'past' && (
+                            <View style={styles.flow}>
+                              <Text style={styles.stepTitle}>掲載期間の延長（再掲載）</Text>
+                              <Text style={styles.note}>空き枠がある日だけ、本日から掲載を再開できます。内容の保存とは別に操作します。</Text>
+                              {!extendPreview ? <Text style={styles.note}>延長できる日数を確認しています…</Text>
+                                : !extendPreview.canExtend ? <Text style={[styles.note, styles.remainFull]}>{extendPreview.reason || '現在空き枠がないため延長できません。'}</Text>
+                                : <>
+                                    <Text style={styles.extendMax}>あと{extendPreview.extraDaysMax}日まで延長できます。</Text>
+                                    <View style={styles.dayRow}>
+                                      <Pressable style={styles.dayBtn} onPress={() => setExtendDays((value) => Math.max(1, value - 1))}><Text style={styles.dayBtnText}>−</Text></Pressable>
+                                      <Text style={styles.dayCount}>{extendDays}日</Text>
+                                      <Pressable style={styles.dayBtn} onPress={() => setExtendDays((value) => Math.min(extendPreview.extraDaysMax, value + 1))}><Text style={styles.dayBtnText}>＋</Text></Pressable>
+                                    </View>
+                                    <Text style={styles.note}>延長後の掲載期間　{formatRange(extendRangeStart(ad, extendPreview), extendNewEndDate(ad, extendDays, extendPreview))}（終了日 {formatDay(extendNewEndDate(ad, extendDays, extendPreview))}）</Text>
+                                  </>}
+                              {extendPreview?.canExtend && canAcceptNew && <Pressable style={[styles.next, busy && styles.disabled]} onPress={saveExtend} disabled={busy}><Text style={styles.nextText}>{busy ? '処理しています…' : '延長する'}</Text></Pressable>}
+                              {extendPreview?.canExtend && !canAcceptNew && <Text style={styles.note}>現在、アプリでは掲載期間の延長を受け付けていません。</Text>}
+                            </View>
+                          )}
                         </View>
                       ) : extending?.id === ad.id ? (
                         <View style={styles.flow}>
                           <Text style={styles.stepTitle}>掲載期間を延長する</Text>
-                          <Text style={styles.note}>いまの掲載終了日は{formatDay(ad.endDate)}です。空き枠がある日だけ延長できます。</Text>
+                          <Text style={styles.note}>{state.tone === 'past' ? '掲載は終わっています。本日から空き枠がある日だけ、再掲載できます。' : `いまの掲載終了日は${formatDay(ad.endDate)}です。空き枠がある日だけ延長できます。`}</Text>
                           {!extendPreview ? <Text style={styles.note}>延長できる日数を確認しています…</Text>
-                            : !extendPreview.canExtend ? <Text style={[styles.note, styles.remainFull]}>{extendPreview.reason}</Text>
+                            : !extendPreview.canExtend ? <Text style={[styles.note, styles.remainFull]}>{extendPreview.reason || '現在空き枠がないため延長できません。'}</Text>
                             : <>
                                 <Text style={styles.extendMax}>あと{extendPreview.extraDaysMax}日まで延長できます。</Text>
                                 <View style={styles.dayRow}>
@@ -389,7 +440,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                                   <Text style={styles.dayCount}>{extendDays}日</Text>
                                   <Pressable style={styles.dayBtn} onPress={() => setExtendDays((value) => Math.min(extendPreview.extraDaysMax, value + 1))}><Text style={styles.dayBtnText}>＋</Text></Pressable>
                                 </View>
-                                <Text style={styles.note}>延長後の掲載期間　{formatRange(ad.startDate, shiftDate(ad.endDate, extendDays))}（終了日 {formatDay(shiftDate(ad.endDate, extendDays))}）</Text>
+                                <Text style={styles.note}>延長後の掲載期間　{formatRange(extendRangeStart(ad, extendPreview), extendNewEndDate(ad, extendDays, extendPreview))}（終了日 {formatDay(extendNewEndDate(ad, extendDays, extendPreview))}）</Text>
                               </>}
                           <View style={styles.nav}>
                             <Pressable style={styles.backBtn} onPress={() => { setExtending(null); setExtendPreview(null); }} disabled={busy}><Text style={styles.backBtnText}>キャンセル</Text></Pressable>

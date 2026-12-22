@@ -7,10 +7,10 @@ import { placementName } from '@/app/ad-options';
 import { adSlotConfigured, stripeClient } from '@/app/stripe';
 import {
   extendAdSlot, getMemberRank, getStripeLink, previewAdExtend,
-  releaseAdExtend, saveAdSlotSession, saveStripeCustomer,
+  releaseAdExtend, saveAdSlotSession, saveStripeCustomer, shiftDate,
 } from '@/db/data';
 
-// 自分の掲載中・掲載予定の広告について、延ばせる日数と空きを返す。
+// 自分の掲載中・掲載予定・掲載終了後の広告について、延ばせる日数と空きを返す。
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const gate = await requireActiveMember();
   if (gate.response) return gate.response;
@@ -93,7 +93,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   }
 
   try {
-    return await createExtendCheckout(gate.user.userId, gate.user.email, gate.user.displayName, id, preview.placement, preview.endDate, extraDays, chargeYen, new URL(request.url).origin);
+    return await createExtendCheckout(gate.user.userId, gate.user.email, gate.user.displayName, id, preview.placement, preview.extraFrom || preview.endDate, extraDays, chargeYen, new URL(request.url).origin);
   } catch (error) {
     await releaseAdExtend(id).catch(() => undefined);
     console.error('ad extend checkout failed', error);
@@ -101,7 +101,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   }
 }
 
-async function createExtendCheckout(memberId: string, userEmail: string, userName: string, slotId: string, placement: string, currentEndDate: string, extraDays: number, chargeYen: number, origin: string) {
+async function createExtendCheckout(memberId: string, userEmail: string, userName: string, slotId: string, placement: string, extraFrom: string, extraDays: number, chargeYen: number, origin: string) {
   const stripe = stripeClient();
   const link = await getStripeLink(memberId);
   let customerId = link.customerId;
@@ -115,11 +115,7 @@ async function createExtendCheckout(memberId: string, userEmail: string, userNam
     await saveStripeCustomer(memberId, customerId);
   }
 
-  const newEndDate = (() => {
-    const moved = new Date(`${currentEndDate}T00:00:00Z`);
-    moved.setUTCDate(moved.getUTCDate() + extraDays);
-    return moved.toISOString().slice(0, 10);
-  })();
+  const newEndDate = shiftDate(extraFrom, extraDays - 1);
 
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',
@@ -130,7 +126,7 @@ async function createExtendCheckout(memberId: string, userEmail: string, userNam
         unit_amount: chargeYen,
         product_data: {
           name: `TASUKI ${placementName(placement)} 掲載延長 ${extraDays}日間`,
-          description: `${currentEndDate} の翌日から ${newEndDate} まで`,
+          description: `${extraFrom} から ${newEndDate} まで`,
         },
       },
       quantity: 1,

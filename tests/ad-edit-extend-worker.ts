@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { ensureDatabase, extendAdSlot, listActiveAds, previewAdExtend, shiftDate, updateAdSlot } from '../db/data';
+import { confirmAdExtend, ensureDatabase, extendAdSlot, listActiveAds, previewAdExtend, releaseAdExtend, shiftDate, updateAdSlot } from '../db/data';
 
 const worker = { async fetch() {
   const checks: string[] = [];
@@ -26,6 +26,12 @@ const worker = { async fetch() {
     env.DB.prepare(`INSERT INTO ad_slots (id, member_id, month, start_date, end_date, status, created_at, placement, title)
       VALUES ('empty-end-ad', 'owner', ?, ?, '', 'active', ?, 'banner', '終了日なし')`)
       .bind(today.slice(0, 7), today, now),
+    env.DB.prepare(`INSERT INTO ad_slots (id, member_id, month, start_date, end_date, status, created_at, placement, industry, title, description, link_url)
+      VALUES ('ended-full-ad', 'owner', ?, ?, ?, 'active', ?, 'banner', '', '満枠確認用の終了広告', '説明', 'https://example.com')`)
+      .bind(today.slice(0, 7), shiftDate(today, -8), shiftDate(today, -2), now),
+    env.DB.prepare(`INSERT INTO ad_slots (id, member_id, month, start_date, end_date, status, created_at, placement, industry, title, description, link_url)
+      VALUES ('ended-hold-ad', 'owner', ?, ?, ?, 'active', ?, 'banner', '', '支払い待ちの終了広告', '説明', 'https://example.com')`)
+      .bind(today.slice(0, 7), shiftDate(today, -6), shiftDate(today, -1), now),
   ]);
 
   await updateAdSlot('owner', 'own-ad', { title: '新しいタイトル', description: '新しい説明', linkUrl: 'example.jp', industry: '建設・不動産' });
@@ -90,15 +96,74 @@ const worker = { async fetch() {
   ok(blocked, 'other member cannot preview someone else ad');
 
   const ended = await previewAdExtend('owner', 'ended-ad');
-  ok(!ended.canExtend && ended.reason.includes('終わった'), 'ended ads cannot be extended');
+  ok(ended.canExtend && ended.extraDaysMax >= 1 && ended.extraFrom === today, 'ended ads can be extended from today when slots are free');
+  const relisted = await extendAdSlot('owner', 'ended-ad', 2);
+  ok(relisted.endDate === shiftDate(today, 1), 'ended ad extend sets the new end date from today');
+  const relistedRow = await env.DB.prepare('SELECT start_date AS startDate, end_date AS endDate, status FROM ad_slots WHERE id = ?')
+    .bind('ended-ad').first<{ startDate: string; endDate: string; status: string }>();
+  ok(relistedRow?.startDate === today && relistedRow.endDate === shiftDate(today, 1) && relistedRow.status === 'active', 'relisted ended ad stores today as the new start');
+  const liveAfter = await listActiveAds('owner', 'banner');
+  ok(liveAfter.some((ad) => ad.id === 'ended-ad'), 'relisted ended ad returns to the live banner list');
+
   blocked = false;
-  try { await extendAdSlot('owner', 'ended-ad', 1); }
+  try { await previewAdExtend('other', 'ended-ad'); }
   catch { blocked = true; }
-  ok(blocked, 'ended ads reject extend even after content was edited');
-  const endedDates = await env.DB.prepare('SELECT end_date AS endDate FROM ad_slots WHERE id = ?').bind('ended-ad').first<{ endDate: string }>();
-  ok(endedDates?.endDate === shiftDate(today, -1), 'failed extend leaves the ended ad dates unchanged');
+  ok(blocked, 'other member cannot preview someone else ended ad');
+  blocked = false;
+  try { await extendAdSlot('other', 'ended-hold-ad', 1); }
+  catch { blocked = true; }
+  ok(blocked, 'other member cannot extend someone else ended ad');
+
   const stopped = await previewAdExtend('owner', 'stopped-ad');
   ok(!stopped.canExtend && stopped.reason.includes('停止'), 'stopped ads cannot be extended');
+  blocked = false;
+  try { await extendAdSlot('owner', 'stopped-ad', 1); }
+  catch { blocked = true; }
+  ok(blocked, 'stopped ads reject extend');
+
+  blocked = false;
+  try { await previewAdExtend('owner', 'deleted-ad'); }
+  catch { blocked = true; }
+  ok(blocked, 'deleted ads cannot be previewed for extend');
+  blocked = false;
+  try { await extendAdSlot('owner', 'deleted-ad', 1); }
+  catch { blocked = true; }
+  ok(blocked, 'deleted ads reject extend');
+
+  const held = await extendAdSlot('owner', 'ended-hold-ad', 1, 1000, true);
+  ok(held.endDate === today, 'paid hold for an ended ad reserves today without moving the stored end date yet');
+  const heldRow = await env.DB.prepare('SELECT start_date AS startDate, end_date AS endDate, pending_end_date AS pendingEndDate FROM ad_slots WHERE id = ?')
+    .bind('ended-hold-ad').first<{ startDate: string; endDate: string; pendingEndDate: string }>();
+  ok(heldRow?.endDate === shiftDate(today, -1) && heldRow.pendingEndDate === today, 'hold keeps the ended dates until payment completes');
+  const liveDuringHold = await listActiveAds('owner', 'banner');
+  ok(!liveDuringHold.some((ad) => ad.id === 'ended-hold-ad'), 'held ended ad stays off the live list until payment');
+  await confirmAdExtend('ended-hold-ad');
+  const confirmed = await env.DB.prepare('SELECT start_date AS startDate, end_date AS endDate, pending_end_date AS pendingEndDate FROM ad_slots WHERE id = ?')
+    .bind('ended-hold-ad').first<{ startDate: string; endDate: string; pendingEndDate: string }>();
+  ok(confirmed?.startDate === today && confirmed.endDate === today && confirmed.pendingEndDate === '', 'confirmed payment relists the ended ad from today');
+  const liveAfterPay = await listActiveAds('owner', 'banner');
+  ok(liveAfterPay.some((ad) => ad.id === 'ended-hold-ad'), 'paid relist returns the ended ad to the live banner list');
+
+  await extendAdSlot('owner', 'ended-full-ad', 1, 500, true);
+  await releaseAdExtend('ended-full-ad');
+  const released = await env.DB.prepare('SELECT end_date AS endDate, pending_end_date AS pendingEndDate FROM ad_slots WHERE id = ?')
+    .bind('ended-full-ad').first<{ endDate: string; pendingEndDate: string }>();
+  ok(released?.endDate === shiftDate(today, -2) && released.pendingEndDate === '', 'cancelled hold leaves the ended ad unchanged');
+
+  const todayFillers = Array.from({ length: 7 }, (_, index) => env.DB.prepare(`INSERT INTO ad_slots
+    (id, member_id, month, start_date, end_date, status, created_at, placement, title)
+    VALUES (?, 'other', ?, ?, ?, 'active', ?, 'banner', ?)`)
+    .bind(`today-fill-${index}`, today.slice(0, 7), today, today, now, `本日満枠${index}`));
+  await env.DB.batch(todayFillers);
+  const endedFull = await previewAdExtend('owner', 'ended-full-ad');
+  ok(!endedFull.canExtend && endedFull.extraDaysMax === 0 && endedFull.reason.includes('満枠'), 'ended ads cannot extend when today is full');
+  blocked = false;
+  try { await extendAdSlot('owner', 'ended-full-ad', 1); }
+  catch { blocked = true; }
+  ok(blocked, 'ended ad extend is rejected when today is full');
+  const endedFullDates = await env.DB.prepare('SELECT start_date AS startDate, end_date AS endDate FROM ad_slots WHERE id = ?')
+    .bind('ended-full-ad').first<{ startDate: string; endDate: string }>();
+  ok(endedFullDates?.startDate === shiftDate(today, -8) && endedFullDates.endDate === shiftDate(today, -2), 'failed ended extend leaves the original dates unchanged');
 
   const fillDay = shiftDate(today, 5);
   const fillers = Array.from({ length: 10 }, (_, index) => env.DB.prepare(`INSERT INTO ad_slots
