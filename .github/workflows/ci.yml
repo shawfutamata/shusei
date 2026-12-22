@@ -26,6 +26,10 @@ jobs:
       - run: node tests/member-request-preferences-runtime.mjs
       - run: node tests/admin-legacy-audit-runtime.mjs
       - run: node tests/meeting-platform-runtime.mjs
+      - run: node tests/review-login-runtime.mjs
+      - run: node tests/store-review-safety-runtime.mjs
+      - run: npm run build
+      - run: node tests/review-login-http-runtime.mjs
       - run: npm run check:venues
       - run: npm run build
 

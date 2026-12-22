@@ -63,32 +63,42 @@ npx wrangler d1 execute <D1_DATABASE> --remote \
 
 ## ストア審査用アカウント
 
-審査担当者はメールを受け取れないため、指定した1アドレスだけ固定コードでログインできる経路を用意しています（`configuredReviewCode`）。
+審査担当者はメールを受け取れないため、指定した1アドレスだけ固定コードでログインできる経路を用意しています。アプリの既存ログイン画面と、Webの会員ログインの両方で使えます。運営ログイン画面には出しません。
 
-**順序を守ること。** `requestMobileAuthCode` は登録済みかつ有効な会員でなければ400で拒否するので、行が先、ログインが後になる。「アプリでログインして行を作る」はできない。
+Workerの秘密が両方そろい、コードがアプリ入力と同じ6桁の数字であるときだけ有効です。片方でも欠けると、この経路は閉じたままです。値はチャットやGitに残しません。
 
-1. 行を直接作る。`<REVIEW_EMAIL>` は審査用アドレス。
+1. 承認済み会員の行を、招待コードなしで用意する。`<REVIEW_AUTH_EMAIL>` は秘密に入れた審査用アドレスへ置き換える。何度実行しても同じ状態になる。
 
    ```bash
-   npx wrangler d1 execute <D1_DATABASE> --remote \
-     --command "INSERT INTO members (id, email, display_name, membership_status, created_at) VALUES ('store-review', '<REVIEW_EMAIL>', '審査用アカウント', 'active', '2026-08-28T00:00:00.000Z')"
+   npx wrangler d1 execute tasuki --remote --command "
+   INSERT INTO members (id, email, display_name, membership_status, membership_source, activated_at, invite_code, invited_by, created_at)
+   SELECT 'store-review', lower('<REVIEW_AUTH_EMAIL>'), '審査用アカウント', 'active', 'direct_contract', datetime('now'), '', '', datetime('now')
+   WHERE NOT EXISTS (SELECT 1 FROM members WHERE email = lower('<REVIEW_AUTH_EMAIL>') OR id = 'store-review');
+   UPDATE members SET membership_status = 'active', membership_source = 'direct_contract',
+     invite_code = '', invited_by = '',
+     display_name = CASE WHEN display_name = '' OR display_name = '退会した会員' THEN '審査用アカウント' ELSE display_name END,
+     activated_at = CASE WHEN activated_at = '' THEN datetime('now') ELSE activated_at END
+   WHERE email = lower('<REVIEW_AUTH_EMAIL>');
+   "
    ```
 
-2. Sitesの**秘密**環境変数に `REVIEW_AUTH_EMAIL` と `REVIEW_AUTH_CODE` を設定する（下記）。
+2. Cloudflare Worker `tasuki` の秘密に次を入れる。`wrangler.jsonc` には書かない。
+   - `REVIEW_AUTH_EMAIL`: 審査用メールアドレス
+   - `REVIEW_AUTH_CODE`: 6桁の数字
 
-3. アプリ（Android preview APK で可）から `<REVIEW_EMAIL>` と固定コードでログインする。この経路はメールを送らないので、Resendが未設定でも通る。
+3. アプリまたはWebの会員ログインから、そのアドレスと固定コードで入る。この経路はメールを送らない。
 
-4. **アプリのマイページからプロフィールを埋める。** 顔写真は必須で、無いと投稿できず審査手順の4番目で詰まる。会社名・所属会場・業種も入れる。写真のアップロードはアプリからしかできないため、SQLでは代替できない。
+4. **マイページからプロフィールを埋める。** 顔写真は必須で、無いと投稿できない。会社名・所属会場・業種も入れる。
 
-5. 審査担当者が見る中身を用意する。サンプルの案件を1件投稿し、可能なら別の会員から紹介を1件付けておく。空の画面だけ見せると「機能が動作しない」と判断されることがある。
+5. 審査担当者が見る中身を用意する。案件を1件投稿し、可能なら別の会員から紹介を1件付けておく。
 
-環境変数は次のとおり。値はチャットやGitに残さない。
-- `REVIEW_AUTH_EMAIL`: 審査用メールアドレス
-- `REVIEW_AUTH_CODE`: 6桁の数字
+このアカウントは通常の承認済み会員と同じ範囲を見る。掲示板の公開案件、会員一覧と公開プロフィール（表示名・会社・会場・業種・顔写真など）、自分が当事者のメッセージとオファーが見える。ほかの会員のメールアドレス、当事者でないメッセージ、管理画面は見えない。`ADMIN_EMAILS` に同じアドレスを書いても運営にはならない。
+
+審査担当がアプリからアカウント削除を試した場合、共有記録がなければ会員行は消える。共有のやり取りなどがある場合は利用停止の削除依頼になる。どちらでも、同じ秘密が残っていれば次のコード要求で承認済み会員として戻り、再びログインできる。
 
 両ストアの公開が確認できたら、`REVIEW_AUTH_CODE` と `REVIEW_AUTH_EMAIL` を削除し、審査用会員を `canceled` にする。
 
-固定コードが設定されている間、そのアドレスへは認証メールを送りません。他のアドレスは通常どおりResend経由のメールになります。
+固定コードが設定されている間、そのアドレスへは認証メールを送りません。ほかのアドレスは通常どおりです。Webの通常ログインはGoogle / LINEのままです。
 
 ## 必要な環境変数
 

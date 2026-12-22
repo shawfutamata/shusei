@@ -27,7 +27,27 @@ export function adminEmails() {
     .filter(Boolean);
 }
 
+/** 審査用の固定ログイン。片方でも空、またはアプリが受け付ける6桁でなければ無効。 */
+export function reviewLoginConfigured() {
+  const email = String(env.REVIEW_AUTH_EMAIL || '').trim().toLowerCase();
+  const code = String(env.REVIEW_AUTH_CODE || '').trim();
+  return Boolean(email) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 && /^\d{6}$/.test(code);
+}
+
+export function isReviewLoginEmail(email: string) {
+  if (!reviewLoginConfigured()) return false;
+  return String(email || '').trim().toLowerCase() === String(env.REVIEW_AUTH_EMAIL || '').trim().toLowerCase();
+}
+
+function isReviewAccountEmail(email: string) {
+  const review = String(env.REVIEW_AUTH_EMAIL || '').trim().toLowerCase();
+  return Boolean(review) && String(email || '').trim().toLowerCase() === review;
+}
+
 export function isAdminEmail(email: string) {
+  const normalized = String(email || '').trim().toLowerCase();
+  // 審査用アカウントは ADMIN_EMAILS に紛れても運営扱いにしない。
+  if (isReviewAccountEmail(normalized)) return false;
   const allowed = adminEmails();
-  return allowed.length > 0 && allowed.includes(String(email || '').trim().toLowerCase());
+  return allowed.length > 0 && allowed.includes(normalized);
 }

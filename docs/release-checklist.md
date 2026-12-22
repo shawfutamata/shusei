@@ -34,7 +34,7 @@
 ## アカウント接続後
 
 - [ ] Resend APIキーと認証メール送信元を設定
-- [ ] 審査専用メールを有効会員として登録し、6桁コードをSitesの秘密環境変数へ設定
+- [ ] 審査専用メールを有効会員として登録し、6桁コードをWorkerの秘密 `REVIEW_AUTH_EMAIL` / `REVIEW_AUTH_CODE` へ設定
 - [ ] Sitesを公開アクセスへ変更し、Bearer保護APIを実機確認
 - [ ] ExpoアカウントへログインしEAS projectIdを確定
 - [ ] iOS preview buildを実機配布

@@ -15,7 +15,7 @@ import { AD_DESCRIPTION_MAX, AD_RESERVATION_MINUTES, AD_TITLE_MAX, DEFAULT_PLACE
 import { UNLIMITED, bonusPlan, campaignPlan, can, contractedPlan, currentPlan, extendedPlanEnd, hasPaidContract, isPaid, limits, planLimits, remainingRequests, toBillingCycle, toPlan, type BillingCycle, type Plan, type PlanState } from '@/app/entitlements';
 import { adGacha, consolationPrize, drawPrize, gachaOpen, gachaSeason, giftExpiryFrom, jstDate, jstMonth, previousDay } from '@/app/gacha';
 import { EXTEND_DAYS, MAX_LEVEL, canExtendRequest, canPostVideo, descriptionLimit, levelFor, notifyIndustryLimit, photoLimit, rankName, rankThresholds } from '@/app/rank-perks';
-import { isAdminEmail } from '@/app/admin-emails';
+import { isAdminEmail, isReviewLoginEmail, reviewLoginConfigured } from '@/app/admin-emails';
 import { effectivePlanState, isPlanOverridden } from '@/app/effective-plan';
 import { freeCampaign } from '@/app/campaign';
 import { isIndustry, matchesIndustry, splitIndustryLabels } from '@/app/industry-options';
@@ -955,10 +955,23 @@ export async function ensureDatabase() {
   initialized = true;
 }
 
+export function reviewEmailLoginEnabled() {
+  return reviewLoginConfigured();
+}
+
+export async function isReviewEmailLogin(rawEmail: string) {
+  const email = normalizeAuthEmail(rawEmail);
+  return Boolean(email && await configuredReviewCode(email));
+}
+
 export async function requestMobileAuthCode(rawEmail: string) {
   await ensureDatabase();
   const email = normalizeAuthEmail(rawEmail);
   if (!email) throw new Error('正しいメールアドレスを入力してください。');
+
+  const reviewCode = await configuredReviewCode(email);
+  // 審査担当が退会を試したあとも、同じ秘密の経路で入り直せるようにする。
+  if (reviewCode) await ensureReviewMemberReady(email);
 
   const membership = await env.DB.prepare(`SELECT membership_status AS status,
     membership_period_end AS currentPeriodEnd FROM members WHERE email = ?`)
@@ -970,24 +983,31 @@ export async function requestMobileAuthCode(rawEmail: string) {
     throw new Error('このメールアドレスには現在利用権限がありません。運営窓口へお問い合わせください。');
   }
 
-  const existing = await env.DB.prepare('SELECT requested_at AS requestedAt FROM mobile_auth_codes WHERE email = ?')
-    .bind(email).first<{ requestedAt: string }>();
-  // 審査用の固定コードは、担当者がログアウトして入り直すたびに再発行できる必要がある。
+  const existing = await env.DB.prepare('SELECT requested_at AS requestedAt, attempts, expires_at AS expiresAt FROM mobile_auth_codes WHERE email = ?')
+    .bind(email).first<{ requestedAt: string; attempts: number; expiresAt: string }>();
   // 通常会員の1分制限は、メールの送りすぎを防ぐために残す。
-  if (!configuredReviewCode(email) && existing && Date.now() - new Date(existing.requestedAt).getTime() < 60_000) {
+  if (!reviewCode && existing && Date.now() - new Date(existing.requestedAt).getTime() < 60_000) {
     throw new Error('認証コードは1分後に再送できます。');
   }
+  // 審査用は再送で試行回数を戻さない。戻すと総当たりが何度でもできてしまう。
+  if (reviewCode && existing && existing.attempts >= 5 && new Date(existing.expiresAt).getTime() >= Date.now()) {
+    return;
+  }
 
-  const reviewCode = configuredReviewCode(email);
   const code = reviewCode || String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + 10 * 60_000).toISOString();
   const codeHash = await hashMobileSecret(`${email}:${code}`);
-  await env.DB.prepare(`INSERT INTO mobile_auth_codes (email, code_hash, expires_at, requested_at, attempts)
-    VALUES (?, ?, ?, ?, 0)
-    ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at,
-      requested_at = excluded.requested_at, attempts = 0`)
-    .bind(email, codeHash, expiresAt, now.toISOString()).run();
+  if (reviewCode && existing && new Date(existing.expiresAt).getTime() >= Date.now()) {
+    await env.DB.prepare(`UPDATE mobile_auth_codes SET code_hash = ?, expires_at = ?, requested_at = ? WHERE email = ?`)
+      .bind(codeHash, expiresAt, now.toISOString(), email).run();
+  } else {
+    await env.DB.prepare(`INSERT INTO mobile_auth_codes (email, code_hash, expires_at, requested_at, attempts)
+      VALUES (?, ?, ?, ?, 0)
+      ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at,
+        requested_at = excluded.requested_at, attempts = 0`)
+      .bind(email, codeHash, expiresAt, now.toISOString()).run();
+  }
 
   if (reviewCode) return;
 
@@ -1018,12 +1038,17 @@ export async function verifyMobileAuthCode(rawEmail: string, rawCode: string) {
   if (!email || !/^\d{6}$/.test(code)) throw new Error('メールアドレスと6桁のコードを確認してください。');
   const row = await env.DB.prepare(`SELECT code_hash AS codeHash, expires_at AS expiresAt, attempts
     FROM mobile_auth_codes WHERE email = ?`).bind(email).first<{ codeHash: string; expiresAt: string; attempts: number }>();
+  const reviewCode = await configuredReviewCode(email);
+  if (row && reviewCode && row.attempts >= 5 && new Date(row.expiresAt).getTime() >= Date.now()) {
+    throw new Error('認証コードの有効期限が切れています。再送してください。');
+  }
   if (!row || new Date(row.expiresAt).getTime() < Date.now() || row.attempts >= 5) {
     await env.DB.prepare('DELETE FROM mobile_auth_codes WHERE email = ?').bind(email).run();
     throw new Error('認証コードの有効期限が切れています。再送してください。');
   }
   const codeHash = await hashMobileSecret(`${email}:${code}`);
-  if (!safeHashEqual(codeHash, row.codeHash)) {
+  const reviewMatches = reviewCode ? await safeTextEqual(code, reviewCode) : true;
+  if (!reviewMatches || !safeHashEqual(codeHash, row.codeHash)) {
     await env.DB.prepare('UPDATE mobile_auth_codes SET attempts = attempts + 1 WHERE email = ?').bind(email).run();
     throw new Error('認証コードが違います。');
   }
@@ -1388,10 +1413,48 @@ function normalizeAuthEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? email : '';
 }
 
-function configuredReviewCode(email: string) {
+async function configuredReviewCode(email: string) {
+  if (!isReviewLoginEmail(email)) return '';
   const reviewEmail = normalizeAuthEmail(String(env.REVIEW_AUTH_EMAIL || ''));
   const reviewCode = String(env.REVIEW_AUTH_CODE || '').trim();
-  return email === reviewEmail && /^\d{6}$/.test(reviewCode) ? reviewCode : '';
+  if (!reviewEmail || !/^\d{6}$/.test(reviewCode)) return '';
+  return (await safeTextEqual(email, reviewEmail)) ? reviewCode : '';
+}
+
+async function digestText(value: string) {
+  const bytes = new TextEncoder().encode(value);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function safeTextEqual(left: string, right: string) {
+  return safeHashEqual(await digestText(left), await digestText(right));
+}
+
+async function ensureReviewMemberReady(email: string) {
+  const now = new Date().toISOString();
+  const existing = await env.DB.prepare(`SELECT id, display_name AS displayName, membership_status AS status,
+    membership_period_end AS periodEnd FROM members WHERE email = ?`)
+    .bind(email).first<{ id: string; displayName: string; status: MembershipStatus; periodEnd: string }>();
+  if (!existing) {
+    const taken = await env.DB.prepare('SELECT id FROM members WHERE id = ?').bind('store-review').first();
+    const id = taken ? `store-review-${crypto.randomUUID()}` : 'store-review';
+    await env.DB.prepare(`INSERT INTO members (id, email, display_name, membership_status, membership_source,
+      activated_at, invite_code, invited_by, created_at)
+      VALUES (?, ?, '審査用アカウント', 'active', 'direct_contract', ?, '', '', ?)`)
+      .bind(id, email, now, now).run();
+    return;
+  }
+  if (!canUseMembership(existing.status, existing.periodEnd) || !existing.displayName || existing.displayName === '退会した会員') {
+    await env.DB.prepare(`UPDATE members SET membership_status = 'active',
+      display_name = CASE WHEN display_name = '' OR display_name = '退会した会員' THEN '審査用アカウント' ELSE display_name END,
+      activated_at = CASE WHEN activated_at = '' THEN ? ELSE activated_at END
+      WHERE id = ?`).bind(now, existing.id).run();
+  }
+  const deletionTable = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_deletion_requests'").first();
+  if (deletionTable) {
+    await env.DB.prepare(`UPDATE account_deletion_requests SET status = 'canceled', updated_at = ?
+      WHERE member_id = ? AND status = 'pending'`).bind(now, existing.id).run();
+  }
 }
 
 function normalizeMembershipStatus(value: unknown): MembershipStatus {
