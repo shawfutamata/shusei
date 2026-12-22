@@ -212,6 +212,14 @@ export const inviteApi = {
 export const adHistoryApi = {
   mine: () => apiFetch<{ ads: AdSlot[] }>('/api/ads/history'),
   withdraw: (id: string) => apiFetch<{ ok: true }>(`/api/ads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  remove: (id: string) => apiFetch<{ ok: true }>(`/api/ads/${encodeURIComponent(id)}?remove=1`, { method: 'DELETE' }),
+};
+
+export type MemberDraft = { id: string; kind: 'request' | 'ad'; payload: Record<string, unknown>; createdAt: string; updatedAt: string };
+export const draftApi = {
+  list: (kind?: 'request' | 'ad') => apiFetch<{ drafts: MemberDraft[] }>(`/api/drafts${kind ? `?kind=${kind}` : ''}`),
+  save: (body: { id?: string; kind: 'request' | 'ad'; payload: Record<string, unknown> }) => apiFetch<{ draft: MemberDraft }>('/api/drafts', { method: 'POST', body: JSON.stringify(body) }),
+  remove: (id: string) => apiFetch<{ ok: true }>(`/api/drafts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 
 export const feedbackApi = {

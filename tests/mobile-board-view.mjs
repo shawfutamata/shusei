@@ -49,8 +49,9 @@ const ads = [
   { id: 'list-other', placement: 'list', industry: '飲食・食品' },
   { id: 'list-open', placement: 'list', industry: '' },
 ];
-assert.deepEqual(pickListAds(ads, ['内装・リフォーム'], 'all').map((ad) => ad.id), ['list-fit', 'list-open']);
+assert.deepEqual(pickListAds(ads, ['内装・リフォーム'], 'all').map((ad) => ad.id), ['list-fit', 'list-other', 'list-open']);
 assert.deepEqual(pickListAds(ads, ['内装・リフォーム'], '飲食・食品').map((ad) => ad.id), ['list-fit', 'list-other', 'list-open']);
+assert.deepEqual(pickListAds(ads, ['医療・福祉'], 'all').map((ad) => ad.id), ['list-fit', 'list-other', 'list-open']);
 assert.equal(orderBannerAds(ads, ['飲食・食品'])[0].id, 'banner');
 assert.deepEqual(adState({ status: 'live', startDate: '2026-12-01', endDate: '2026-12-31', title: '看板' }, '2026-12-17'), { label: '掲載中', live: true });
 assert.equal(budgetText({ budgetBand: 'under50', budgetLabel: '初回のみ' }), '〜50万円（初回のみ）');

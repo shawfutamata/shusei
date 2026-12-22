@@ -58,7 +58,7 @@ export default function MailSettings() {
   return <main className={`line-settings-page ${styles.page}`}>
     <header className={styles.bar}><a className={styles.brand} href="/"><BrandMark /><b>{serviceName}</b></a></header>
     <div className={styles.body}>
-      <a className={styles.back} href="/?tab=mypage">← マイページに戻る</a>
+      <a className="page-back" href="/?tab=mypage" aria-label="戻る">‹</a>
       <div className={styles.header}>
         <p>MAIL</p>
         <h1>メール配信設定</h1>

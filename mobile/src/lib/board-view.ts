@@ -4,7 +4,7 @@ import { areaMatchesPrefecture, areaMatchesRegion } from '../constants/areas';
 import { budgetBands } from '../constants/budget-options';
 import { getIndustryGroup, matchesIndustry } from '../constants/industries';
 import { industryKeywordMatches } from './industry-keywords';
-import { isUnlimitedListingDeadline } from './listing-deadline';
+import { isRecruiting } from './listing-deadline';
 
 export type WorkIntent = 'offer-work' | 'seek-work';
 
@@ -43,7 +43,7 @@ export type BoardItem = {
 };
 
 export function isOpenRequest(item: { status: string; deadline: string }, now = Date.now()) {
-  return item.status === 'open' && (isUnlimitedListingDeadline(item.deadline) || new Date(`${item.deadline}T23:59:59+09:00`).getTime() >= now);
+  return isRecruiting(item, new Date(now).toISOString().slice(0, 10));
 }
 
 export function budgetText(item: { budgetBand: string; budgetLabel: string }) {
@@ -136,7 +136,10 @@ export type AdListItem = { id: string; placement: string; industry: string };
 export function pickListAds<T extends AdListItem>(ads: T[], memberIndustries: readonly string[], lookingAt: string, limit = 3) {
   const groups = industryGroupNames(memberIndustries);
   const looking = getIndustryGroup(lookingAt)?.name ?? '';
-  return ads.filter((ad) => ad.placement === 'list' && (!ad.industry || groups.has(ad.industry) || ad.industry === looking)).slice(0, limit);
+  const listed = ads.filter((ad) => ad.placement === 'list');
+  const fits = (ad: T) => Boolean(ad.industry) && (groups.has(ad.industry) || ad.industry === looking);
+  // 業種を指定した広告はその業種の方に先に出す。合う広告が枠に足りなければ、ほかの広告も出す。
+  return [...listed].sort((a, b) => Number(fits(b)) - Number(fits(a))).slice(0, limit);
 }
 
 export function orderBannerAds<T extends { placement?: string; industry: string }>(ads: T[], memberIndustries: readonly string[]) {
@@ -179,6 +182,7 @@ export function isNewPost(createdAt: string, now = Date.now()) {
 }
 
 export function daysLeft(value: string, now = Date.now()) {
+  if (!value || value.startsWith('9999-')) return 0;
   const deadline = new Date(`${value}T23:59:59+09:00`).getTime();
   return Math.max(0, Math.ceil((deadline - now) / 86400000));
 }

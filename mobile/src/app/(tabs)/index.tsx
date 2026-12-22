@@ -1,15 +1,13 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { BottomSheet } from '@/components/bottom-sheet';
 import { AdBannerView, HomeRequestCard } from '@/components/cards';
 import { Avatar, EmptyState, PrimaryButton, Screen } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
 import { RequestCard } from '@/components/request-card';
-import { AppColors, industryGroups } from '@/constants/app';
-import { industryCatalog, matchesIndustry } from '@/constants/industries';
+import { AppColors } from '@/constants/app';
 import { adApi, apiBaseUrl, memberApi, type AdSlot } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
@@ -28,6 +26,7 @@ type Panel = (typeof panels)[number]['id'];
 export default function HomeScreen() {
   const board = useBoard();
   const [panel, setPanel] = useState<Panel>('home');
+  const [visibleCount, setVisibleCount] = useState(8);
   const { openAdSheet } = useAdSheet();
   const [detail, setDetail] = useState<AdSlot | null>(null);
   const [members, setMembers] = useState<{ id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string; avatarUrl?: string }[] | null>(null);
@@ -54,7 +53,11 @@ export default function HomeScreen() {
   }, [memberTry, panel]);
 
   return (
-    <Screen header searchBorderless>
+    <Screen header searchBorderless onScroll={({ nativeEvent }) => {
+      if (panel !== 'home') return;
+      if (nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height < nativeEvent.contentSize.height - 240) return;
+      setVisibleCount((current) => Math.min(board.requests.length, current + 8));
+    }}>
       <View style={styles.tabs}>
         {panels.map((item) => (
           <Pressable key={item.id} onPress={() => { if (item.id === 'members') setMembersError(false); setPanel(item.id); }} style={[styles.tab, panel === item.id && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: panel === item.id }}>
@@ -84,32 +87,29 @@ export default function HomeScreen() {
             <Text style={styles.freeGo}>›</Text>
           </Pressable>
         )}
-        <Shelf title={recommendation.recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'} count={recommendation.recommended.length}
-          note={recommendation.recommendFallback ? (board.stats?.notifyIndustries.length || board.keywords.collaboration.length || board.keywords.customer.length ? '条件に合う、ほかの会員の募集中の案件はまだありません。かわりに募集中のものを並べています。' : '業種やキーワードを登録すると、関係のある案件がここに並びます。') : ''}
-          emptyTitle={recommendation.ownMatching > 0 ? 'いまは、ご自身の投稿だけです' : 'まだ募集中の案件がありません'}
-          emptyText="ほかの会員が案件を投稿すると、ここに並びます。"
-          onMore={() => recommendation.recommendFallback ? router.push('/search') : setPanel('recommend')}>
-          {recommendation.recommended.map((item) => (
-            <HomeRequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
-          ))}
-        </Shelf>
+        <View style={styles.shelf}>
+          <View style={styles.sectionHead}>
+            <View><Text style={styles.sectionTitle}>{recommendation.recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'}</Text><Text style={styles.kicker}>{recommendation.recommended.length ? `${Math.min(recommendation.recommended.length, 10)}件` : 'まだありません'}</Text></View>
+            <Pressable onPress={() => recommendation.recommendFallback ? router.push('/search') : setPanel('recommend')}><Text style={styles.more}>もっと見る</Text></Pressable>
+          </View>
+          {!!recommendation.recommendFallback && <Text style={styles.note}>{board.stats?.notifyIndustries.length || board.keywords.collaboration.length || board.keywords.customer.length ? '条件に合う、ほかの会員の募集中の案件はまだありません。かわりに募集中のものを並べています。' : '業種やキーワードを登録すると、関係のある案件がここに並びます。'}</Text>}
+          {recommendation.recommended.length ? <View style={styles.listingGrid}>{recommendation.recommended.slice(0, 10).map((item) => (
+            <HomeRequestCard key={item.id} grid item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
+          ))}</View> : <View style={styles.emptyRow}><Text style={styles.emptyHeart}>♡</Text><View style={{ flex: 1 }}><Text style={styles.emptyTitle}>{recommendation.ownMatching > 0 ? 'いまは、ご自身の投稿だけです' : 'まだ募集中の案件がありません'}</Text><Text style={styles.note}>ほかの会員が案件を投稿すると、ここに並びます。</Text></View><Pressable onPress={() => recommendation.recommendFallback ? router.push('/search') : setPanel('recommend')}><Text style={styles.more}>探してみる</Text></Pressable></View>}
+          {recommendation.recommended.length > 10 ? <Pressable onPress={() => recommendation.recommendFallback ? router.push('/search') : setPanel('recommend')}><Text style={styles.more}>もっと見る</Text></Pressable> : null}
+        </View>
         <Shelf title="閲覧履歴" count={viewed.length} emptyTitle="まだ閲覧履歴がありません" emptyText="案件を開くと、ここからすぐ見返せます。" onMore={() => setPanel('history')}>
           {viewed.map((item) => (
             <HomeRequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
           ))}
         </Shelf>
-        <View style={styles.sectionHead}><View><Text style={styles.kicker}>業種から探す</Text><Text style={styles.sectionTitle}>ジャンル別の案件検索</Text></View><Pressable onPress={() => router.push('/search')}><Text style={styles.more}>すべて見る</Text></Pressable></View>
-        <View style={styles.grid}>{industryCatalog.map((group) => {
-          const icon = industryGroups.find(([name]) => name === group.name)?.[1] ?? 'ellipsis-horizontal';
-          const count = board.requests.filter((item) => matchesIndustry(item.industryTags, group.name)).length;
-          return (
-            <Pressable key={group.name} style={styles.genre} onPress={() => router.push({ pathname: '/search', params: { industry: group.name } })}>
-              <View style={styles.genreIcon}><Ionicons name={icon} size={22} color={AppColors.blue} /></View>
-              <Text style={styles.genreName}>{group.name}</Text>
-              <Text style={styles.genreCount}>{count}件</Text>
-            </Pressable>
-          );
-        })}</View>
+        <View style={styles.sectionHead}><Text style={styles.sectionTitle}>案件一覧</Text><Text style={styles.count}>{board.requests.length}件</Text></View>
+        <View style={styles.listingGrid}>
+          {board.requests.slice(0, visibleCount).map((item) => (
+            <HomeRequestCard key={item.id} grid item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
+          ))}
+        </View>
+        {visibleCount < board.requests.length ? <Text style={styles.note}>下へ進むと、続きの案件が表示されます。</Text> : null}
       </>}
 
       {panel === 'recommend' && <>
@@ -169,11 +169,20 @@ function BannerCarousel({ ads, showPromo, onAd, onPromo }: { ads: AdSlot[]; show
   const slides = ads.length + Number(showPromo);
   const [index, setIndex] = useState(0);
   const bannerWidth = width - 32;
+  const scroller = useRef<ScrollView>(null);
+  const paused = useRef(false);
   useEffect(() => {
     if (slides < 2) return;
-    const timer = setInterval(() => setIndex((current) => (current + 1) % slides), 5000);
+    const timer = setInterval(() => {
+      if (paused.current) return;
+      setIndex((current) => {
+        const next = (current + 1) % slides;
+        scroller.current?.scrollTo({ x: next * bannerWidth, animated: true });
+        return next;
+      });
+    }, 5000);
     return () => clearInterval(timer);
-  }, [slides]);
+  }, [bannerWidth, slides]);
   useEffect(() => {
     const ad = ads[index % Math.max(slides, 1)];
     if (!ad) return;
@@ -189,23 +198,45 @@ function BannerCarousel({ ads, showPromo, onAd, onPromo }: { ads: AdSlot[]; show
   }, [ads, index, slides]);
   if (!slides) return null;
   const activeIndex = index % slides;
-  const ad = ads[activeIndex];
+  const pages = [
+    ...ads.map((ad) => ({ key: ad.id, ad })),
+    ...(showPromo ? [{ key: 'promo', ad: null as AdSlot | null }] : []),
+  ];
   return (
     <View>
-      {!ad ? (
-        <Pressable onPress={onPromo} accessibilityLabel="この枠に広告を出稿できます">
-          <Image source={{ uri: `${apiBaseUrl}/banners/top-ad.webp` }} style={[styles.promo, { width: bannerWidth }]} contentFit="cover" alt="ここに広告を出稿できます" />
-        </Pressable>
-      ) : (
-        <Pressable accessibilityRole="button" accessibilityLabel={`広告の詳細：${ad.title || ad.memberCompany || ad.memberName}`} onPress={() => onAd(ad)} style={{ width: bannerWidth }}>
-          <AdBannerView title={ad.title} description={ad.description} imageUrl={ad.imageUrl} by={ad.memberCompany || ad.memberName} />
-        </Pressable>
-      )}
-      <View style={styles.dots}>
-        {Array.from({ length: slides }, (_, dot) => (
-          <Pressable key={dot} onPress={() => setIndex(dot)} style={[styles.dot, dot === activeIndex && styles.dotOn]} accessibilityLabel={`${dot + 1}枚目`} />
+      <ScrollView
+        ref={scroller}
+        horizontal
+        pagingEnabled
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator={false}
+        scrollEnabled={slides > 1}
+        onScrollBeginDrag={() => { paused.current = true; }}
+        onMomentumScrollEnd={(event) => {
+          const next = Math.round(event.nativeEvent.contentOffset.x / Math.max(bannerWidth, 1));
+          setIndex(Math.max(0, Math.min(slides - 1, next)));
+          paused.current = false;
+        }}
+      >
+        {pages.map((page) => (
+          <View key={page.key} style={{ width: bannerWidth }}>
+            {!page.ad ? (
+              <Pressable onPress={onPromo} accessibilityLabel="この枠に広告を出稿できます">
+                <Image source={{ uri: `${apiBaseUrl}/banners/top-ad.webp` }} style={[styles.promo, { width: bannerWidth }]} contentFit="cover" alt="ここに広告を出稿できます" />
+              </Pressable>
+            ) : (
+              <Pressable accessibilityRole="button" accessibilityLabel={`広告の詳細：${page.ad.title || page.ad.memberCompany || page.ad.memberName}`} onPress={() => onAd(page.ad!)} style={{ width: bannerWidth }}>
+                <AdBannerView title={page.ad.title} description={page.ad.description} imageUrl={page.ad.imageUrl} by={page.ad.memberCompany || page.ad.memberName} />
+              </Pressable>
+            )}
+          </View>
         ))}
-      </View>
+      </ScrollView>
+      {slides > 1 && <View style={styles.dots}>
+        {Array.from({ length: slides }, (_, dot) => (
+          <Pressable key={dot} onPress={() => { setIndex(dot); scroller.current?.scrollTo({ x: dot * bannerWidth, animated: true }); }} style={[styles.dot, dot === activeIndex && styles.dotOn]} accessibilityLabel={`${dot + 1}枚目`} />
+        ))}
+      </View>}
     </View>
   );
 }
@@ -274,6 +305,7 @@ const styles = StyleSheet.create({
   emptyHeart: { color: '#C5D0DE', fontSize: 22 },
   emptyTitle: { color: AppColors.ink, fontSize: 14, fontWeight: '800' },
   lead: { color: '#30425F', fontSize: 14, lineHeight: 22 },
+  listingGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   genre: { width: '25%', alignItems: 'center', gap: 4, marginBottom: 14 },
   genreIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 14, backgroundColor: '#fff' },

@@ -38,7 +38,7 @@ for(const points of [[[80,100]],[[100,180],[20,180]],[[80,180]],[[20,100],[100,1
  f.down();f.move(20,100,{pointerId:2});f.up(20,100,{pointerId:2});assert.deepEqual(f.changes,[]);f.up(101,100);assert.equal(f.click(),false);
 }
 {
- const f=fixture();f.down(100,100,{pointerType:'mouse'});f.move(20,100,{pointerType:'mouse'});f.up(20,100,{pointerType:'mouse'});assert.deepEqual(f.changes,[]);assert.equal(f.click(),false);
+ const f=fixture();f.down(100,100,{pointerType:'mouse'});f.move(20,100,{pointerType:'mouse'});f.up(20,100,{pointerType:'mouse'});assert.deepEqual(f.changes,[1]);assert.equal(f.click(),true);
  f.down();f.move(20,100);f.up(20,100);assert.equal(f.click(0),false,'キーボードからの操作は妨げない');
 }
 {

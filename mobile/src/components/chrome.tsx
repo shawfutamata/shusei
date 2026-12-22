@@ -33,11 +33,11 @@ export function AppHeader({ searchActive = false, searchBorderless = false }: { 
   );
 }
 
-export function Screen({ children, refreshControl, header = false, searchActive = false, searchBorderless = false }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; searchActive?: boolean; searchBorderless?: boolean }>) {
+export function Screen({ children, refreshControl, header = false, searchActive = false, searchBorderless = false, onScroll }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; searchActive?: boolean; searchBorderless?: boolean; onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => void }>) {
   return (
     <SafeAreaView style={styles.safe}>
       {header && <AppHeader searchActive={searchActive} searchBorderless={searchBorderless} />}
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} refreshControl={refreshControl}>{children}</ScrollView>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} refreshControl={refreshControl} onScroll={onScroll} scrollEventThrottle={16}>{children}</ScrollView>
     </SafeAreaView>
   );
 }
@@ -54,19 +54,22 @@ export function PageHeading({ eyebrow, title, action }: { eyebrow?: string; titl
   );
 }
 
-export function BackBar({ title, onBack, iconOnly = false }: { title: string; onBack?: () => void; iconOnly?: boolean }) {
+export function BackBar({ title, onBack, iconOnly = false, right }: { title: string; onBack?: () => void; iconOnly?: boolean; right?: React.ReactNode }) {
   const backButton = (
-    <Pressable style={iconOnly ? styles.backIconButton : undefined} onPress={onBack ?? (() => router.back())}
-      hitSlop={iconOnly ? undefined : 8} accessibilityRole="button" accessibilityLabel="戻る"
-      accessibilityHint={iconOnly ? `${title}から前の画面に戻ります` : undefined}>
+    <Pressable style={styles.backIconButton} onPress={onBack ?? (() => router.back())}
+      accessibilityRole="button" accessibilityLabel="戻る"
+      accessibilityHint={`${title}から前の画面に戻ります`}>
       <Ionicons name="chevron-back" size={26} color={AppColors.ink} accessible={false} />
     </Pressable>
   );
-  if (iconOnly) return backButton;
   return (
-    <View style={styles.backBar}>
-      {backButton}
-      <Text style={styles.backTitle} numberOfLines={1}>{title}</Text>
+    <View>
+      <View style={styles.backBar}>
+        {backButton}
+        <View style={{ flex: 1 }} />
+        {right}
+      </View>
+      {!iconOnly && !!title && <Text style={styles.backTitle} accessibilityRole="header">{title}</Text>}
     </View>
   );
 }
@@ -143,9 +146,9 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   eyebrow: { color: AppColors.blue, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
-  backBar: { minHeight: 52, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 4, borderBottomWidth: 1, borderBottomColor: AppColors.line, backgroundColor: '#fff' },
-  backIconButton: { alignSelf: 'flex-start', marginLeft: 8, minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  backTitle: { flex: 1, color: AppColors.ink, fontSize: 17, fontWeight: '800' },
+  backBar: { minHeight: 48, marginLeft: -8, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent' },
+  backIconButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  backTitle: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
   empty: { padding: 22, gap: 6, alignItems: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: '#CBD5E1', borderRadius: 14, backgroundColor: '#fff' },
   emptyTitle: { color: AppColors.ink, fontSize: 15, fontWeight: '800', textAlign: 'center' },
   emptyText: { color: AppColors.muted, fontSize: 13, lineHeight: 20, textAlign: 'center' },

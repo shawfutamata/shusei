@@ -11,8 +11,6 @@ import { ownerDashboardHref } from './owner-dashboard';
 import {memberLoginPath} from './auth-return';
 import { requestLinkPath } from './request-link';
 import { getPublicRequestTeaser, RequestPublicPreview } from './request-public-preview';
-import { jstDate } from './gacha';
-import { isUnlimitedListingDeadline } from './listing-deadline';
 import { recordProductEvent } from '@/db/product-events';
 
 export const metadata = {
@@ -59,7 +57,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const validTarget=target.length<=160&&/^[a-zA-Z0-9_-]+$/.test(target);
   const initialMemberId=!requestId&&!contact&&validTarget?member||'':'';
   const initialPost=!requestId&&!validTarget&&action==='post';
-  const today = jstDate();
-  const initialRequest = requestId && initialTab !== 'profile' ? requests.find((r) => r.id === requestId && r.status === 'open' && /^\d{4}-\d{2}-\d{2}$/.test(r.deadline) && (isUnlimitedListingDeadline(r.deadline) || r.deadline >= today)) ?? null : null;
+  const initialRequest = requestId && initialTab !== 'profile' ? (requests.find((r) => r.id === requestId) ?? null) : null;
   return <BoardClient dashboardHref={ownerDashboardHref(access.user.email, isAdminEmail)} initialRequest={initialRequest} initialRequestUnavailable={Boolean(requestId && !initialRequest && initialTab !== 'profile')} initialMemberId={initialMemberId} initialPost={initialPost} canManageMeetings={isAdminEmail(access.user.email)} initialRequests={requests} initialStats={stats} initialAds={ads} userName={access.user.displayName} adReturn={adReturn} initialTab={initialTab} />;
 }

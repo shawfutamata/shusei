@@ -2,8 +2,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import type { BoardRequest } from '@/lib/api';
-import { budgetText, daysLeft, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
-import { listingDaysLeftLabel } from '@/lib/listing-deadline';
+import { budgetText, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
+import { listingCardStatusLabel } from '@/lib/listing-deadline';
 
 export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite }: {
   item: BoardRequest; favorite?: boolean; highlighted?: boolean;
@@ -22,7 +22,7 @@ export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite }:
               {isNewPost(item.createdAt) && open && <Text style={styles.fresh}>NEW</Text>}
             </View>
             <View style={styles.actions}>
-              <Text style={[styles.deadline, !open && styles.ended]}>{open ? listingDaysLeftLabel(item.deadline, daysLeft(item.deadline)) : '募集終了'}</Text>
+              <Text style={[styles.deadline, !open && styles.ended]}>{listingCardStatusLabel(item)}</Text>
               <Pressable style={[styles.heart, favorite && styles.heartOn]} onPress={onFavorite} hitSlop={8} accessibilityLabel={favorite ? 'お気に入りから外す' : 'お気に入りに保存'}>
                 <Text style={{ color: favorite ? '#EF4F72' : '#A6B0BF', fontSize: 15 }}>♥</Text>
               </Pressable>
@@ -53,7 +53,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   main: { flex: 1, minWidth: 0 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  badges: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  badges: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   kind: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6, fontSize: 10, fontWeight: '800' },
   project: { color: '#0F5FC4', backgroundColor: '#EAF1FF' },
   collab: { color: '#087E8B', backgroundColor: '#E4F7F9' },

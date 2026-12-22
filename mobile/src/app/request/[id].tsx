@@ -38,12 +38,15 @@ export default function RequestDetailScreen() {
   }
   return (
     <Screen>
-      <BackBar title="案件の詳細" iconOnly />
+      <BackBar title="案件の詳細" iconOnly right={
+        <Pressable onPress={() => board.toggleFavorite(current.id)} accessibilityRole="button" accessibilityLabel={favorite ? 'お気に入りから外す' : 'お気に入りに保存'}>
+          <Text style={styles.heart}>{favorite ? '♥ 保存済み' : '♡ お気に入り'}</Text>
+        </Pressable>
+      } />
       <Text style={styles.meta}>{current.authorName}さんの案件です。</Text>
       <View style={styles.row}>
         <Text style={styles.kind}>{intent.label}</Text>
         {current.sample && <Text style={styles.kind}>サンプル</Text>}
-        <Pressable onPress={() => board.toggleFavorite(current.id)}><Text style={styles.heart}>{favorite ? '♥ 保存済み' : '♡ お気に入り'}</Text></Pressable>
       </View>
       <Text style={styles.title} accessibilityRole="header">{current.title}</Text>
       {!current.sample && isOpenRequest(current) && <Pressable onPress={() => { Clipboard.setStringAsync(`${serviceUrl}/?request=${encodeURIComponent(current.id)}`).then(() => setCopied(true)); }}><Text style={styles.link}>{copied ? 'コピーしました' : '案件URLをコピー'}</Text></Pressable>}
@@ -53,7 +56,7 @@ export default function RequestDetailScreen() {
       <View style={styles.facts}>
         <Fact label="予算" value={budgetText(item)} />
         <Fact label="希望エリア" value={current.area || '指定なし'} />
-        <Fact label="期限" value={listingDeadlineLabel(current.deadline)} />
+        <Fact label="募集期限" value={listingDeadlineLabel(current.deadline)} />
         <Fact label="状態" value={isOpenRequest(item) ? '募集中' : '募集終了'} />
       </View>
       <View style={styles.tags}>{current.industryTags.map((tag) => <Text key={tag} style={styles.tag}>{tag}</Text>)}</View>

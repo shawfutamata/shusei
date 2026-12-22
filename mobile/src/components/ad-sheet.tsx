@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AdBannerView } from '@/components/cards';
 import { AppColors } from '@/constants/app';
-import { industryCatalog } from '@/constants/industries';
-import { adHistoryApi, adOfferApi, type AdCalendarDay, type AdDay, type AdOfferInfo, type AdSlot } from '@/lib/api';
+import { getIndustryGroup, industryCatalog } from '@/constants/industries';
+import { adHistoryApi, adOfferApi, draftApi, type AdCalendarDay, type AdDay, type AdOfferInfo, type AdSlot } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
 import { adTone, formatDay, formatRange, placementName, shiftDate } from '@/lib/board-view';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
@@ -13,7 +13,14 @@ import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 const MIN_DAYS = 2;
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
-export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; description?: string } | null; onClose: () => void }) {
+function inclusiveDays(start: string, endDate: string) {
+  const from = Date.parse(`${start}T00:00:00Z`);
+  const to = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return 0;
+  return Math.round((to - from) / 86400000) + 1;
+}
+
+export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; description?: string; draftId?: string } | null; onClose: () => void }) {
   const board = useBoard();
   const canAcceptNew = mobileAdIntakeAllowed(board.stats);
   const by = board.stats?.company || board.stats?.displayName || '';
@@ -29,7 +36,9 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
   const [image, setImage] = useState('');
   const [industry, setIndustry] = useState('');
   const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
   const [days, setDays] = useState(30);
+  const [draftId, setDraftId] = useState(seed?.draftId ?? '');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<AdSlot | null>(null);
   const [reportId, setReportId] = useState('');
@@ -62,19 +71,42 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
       setDays((current) => Math.max(MIN_DAYS, Math.min(current, next.maxDays || 30)));
       const first = (next.calendars.banner ?? []).find((day) => day.remaining > 0);
       setStart(first?.date ?? '');
+      if (first?.date) {
+        const span = Math.max(MIN_DAYS, Math.min(30, next.maxDays || 30));
+        setDays(span);
+        setEnd(shiftDate(first.date, span - 1));
+      }
+      const ownIndustry = board.stats?.industries?.[0] || '';
+      if (ownIndustry) setIndustry(getIndustryGroup(ownIndustry)?.name ?? '');
       if (!openedWith?.title && !openedWith?.description && next.eligible && next.slots.length === 0) setFlow(true);
+      if (openedWith?.draftId) {
+        draftApi.list('ad').then((result) => {
+          const found = result.drafts.find((item) => item.id === openedWith.draftId);
+          if (!found || !alive) return;
+          const payload = found.payload;
+          setTitle(String(payload.title ?? openedWith.title ?? ''));
+          setDescription(String(payload.description ?? openedWith.description ?? ''));
+          setLinkUrl(String(payload.linkUrl ?? ''));
+          if (typeof payload.placement === 'string') setPlacement(payload.placement);
+          if (typeof payload.industry === 'string') setIndustry(payload.industry);
+          if (typeof payload.start === 'string') setStart(payload.start);
+          if (typeof payload.end === 'string') setEnd(payload.end);
+          if (typeof payload.days === 'number') setDays(payload.days);
+          setFlow(true);
+        }).catch(() => undefined);
+      }
     }).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : '読み込めませんでした。'); });
     return () => { alive = false; };
-  }, []);
+  }, [board.stats?.industries]);
 
   const calendar = useMemo(() => info?.calendars[placement] ?? [], [info, placement]);
   const current = info?.placements.find((item) => item.key === placement) ?? info?.placements[0];
-  const end = start ? shiftDate(start, days - 1) : '';
   const periodOpen = useMemo(() => {
-    if (!start) return false;
+    if (!start || !end) return false;
+    const span = inclusiveDays(start, end);
     const inRange = calendar.filter((day) => day.date >= start && day.date <= end);
-    return inRange.length === days && inRange.every((day) => day.remaining > 0);
-  }, [calendar, days, end, start]);
+    return span >= MIN_DAYS && inRange.length === span && inRange.every((day) => day.remaining > 0);
+  }, [calendar, end, start]);
 
   async function pickImage(setter: (uri: string) => void) {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -115,6 +147,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
         Alert.alert('掲載を受け付けられませんでした', '掲載状況を読み直してお試しください。');
         return;
       }
+      if (draftId) await draftApi.remove(draftId).catch(() => undefined);
       Alert.alert('申し込みました', '掲載を受け付けました。');
       setFlow(false);
       setStep(0);
@@ -290,7 +323,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                         const fromToday = Boolean(first && daysOf[0] && first.date === daysOf[0].date);
                         const picked = placement === item.key;
                         return (
-                          <Pressable key={item.key} style={[styles.place, picked && styles.placeOn]} onPress={() => { setPlacement(item.key); const openDay = (info.calendars[item.key] ?? []).find((day) => day.remaining > 0); setStart(openDay?.date ?? ''); }} accessibilityRole="button" accessibilityState={{ selected: picked }}>
+                          <Pressable key={item.key} style={[styles.place, picked && styles.placeOn]} onPress={() => { setPlacement(item.key); const openDay = (info.calendars[item.key] ?? []).find((day) => day.remaining > 0); setStart(openDay?.date ?? ''); setEnd(openDay?.date ? shiftDate(openDay.date, days - 1) : ''); }} accessibilityRole="button" accessibilityState={{ selected: picked }}>
                             <PlacementDemo placement={item.key} />
                             <View style={{ flex: 1, gap: 3 }}>
                               <Text style={styles.placeTitle}>{item.name}　<Text style={styles.placeSlots}>{item.slots}枠</Text></Text>
@@ -300,7 +333,10 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                                 <Text style={styles.fitLabel}>こんな人におすすめ</Text>
                                 <Text style={styles.fit}>{item.fit}</Text>
                               </View>
-                              <Text style={[styles.remain, !first && styles.remainFull]}>{!first ? 'ただいま満枠です' : fromToday ? `${item.slots}枠のうち 残り${first.remaining}枠` : `${formatDay(first.date)}から 残り${first.remaining}枠`}</Text>
+                              <View style={[styles.remainBox, !first && styles.remainFullBox]}>
+                                <Text style={[styles.remain, !first && styles.remainFull]}>{!first ? 'ただいま満枠です' : `残り ${first.remaining}枠`}</Text>
+                                {!!first && <Text style={styles.remainNote}>{fromToday ? '今日から出せます' : `${formatDay(first.date)}から出せます`}</Text>}
+                              </View>
                             </View>
                           </Pressable>
                         );
@@ -323,20 +359,18 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                       <Text style={styles.previewLabel}>掲載イメージ</Text>
                       <AdBannerView title={title} description={description} imageUrl={image} by={by} radius={12} />
                       <View style={styles.industryBox}>
-                        <Text style={styles.fieldLabel}>{placement === 'list' ? 'どの業種の方に出しますか（任意）' : '特に届けたい業種（任意）'}</Text>
+                        <Text style={styles.fieldLabel}>届けたい業種（任意）</Text>
                         <View style={styles.tags}>
                           <Pressable style={[styles.tag, industry === '' && styles.tagOn]} onPress={() => setIndustry('')}>
-                            <Text style={[styles.tagText, industry === '' && styles.tagTextOn]}>{placement === 'list' ? 'すべての業種の方に出す' : '業種を選ばない'}</Text>
+                            <Text style={[styles.tagText, industry === '' && styles.tagTextOn]}>指定しない</Text>
                           </Pressable>
                           {industryCatalog.map((group) => (
                             <Pressable key={group.name} style={[styles.tag, industry === group.name && styles.tagOn]} onPress={() => setIndustry(group.name)}>
-                              <Text style={[styles.tagText, industry === group.name && styles.tagTextOn]}>{placement === 'list' ? `${group.name}の方にだけ出す` : `${group.name}の方に先に出す`}</Text>
+                              <Text style={[styles.tagText, industry === group.name && styles.tagTextOn]}>{group.name}</Text>
                             </Pressable>
                           ))}
                         </View>
-                        <Text style={styles.note}>{placement === 'list'
-                          ? '業種を選ぶと、その業種を登録している方にだけ出ます。届く人数は減りますが、その業種の方に確実に当たります。'
-                          : 'バナーはどちらを選んでも会員全員に出ます。業種を選ぶと、その業種を登録している方の画面で先のほうに回ります。届く人数は減りません。'}</Text>
+                        <Text style={styles.note}>選んだ業種の方に先に出します。対象の方がいなければ、ほかの方にも出します。</Text>
                       </View>
                       <View style={styles.nav}>
                         <Pressable style={styles.backBtn} onPress={() => setStep(0)}><Text style={styles.backBtnText}>戻る</Text></Pressable>
@@ -348,19 +382,25 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
 
                     {step === 2 && <>
                       <Text style={styles.stepTitle}>掲載期間</Text>
-                      <Text style={styles.note}>カレンダーから掲載開始日を選び、掲載日数をご指定ください。{placementName(placement)}は同一期間に{current?.slots}枠までです。</Text>
-                      <Calendar days={calendar} start={start} span={days} onPick={setStart} />
-                      <Text style={styles.fieldLabel}>掲載日数（{MIN_DAYS}〜{info.maxDays}日）</Text>
-                      <View style={styles.dayRow}>
-                        <Pressable style={styles.dayBtn} onPress={() => setDays((value) => Math.max(MIN_DAYS, value - 1))} accessibilityLabel="掲載日数を1日減らす"><Text style={styles.dayBtnText}>−</Text></Pressable>
-                        <Text style={styles.dayCount}>{days}日</Text>
-                        <Pressable style={styles.dayBtn} onPress={() => setDays((value) => Math.min(info.maxDays, value + 1))} accessibilityLabel="掲載日数を1日増やす"><Text style={styles.dayBtnText}>＋</Text></Pressable>
-                      </View>
+                      <Text style={styles.note}>カレンダーで開始日と終了日を選ぶと、その期間に絞れます。{placementName(placement)}は同一期間に{current?.slots}枠までです。</Text>
+                      <Calendar days={calendar} start={start} end={end} onPick={(date) => {
+                        if (!start || (start && end && start !== end)) {
+                          setStart(date); setEnd(''); setDays(MIN_DAYS); return;
+                        }
+                        const nextStart = date < start ? date : start;
+                        const nextEnd = date < start ? start : date;
+                        const span = inclusiveDays(nextStart, nextEnd);
+                        if (span < MIN_DAYS) { setStart(date); setEnd(''); return; }
+                        if (span > info.maxDays) return;
+                        setStart(nextStart); setEnd(nextEnd); setDays(span);
+                      }} />
                       <Text style={[styles.note, start && !periodOpen && styles.remainFull]}>{!start
-                        ? 'カレンダーから掲載開始日をお選びください'
-                        : periodOpen
-                          ? `掲載期間　${formatRange(start, end)}`
-                          : 'ご指定の期間に満枠の日が含まれています。掲載日数を短くするか、開始日を変更してください'}</Text>
+                        ? '開始日を選んでください'
+                        : !end
+                          ? '続けて終了日を選んでください'
+                          : periodOpen
+                            ? `掲載期間　${formatRange(start, end)}（${days}日）`
+                            : 'ご指定の期間に満枠の日が含まれています。開始日か終了日を変えてください'}</Text>
                       <View style={styles.nav}>
                         <Pressable style={styles.backBtn} onPress={() => setStep(1)}><Text style={styles.backBtnText}>戻る</Text></Pressable>
                         <Pressable style={[styles.next, (!start || !periodOpen) && styles.disabled]} disabled={!start || !periodOpen} onPress={() => setStep(3)}><Text style={styles.nextText}>次へ：内容のご確認</Text></Pressable>
@@ -372,10 +412,17 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                       <Text style={styles.note}>指定した期間に掲載されます。</Text>
                       <AdBannerView title={title} description={description} imageUrl={image} by={by} radius={12} />
                       <View style={styles.check}>
-                        <Check label="掲載枠" value={`${placementName(placement)}`} note={`${current?.slots}枠のうち1枠／${placement === 'list' ? (industry ? `${industry}の方にだけ` : 'すべての業種の方に') : `会員全員に${industry ? `（${industry}の方に先に）` : ''}`}`} />
+                        <Check label="掲載枠" value={`${placementName(placement)}`} note={`${current?.slots}枠のうち1枠／${industry ? `${industry}の方に先に` : 'すべての業種の方に'}`} />
                         <Check label="掲載期間" value={start ? formatRange(start, end) : ''} note={`${days}日間`} />
                         <Check label="リンク先" value={linkUrl ? linkUrl.replace(/^https?:\/\//, '') : '設定なし'} />
                       </View>
+                      <Pressable style={styles.backBtn} disabled={busy} onPress={() => {
+                        setBusy(true);
+                        draftApi.save({ id: draftId || undefined, kind: 'ad', payload: { placement, title, description, linkUrl, industry, start, end, days } })
+                          .then((result) => { setDraftId(result.draft.id); Alert.alert('下書きを保存しました', 'あとから「自分の投稿」で続きを書けます。'); })
+                          .catch((cause) => Alert.alert('下書きを保存できませんでした', cause instanceof Error ? cause.message : ''))
+                          .finally(() => setBusy(false));
+                      }}><Text style={styles.backBtnText}>下書き保存</Text></Pressable>
                       <View style={styles.nav}>
                         <Pressable style={styles.backBtn} onPress={() => setStep(2)}><Text style={styles.backBtnText}>戻る</Text></Pressable>
                         <Pressable style={[styles.next, (busy || !periodOpen) && styles.disabled]} disabled={busy || !periodOpen} onPress={submit} accessibilityRole="button">
@@ -443,7 +490,7 @@ function PlacementDemo({ placement }: { placement: string }) {
   );
 }
 
-function Calendar({ days, start, span, onPick }: { days: AdCalendarDay[]; start: string; span: number; onPick: (date: string) => void }) {
+function Calendar({ days, start, end, onPick }: { days: AdCalendarDay[]; start: string; end: string; onPick: (date: string) => void }) {
   const months = useMemo(() => {
     const grouped = new Map<string, AdCalendarDay[]>();
     for (const day of days) {
@@ -456,7 +503,6 @@ function Calendar({ days, start, span, onPick }: { days: AdCalendarDay[]; start:
   const [page, setPage] = useState(startIndex);
   const at = Math.min(page, Math.max(months.length - 1, 0));
   const [month, entries] = months[at] ?? ['', []];
-  const end = start ? shiftDate(start, span - 1) : '';
   if (!entries.length) return null;
   const pad = new Date(`${entries[0].date}T00:00:00Z`).getUTCDay();
   const cells: Array<AdCalendarDay | null> = [...Array.from({ length: pad }, () => null), ...entries];
@@ -606,7 +652,10 @@ const styles = StyleSheet.create({
   fitBoxOn: { backgroundColor: '#fff' },
   fitLabel: { color: '#1478D6', fontSize: 10, fontWeight: '900' },
   fit: { color: '#22324A', fontSize: 11, fontWeight: '700' },
-  remain: { marginTop: 3, color: '#1C7A45', fontSize: 12, fontWeight: '800' },
+  remain: { color: '#0B4A9E', fontSize: 16, fontWeight: '900' },
+  remainBox: { marginTop: 6, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#EAF3FF' },
+  remainFullBox: { backgroundColor: '#FDECEC' },
+  remainNote: { marginTop: 2, color: '#315FA4', fontSize: 12, fontWeight: '700' },
   remainFull: { color: '#B42318' },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   backBtn: { minHeight: 52, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 11, backgroundColor: '#fff' },

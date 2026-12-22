@@ -1,12 +1,14 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { EmptyState, PageHeading, PrimaryButton, Screen } from '@/components/chrome';
 import { RequestForm } from '@/components/request-form';
 import { requestQuotaReached } from '@/lib/request-quota';
 import { useBoard } from '@/lib/board-store';
-import { apiBaseUrl, safetyApi } from '@/lib/api';
+import { apiBaseUrl, draftApi, safetyApi } from '@/lib/api';
+import type { RequestDraft } from '@/components/request-form';
+import { workIntentFor } from '@/lib/board-view';
 import { serviceUrl } from '@/constants/brand';
 
 export default function CreateScreen() {
@@ -17,6 +19,26 @@ export default function CreateScreen() {
   const agreed = agreedNow || Boolean(board.stats?.termsAgreedAt);
   const [agreeChecked, setAgreeChecked] = useState(false);
   const [agreeError, setAgreeError] = useState('');
+  const { draftId } = useLocalSearchParams<{ draftId?: string }>();
+  const [draftInitial, setDraftInitial] = useState<Partial<RequestDraft> | undefined>();
+  useEffect(() => {
+    if (!draftId) return;
+    draftApi.list('request').then((result) => {
+      const found = result.drafts.find((item) => item.id === draftId);
+      if (!found) return;
+      const payload = found.payload;
+      setDraftInitial({
+        intent: workIntentFor(payload.intent),
+        title: String(payload.title ?? ''),
+        description: String(payload.description ?? ''),
+        budgetBand: String(payload.budgetBand ?? ''),
+        budgetLabel: String(payload.budgetLabel ?? ''),
+        area: String(payload.area ?? ''),
+        industryTags: Array.isArray(payload.industryTags) ? payload.industryTags.filter((item): item is string => typeof item === 'string') : [],
+        deadline: String(payload.deadline ?? ''),
+      });
+    }).catch(() => undefined);
+  }, [draftId]);
   if (limited && board.stats) return (
     <Screen header>
       <PageHeading eyebrow="POST" title="こんな人を探しています" />
@@ -40,7 +62,7 @@ export default function CreateScreen() {
     <Screen header>
       <PageHeading eyebrow="POST" title="こんな人を探しています" />
       <Text style={{ color: '#4A5C76', fontSize: 14, lineHeight: 22 }}>ひとことで大丈夫です。「〇〇できる方いませんか」だけでも出せます。</Text>
-      <RequestForm level={board.stats?.level ?? 1} photoLimit={photoLimit} onDone={() => { void board.refresh(); router.navigate('/(tabs)'); }} />
+      <RequestForm key={`${draftId || 'new'}-${draftInitial ? 'ready' : 'blank'}`} initial={draftInitial} draftId={typeof draftId === 'string' ? draftId : undefined} level={board.stats?.level ?? 1} photoLimit={photoLimit} onDone={() => { void board.refresh(); router.navigate('/(tabs)'); }} />
     </Screen>
   );
 }

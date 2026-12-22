@@ -48,7 +48,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({ error: blockedPost }, { status: 400 });
   }
   const filledBand = budgetBand || 'negotiable';
-  const filledDeadline = /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? deadline : defaultDeadline();
+  const filledDeadline = /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? deadline : '9999-12-31';
 
   // 写真は選び直したときだけ送られてくる。触らなければ今のものが残る。
   const images: RequestImageUpload[] = [];
@@ -116,11 +116,4 @@ function cleanIndustries(value: unknown, max: number) {
 
 function clean(value: unknown, max: number) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
-}
-
-/** 期限を決めていないときの既定。投稿のとき（app/api/board）と同じ30日後。 */
-function defaultDeadline() {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() + 30);
-  return date.toISOString().slice(0, 10);
 }

@@ -53,7 +53,7 @@ export default function useBannerSwipe(onSwipe: (direction: number) => void) {
           return;
         }
         suppressClick.current = false;
-        if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+        if (event.pointerType !== 'touch' && event.pointerType !== 'pen' && event.pointerType !== 'mouse') return;
         gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, axis: null };
         setInteracting(true);
       },
