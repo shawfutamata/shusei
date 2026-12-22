@@ -4,6 +4,7 @@ export function matchesRequestKeyword(item: {
   description: string;
   area?: string;
   industryTags?: readonly string[];
+  keywords?: readonly string[];
   authorName?: string;
   authorCompany?: string;
   authorBusinessArea?: string;
@@ -12,7 +13,7 @@ export function matchesRequestKeyword(item: {
   if (!needle) return true;
   const haystack = [
     item.title, item.description, item.area ?? '', item.authorName ?? '',
-    item.authorCompany ?? '', item.authorBusinessArea ?? '', ...(item.industryTags ?? []),
+    item.authorCompany ?? '', item.authorBusinessArea ?? '', ...(item.industryTags ?? []), ...(item.keywords ?? []),
   ].join('\n').normalize('NFKC').toLowerCase();
   return haystack.includes(needle);
 }

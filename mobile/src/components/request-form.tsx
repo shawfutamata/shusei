@@ -13,6 +13,7 @@ import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 import { canPostVideo, descriptionLimit, PHOTO_LIMIT_TOP, workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
+import { MAX_REQUEST_KEYWORD_LENGTH, MAX_REQUEST_KEYWORDS, hasIndustryControlCharacter, normalizeIndustryKeyword, parseRequestKeywords } from '@/lib/industry-keywords';
 
 const postingRule = '皆さまが安心して利用できる場を守るため、宗教・ネットワークビジネスへの勧誘、外部コミュニティへの誘導、ほかの会員を不安・不快にさせる行為は禁止です。';
 
@@ -24,14 +25,17 @@ export type RequestDraft = {
   budgetLabel: string;
   area: string;
   industryTags: string[];
+  keywords: string[];
   deadline: string;
   status: 'open' | 'closed';
 };
 
-const emptyDraft: RequestDraft = { intent: 'offer-work', title: '', description: '', budgetBand: '', budgetLabel: '', area: '', industryTags: [], deadline: '', status: 'open' };
+const emptyDraft: RequestDraft = { intent: 'offer-work', title: '', description: '', budgetBand: '', budgetLabel: '', area: '', industryTags: [], keywords: [], deadline: '', status: 'open' };
 
 export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1, onDone }: { initial?: Partial<RequestDraft>; requestId?: string; draftId?: string; photoLimit: number; level?: number; onDone: () => void }) {
-  const [draft, setDraft] = useState<RequestDraft>({ ...emptyDraft, ...initial });
+  const [draft, setDraft] = useState<RequestDraft>({ ...emptyDraft, ...initial, keywords: initial?.keywords ?? [] });
+  const [keywordInput, setKeywordInput] = useState('');
+  const [keywordError, setKeywordError] = useState('');
   const [savedDraftId, setSavedDraftId] = useState(draftId ?? '');
   const [detail, setDetail] = useState(Boolean(requestId));
   const [photos, setPhotos] = useState<{ thumb: string; full: string }[]>([]);
@@ -65,11 +69,29 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
     patch({ industryTags: draft.industryTags.includes(value) ? draft.industryTags.filter((item) => item !== value) : draft.industryTags.length >= 3 ? draft.industryTags : [...draft.industryTags, value] });
   }
 
+  function addKeywords(raw = keywordInput) {
+    const incoming = parseRequestKeywords(raw);
+    if (!raw.trim()) { setKeywordError('キーワードを入力してください。'); return draft.keywords; }
+    if (!incoming.length) { setKeywordError(`キーワードは改行せず${MAX_REQUEST_KEYWORD_LENGTH}文字以内で入力してください。`); return draft.keywords; }
+    let next = [...draft.keywords];
+    for (const word of incoming) {
+      if (next.some((item) => normalizeIndustryKeyword(item) === normalizeIndustryKeyword(word))) continue;
+      if (next.length >= MAX_REQUEST_KEYWORDS) { setKeywordError(`キーワードは${MAX_REQUEST_KEYWORDS}個までです。`); patch({ keywords: next }); return next; }
+      next = [...next, word];
+    }
+    patch({ keywords: next });
+    setKeywordInput('');
+    setKeywordError('');
+    return next;
+  }
+
   async function submit() {
     if (!draft.title.trim()) return Alert.alert('入力を確認してください', 'タイトルを入力してください。');
+    const keywords = keywordInput.trim() ? addKeywords(keywordInput) : draft.keywords;
+    if (keywordInput.trim() && (hasIndustryControlCharacter(keywordInput) || parseRequestKeywords(keywordInput).length === 0)) return;
     setBusy(true);
     try {
-      const fields = { intent: draft.intent, title: draft.title.trim(), description: draft.description.trim(), budgetLabel: draft.budgetLabel.trim(), budgetBand: draft.budgetBand, area: draft.area, industryTags: draft.industryTags, deadline: draft.deadline.trim(), ...(requestId ? { status: draft.status } : {}) };
+      const fields = { intent: draft.intent, title: draft.title.trim(), description: draft.description.trim(), budgetLabel: draft.budgetLabel.trim(), budgetBand: draft.budgetBand, area: draft.area, industryTags: draft.industryTags, keywords, deadline: draft.deadline.trim(), ...(requestId ? { status: draft.status } : {}) };
       if (photos.length || video) {
         const body = new FormData();
         Object.entries(fields).forEach(([key, value]) => body.append(key, Array.isArray(value) ? JSON.stringify(value) : value));
@@ -114,6 +136,11 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
         <ChoicePicker label="業種の分類" value={group} onChange={setGroup} options={industryCatalog.map((item) => ({ value: item.name, label: item.name }))} />
         <View style={styles.tags}>{children.map((child) => <Pressable key={child} style={[styles.tag, draft.industryTags.includes(child) && styles.tagOn]} onPress={() => toggleIndustry(child)}><Text style={[styles.tagText, draft.industryTags.includes(child) && styles.tagTextOn]}>{child}</Text></Pressable>)}</View>
         <Text style={styles.hint}>関連する業種は3個まで。選ぶと、その業種の会員にお知らせが届きます。</Text>
+        <TextField label={`具体的なキーワード（任意・${MAX_REQUEST_KEYWORDS}個まで）`} value={keywordInput} onChangeText={(value) => { setKeywordInput(value); setKeywordError(''); }} placeholder="例：動画制作、採用支援" />
+        <Text style={styles.hint}>よりマッチング精度を高めるために、具体的なキーワードをご記入ください。読点（、）やカンマで区切っても追加できます。</Text>
+        <Pressable style={styles.add} onPress={() => addKeywords()}><Text style={styles.addText}>追加する</Text></Pressable>
+        {!!keywordError && <Text style={styles.remove}>{keywordError}</Text>}
+        {draft.keywords.length > 0 && <View style={styles.tags}>{draft.keywords.map((keyword) => <Pressable key={keyword} style={[styles.tag, styles.tagOn]} onPress={() => patch({ keywords: draft.keywords.filter((item) => item !== keyword) })}><Text style={[styles.tagText, styles.tagTextOn]}>{keyword} ×</Text></Pressable>)}</View>}
         <ChoicePicker label="予算（任意）" value={draft.budgetBand} onChange={(budgetBand) => patch({ budgetBand })} options={[{ value: '', label: '選ばない（応相談）' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
         <TextField label="予算のくわしい書き方（任意）" value={draft.budgetLabel} onChangeText={(budgetLabel) => patch({ budgetLabel })} placeholder="例：月額20〜40万円" />
         <ChoicePicker label="希望エリア（任意）" value={draft.area} onChange={(area) => patch({ area })} options={[{ value: '', label: '指定しない' }, ...requestAreaOptions.map((area) => ({ value: area, label: area }))]} />
@@ -140,7 +167,7 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
       </>}
       {!requestId && <Pressable style={styles.add} disabled={busy} onPress={() => {
         setBusy(true);
-        draftApi.save({ id: savedDraftId || undefined, kind: 'request', payload: { ...draft, postAsAd } })
+        draftApi.save({ id: savedDraftId || undefined, kind: 'request', payload: { ...draft, keywords: keywordInput.trim() ? addKeywords(keywordInput) : draft.keywords, postAsAd } })
           .then((result) => { setSavedDraftId(result.draft.id); Alert.alert('下書きを保存しました', 'あとから「自分の投稿」で続きを書けます。'); })
           .catch((error) => Alert.alert('下書きを保存できませんでした', error instanceof Error ? error.message : ''))
           .finally(() => setBusy(false));

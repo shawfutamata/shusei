@@ -21,6 +21,7 @@ export default function EditRequestScreen() {
     budgetLabel: item.budgetLabel,
     area: item.area,
     industryTags: item.industryTags,
+    keywords: item.keywords ?? [],
     deadline: item.deadline,
     status: item.status === 'closed' ? 'closed' : 'open',
   } : undefined;

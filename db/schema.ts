@@ -38,6 +38,7 @@ export const requests = sqliteTable('requests', {
   budgetLabel: text('budget_label').notNull(),
   area: text('area').notNull(),
   industryTags: text('industry_tags').notNull().default('[]'),
+  keywords: text('keywords').notNull().default('[]'),
   deadline: text('deadline').notNull(),
   status: text('status').notNull().default('open'),
   createdAt: text('created_at').notNull(),

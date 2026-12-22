@@ -30,6 +30,7 @@ export type BoardItem = {
   title: string;
   description: string;
   industryTags: string[];
+  keywords?: string[];
   budgetBand: string;
   budgetLabel: string;
   area: string;
@@ -106,17 +107,17 @@ function normalizeKeyword(value: string) {
 }
 
 export function matchingRecommendationKeyword(
-  request: { title: string; description: string; industryTags: readonly string[] },
+  request: { title: string; description: string; industryTags: readonly string[]; keywords?: readonly string[] },
   prefs: RecommendationKeywords,
 ) {
-  const text = [request.title, request.description, ...request.industryTags].map(normalizeKeyword);
+  const text = [request.title, request.description, ...request.industryTags, ...(request.keywords ?? [])].map(normalizeKeyword);
   return [...prefs.collaboration, ...prefs.customer].find((keyword) => keyword && text.some((field) => field.includes(keyword)));
 }
 
 export function recommendBoard<T extends BoardItem>(items: T[], notifyIndustries: readonly string[], keywords: RecommendationKeywords, now = Date.now()) {
   const inGroup = (item: BoardItem) => notifyIndustries.some((industry) =>
     (getIndustryGroup(industry) && matchesIndustry(item.industryTags, getIndustryGroup(industry)!.name))
-    || industryKeywordMatches([item.title, item.description, ...item.industryTags], industry));
+    || industryKeywordMatches([item.title, item.description, ...item.industryTags, ...(item.keywords ?? [])], industry));
   const offerable = items.filter((item) => !item.mine && isOpenRequest(item, now));
   const keywordMatches = new Set(offerable.filter((item) => !item.sample && matchingRecommendationKeyword(item, keywords)).map((item) => item.id));
   const matched = [

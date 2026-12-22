@@ -3055,7 +3055,7 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 /* 今回の画面整理。後ろに書いて、既存の指定より優先させる。 */
 .header-search.is-borderless { border-color:transparent; background:transparent; }
 .mypage-settings { width:48px; height:48px; padding:0; display:grid; place-items:center; border:0; background:transparent; color:#174f8b; cursor:pointer; }
-.mypage-settings svg { width:25px; height:25px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linejoin:round; }
+.mypage-settings svg { width:25px; height:25px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .settings-list { display:grid; gap:8px; }
 .settings-list button, .settings-list a { min-height:48px; padding:0 14px; display:flex; align-items:center; border:1px solid #d7e0ed; border-radius:12px; background:#fff; color:#174f8b; font-size:15px; font-weight:800; text-decoration:none; cursor:pointer; }
 .photo-upload.is-overlay { display:block; width:72px; padding:0; border:0; background:transparent; }
@@ -3073,7 +3073,7 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .chat-pick-plus { font-size:24px; font-weight:800; line-height:1; }
 .chat-bar { align-items:stretch; }
 .chat-pick, .chat-send, .chat-bar textarea { min-height:48px; height:48px; }
-.modal.is-icon-only .modal-top { border:0; background:transparent; display:flex; align-items:center; justify-content:space-between; }
+.modal.is-icon-only .modal-top { display:flex; align-items:center; justify-content:space-between; }
 .modal.is-icon-only .sheet-handle { display:none; }
 .visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .page-back, .modal-back { display:inline-flex; align-items:center; justify-content:center; min-width:48px; min-height:48px; margin:0 0 4px -8px; padding:0; border:0; background:transparent; color:#17233c; font-size:28px; line-height:1; text-decoration:none; cursor:pointer; }
@@ -3122,3 +3122,14 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .detail-heart-header { min-height:44px; padding:0; border:0; background:transparent; color:#ef4f72; font-size:14px; font-weight:800; cursor:pointer; }
 .message-more { margin-top:4px; padding:0; border:0; background:transparent; color:#174f8b; font-size:11px; font-weight:800; cursor:pointer; }
 .owner-tools-row .is-danger { color:#9b3b2f; }
+
+/* モーダルの戻る帯。透過のままだと、スクロールした写真やフォームが「‹」に重なる。
+   帯は白で固定し、本文だけをその下で動かす。案件詳細も投稿フォームも同じ作り。 */
+.modal { display:flex; flex-direction:column; overflow:hidden; padding:0; }
+.modal-top { position:relative; top:auto; flex:0 0 auto; min-height:52px; padding:6px 16px 6px 8px; background:#FFFFFF; border-bottom:1px solid var(--line); }
+.modal-scroll { flex:1 1 auto; min-height:0; overflow:auto; padding:12px 20px calc(var(--nav-h) + 18px + env(safe-area-inset-bottom)); }
+.modal.is-icon-only .modal-top { background:#FFFFFF; border-bottom:1px solid var(--line); }
+.request-keyword-field p { margin:0 0 10px; color:#4a5c76; font-size:13px; line-height:1.6; }
+@media (min-width:481px) {
+  .modal-top { padding-top:10px; min-height:56px; }
+}
