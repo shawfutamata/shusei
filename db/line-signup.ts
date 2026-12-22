@@ -3,6 +3,7 @@ import { ensureDatabase, findInviterByCode, hashMobileSecret } from './data';
 import { ensureMeetings } from './meetings';
 import { randomLineSecret } from '@/app/line-auth';
 import { LINE_DATA_CONSENT_VERSION } from '@/app/line-data-consent';
+import { isMobileAppState } from '@/app/mobile-oauth';
 
 export const LINE_SIGNUP_BROWSER_COOKIE = 'line_signup_browser';
 const DRAFT_LIFETIME = 20 * 60 * 1000;
@@ -10,7 +11,7 @@ const HANDOFF_LIFETIME = 10 * 60 * 1000;
 const existingEmail = 'このメールアドレスは登録済みです。ログイン画面から既存のアカウントでログインしてください。';
 export const LINE_LIFF_HANDOFF_ERROR = 'LINEアプリへの引き継ぎができませんでした。新規会員登録からやり直してください。';
 
-type SignupInput = { name: unknown; email: unknown; invite?: unknown; consent: unknown; lineConsent: unknown; mailConsent?: unknown; draftId?: unknown };
+type SignupInput = { name: unknown; email: unknown; invite?: unknown; consent: unknown; lineConsent: unknown; mailConsent?: unknown; draftId?: unknown; appState?: unknown };
 export type VerifiedLineSignup = { name: string; email: string; invite: string; mailConsent: boolean; consentVersion: string; consentAt: string };
 
 /** 生のIPを残さず、登録開始を小さな枠で制限する。 */
@@ -28,6 +29,8 @@ export async function startLineSignup(input: SignupInput, browserToken?: string)
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
   const invite = typeof input.invite === 'string' ? input.invite.trim().toUpperCase() : '';
+  const appState = typeof input.appState === 'string' && isMobileAppState(input.appState) ? input.appState : '';
+  if (input.appState !== undefined && input.appState !== '' && !appState) throw new Error('登録を最初からやり直してください。');
   if (!name || name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) throw new Error('お名前を120文字以内で入力してください。');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error('受信できるメールアドレスを入力してください。');
   if (invite.length > 16) throw new Error('紹介リンクが無効です。');
@@ -48,14 +51,15 @@ export async function startLineSignup(input: SignupInput, browserToken?: string)
   const boundBrowser = await browserHash(browser);
   // 確認コードは使わない。入力と同意が揃った時点でLINE本人確認へ進める。
   const saved = await env.DB.prepare(`INSERT INTO line_signup_drafts
-    (id,name,email,invite,mail_consent,consent_version,consent_at,browser_hash,code_hash,code_expires_at,expires_at,requested_at,attempts,verified_at,consumed_at)
-    VALUES(?,?,?,?,?,?,?,?, '',0,?,?,0,?,0)
+    (id,name,email,invite,mail_consent,consent_version,consent_at,browser_hash,code_hash,code_expires_at,expires_at,requested_at,attempts,verified_at,consumed_at,app_state)
+    VALUES(?,?,?,?,?,?,?,?, '',0,?,?,0,?,0,?)
     ON CONFLICT(email) DO UPDATE SET id=excluded.id,name=excluded.name,invite=excluded.invite,mail_consent=excluded.mail_consent,
       consent_version=excluded.consent_version,consent_at=excluded.consent_at,browser_hash=excluded.browser_hash,code_hash='',
-      code_expires_at=0,expires_at=excluded.expires_at,requested_at=excluded.requested_at,attempts=0,verified_at=excluded.verified_at,consumed_at=0
+      code_expires_at=0,expires_at=excluded.expires_at,requested_at=excluded.requested_at,attempts=0,verified_at=excluded.verified_at,consumed_at=0,
+      app_state=excluded.app_state
     WHERE line_signup_drafts.consumed_at=0 RETURNING id`)
     .bind(draftId, name, email, invite, input.mailConsent === true ? 1 : 0, LINE_DATA_CONSENT_VERSION, new Date(now).toISOString(), boundBrowser,
-      now + DRAFT_LIFETIME, now, now).first();
+      now + DRAFT_LIFETIME, now, now, appState).first();
   if (!saved) throw new Error('登録を最初からやり直してください。');
   await env.DB.prepare('DELETE FROM line_signup_handoffs WHERE draft_id=? OR expires_at<=? OR consumed_at>0').bind(draftId, now).run();
   await env.DB.prepare('DELETE FROM line_signup_drafts WHERE expires_at<=?').bind(now).run();
@@ -109,6 +113,14 @@ export function lineSignupTicketFromUrl(url: URL) {
     if (validHandoffTicket(candidate)) return candidate;
   }
   return '';
+}
+
+/** 登録完了前に、下書きへ預けたアプリ照合値だけを読む。Web登録は空文字。 */
+export async function lineSignupAppState(draftId: string) {
+  await ensureDatabase();
+  if (!validId(draftId)) return '';
+  const row = await env.DB.prepare('SELECT app_state AS appState FROM line_signup_drafts WHERE id=?').bind(draftId).first<{ appState: string }>();
+  return row?.appState && isMobileAppState(row.appState) ? row.appState : '';
 }
 
 export function lineSignupStartPath(draftId: string) {

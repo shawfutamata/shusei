@@ -54,13 +54,26 @@ export async function GET(request: Request) {
       return response;
     }catch{return redirectHome(request,'denied',destination);}
   }
-  if(!clientApp && directSignup&&jar.get(GOOGLE_PROFILE_COOKIE)?.value) {
+  if(directSignup&&jar.get(GOOGLE_PROFILE_COOKIE)?.value) {
     try{const started=await startMeetingAccount(account.email,account.name,'direct',jar.get(GOOGLE_PROFILE_COOKIE)!.value);
+      if (clientApp) {
+        if (!mobileState) {
+          await revokeMobileSession(started.token);
+          return redirectToApp({ error: 'failed' });
+        }
+        try {
+          const handoff = await createMobileOAuthHandoff(started.token, started.expiresAt, mobileState);
+          return redirectToApp({ code: handoff, state: mobileState });
+        } catch {
+          await revokeMobileSession(started.token);
+          return redirectToApp({ error: 'failed', state: mobileState });
+        }
+      }
       const response=redirectHome(request,undefined,'/register/complete');
       response.cookies.set(SESSION_COOKIE,started.token,{httpOnly:true,secure:true,sameSite:'lax',path:'/',expires:new Date(started.expiresAt)});
       if (started.newMemberId) response.cookies.set(SIGNUP_HOME_INSTALL_COOKIE, started.newMemberId, signupHomeInstallCookieOptions);
       return response;
-    }catch{return redirectHome(request,undefined,'/register?login=failed');}
+    }catch{return clientApp ? redirectToApp(mobileState ? { error: 'failed', state: mobileState } : { error: 'failed' }) : redirectHome(request,undefined,'/register?login=failed');}
   }
   let session;
   try {

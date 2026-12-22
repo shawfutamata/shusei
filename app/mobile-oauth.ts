@@ -58,6 +58,28 @@ export function redirectToMobileApp(params: { code?: string; state?: string; err
   return response;
 }
 
+/** アプリ起点の新規登録だけが付ける印。通常のWeb登録URLには出さない。 */
+export function mobileSignupAppState(client: string | null, appState: string | null) {
+  return client === 'app' && isMobileAppState(appState ?? '') ? appState! : '';
+}
+
+export function mobileAppReturnPath(params: { code?: string; state?: string; error?: string }) {
+  const location = mobileAuthLocation(params);
+  const query = location.includes('?') ? location.slice(location.indexOf('?')) : '';
+  return `/register/app-return${query}`;
+}
+
+/**
+ * LINE内ブラウザは memberhub:// への自動遷移を止めることがある。
+ * 同じワンタイムコードを載せた案内画面を出し、自動復帰と1タップ復帰の両方を残す。
+ */
+export function redirectToMobileAppReturnPage(request: Request, params: { code?: string; state?: string; error?: string }) {
+  const response = NextResponse.redirect(new URL(mobileAppReturnPath(params), request.url), 303);
+  response.headers.set('Cache-Control', 'no-store');
+  response.headers.set('Referrer-Policy', 'no-referrer');
+  return response;
+}
+
 async function handoffKey() {
   const pepper = env.AUTH_CODE_PEPPER || (import.meta.env.DEV ? 'local-development-pepper' : '');
   if (!pepper) throw new Error('認証用の秘密鍵が未設定です。');

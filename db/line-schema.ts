@@ -53,7 +53,9 @@ export const lineStatements = [
     mail_consent INTEGER NOT NULL DEFAULT 0, consent_version TEXT NOT NULL, consent_at TEXT NOT NULL,
     browser_hash TEXT NOT NULL, code_hash TEXT NOT NULL, code_expires_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL, requested_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
-    verified_at INTEGER NOT NULL DEFAULT 0, consumed_at INTEGER NOT NULL DEFAULT 0
+    verified_at INTEGER NOT NULL DEFAULT 0, consumed_at INTEGER NOT NULL DEFAULT 0,
+    -- アプリ起点の登録だけ照合値を残す。LIFFで元ブラウザのCookieが消えても、完了後にアプリへ戻す。
+    app_state TEXT NOT NULL DEFAULT ''
   )`,
   // LINEアプリへ切り替わると元ブラウザのCookieが届かない。平文チケットは渡さずハッシュだけ残す。
   `CREATE TABLE IF NOT EXISTS line_signup_handoffs (

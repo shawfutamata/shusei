@@ -35,12 +35,27 @@ export default function ProfileScreen() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const favorites = board.favoriteIds.map((id) => board.requests.find((item) => item.id === id)).filter((item) => item != null);
 
   useEffect(() => {
-    lineApi.load().then(setLine).catch(() => setLine('error'));
-    hasRegisteredPushToken().then(setNotifications).catch(() => undefined);
+    let active = true;
+    lineApi.load().then((value) => { if (active) setLine(value); }).catch(() => { if (active) setLine('error'); });
+    hasRegisteredPushToken().then((value) => { if (active) setNotifications(value); }).catch(() => undefined);
+    return () => { active = false; };
   }, []);
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut();
+    } catch (error) {
+      Alert.alert('ログアウトできませんでした', error instanceof Error ? error.message : 'もう一度お試しください。');
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   const level = stats?.level ?? 1;
   const rankStart = rankThresholds[Math.max(0, level - 1)] ?? 0;
@@ -79,7 +94,9 @@ export default function ProfileScreen() {
     <Screen header>
       <View style={styles.heading}>
         <View><Text style={styles.eyebrow}>MY PAGE</Text><Text style={styles.title}>マイページ</Text></View>
-        <Pressable style={styles.signOut} onPress={signOut} disabled={busy}><Text style={styles.signOutText}>{busy ? '…' : 'ログアウト'}</Text></Pressable>
+        <Pressable style={styles.signOut} onPress={() => { void handleSignOut(); }} disabled={busy || signingOut} accessibilityRole="button" accessibilityLabel="ログアウト">
+          <Text style={styles.signOutText}>{signingOut ? 'ログアウト中…' : 'ログアウト'}</Text>
+        </Pressable>
       </View>
       {!!board.dashboardHref && (
         <Pressable style={styles.dashboard} onPress={openDashboard}>

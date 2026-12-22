@@ -31,17 +31,14 @@ const BoardContext = createContext<BoardValue | null>(null);
 
 export function BoardProvider({ children }: PropsWithChildren) {
   const { user } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [requests, setRequests] = useState<BoardRequest[]>([]);
-  const [stats, setStats] = useState<MemberStats | null>(null);
-  const [ads, setAds] = useState<AdSlot[]>([]);
-  const [dashboardHref, setDashboardHref] = useState('');
-  const [threads, setThreads] = useState<MessageThread[]>([]);
-  const [unread, setUnread] = useState(0);
-  const [keywords, setKeywords] = useState<RecommendationKeywords>(emptyRecommendationKeywords);
   const owner = user?.userId;
+  const sessionGen = useRef(0);
+  const [snapshot, setSnapshot] = useState<{
+    owner: string; requests: BoardRequest[]; stats: MemberStats | null; ads: AdSlot[];
+    dashboardHref: string; threads: MessageThread[]; unread: number; keywords: RecommendationKeywords; error: string;
+  } | null>(null);
   const [preferenceResult, setPreferenceResult] = useState<{ owner: string; value: PreferenceState | null; error: string } | null>(null);
+  const current = snapshot?.owner === owner ? snapshot : null;
   const latestPreferences = useRef<typeof preferenceResult>(null);
   const preferenceQueue = useRef<Promise<void>>(Promise.resolve());
   const preferences = preferenceResult?.owner === owner ? preferenceResult?.value ?? null : null;
@@ -63,6 +60,7 @@ export function BoardProvider({ children }: PropsWithChildren) {
 
   const refresh = useCallback(async () => {
     if (!user) return;
+    const gen = sessionGen.current;
     try {
       const [board, messages, words] = await Promise.all([
         boardApi.load(),
@@ -70,22 +68,25 @@ export function BoardProvider({ children }: PropsWithChildren) {
         keywordApi.load().catch(() => ({ keywords: emptyRecommendationKeywords })),
         runPreference(loadPreferenceState),
       ]);
-      setRequests(board.requests);
-      setStats(board.stats);
-      setAds(board.ads ?? []);
-      setDashboardHref(board.dashboardHref ?? '');
-      setThreads(messages.threads);
-      setUnread(messages.unread);
-      setKeywords(words.keywords ?? emptyRecommendationKeywords);
-      setError('');
+      if (gen !== sessionGen.current || !owner) return;
+      setSnapshot({
+        owner, requests: board.requests, stats: board.stats, ads: board.ads ?? [],
+        dashboardHref: board.dashboardHref ?? '', threads: messages.threads, unread: messages.unread,
+        keywords: words.keywords ?? emptyRecommendationKeywords, error: '',
+      });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '通信に失敗しました。');
-    } finally {
-      setLoading(false);
+      if (gen !== sessionGen.current || !owner) return;
+      setSnapshot((prev) => prev?.owner === owner
+        ? { ...prev, error: cause instanceof Error ? cause.message : '通信に失敗しました。' }
+        : {
+          owner, requests: [], stats: null, ads: [], dashboardHref: '', threads: [], unread: 0,
+          keywords: emptyRecommendationKeywords, error: cause instanceof Error ? cause.message : '通信に失敗しました。',
+        });
     }
-  }, [runPreference, user]);
+  }, [owner, runPreference, user]);
 
   useEffect(() => {
+    sessionGen.current += 1;
     if (!user) return;
     const timer = setTimeout(() => { void refresh(); }, 0);
     return () => clearTimeout(timer);
@@ -119,11 +120,14 @@ export function BoardProvider({ children }: PropsWithChildren) {
       };
     }
     return {
-      loading, error, requests, stats, ads, dashboardHref, threads, unread, keywords, viewedIds: preferences?.viewedIds ?? [], favoriteIds: preferences?.favoriteIds ?? [], preferences, preferenceError, setPreferenceSync, refresh, rememberView, toggleFavorite,
-      replaceThreads: (next, nextUnread) => { setThreads(next); setUnread(nextUnread); },
-      replaceKeywords: setKeywords,
+      loading: !current, error: current?.error ?? '', requests: current?.requests ?? [], stats: current?.stats ?? null,
+      ads: current?.ads ?? [], dashboardHref: current?.dashboardHref ?? '', threads: current?.threads ?? [], unread: current?.unread ?? 0,
+      keywords: current?.keywords ?? emptyRecommendationKeywords, viewedIds: preferences?.viewedIds ?? [], favoriteIds: preferences?.favoriteIds ?? [],
+      preferences, preferenceError, setPreferenceSync, refresh, rememberView, toggleFavorite,
+      replaceThreads: (next, nextUnread) => { setSnapshot((prev) => prev && prev.owner === owner ? { ...prev, threads: next, unread: nextUnread } : prev); },
+      replaceKeywords: (keywords) => { setSnapshot((prev) => prev && prev.owner === owner ? { ...prev, keywords } : prev); },
     };
-  }, [ads, dashboardHref, error, keywords, loading, preferences, preferenceError, refresh, rememberView, requests, setPreferenceSync, stats, threads, toggleFavorite, unread, user]);
+  }, [current, owner, preferences, preferenceError, refresh, rememberView, setPreferenceSync, toggleFavorite, user]);
 
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
 }
