@@ -1905,27 +1905,36 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const activeMemberFilterCount = [memberKeyword.trim() !== '', memberPrefecture !== 'all', memberIndustry !== 'all']
     .filter(Boolean).length;
 
-  const needCard = (need: BoardRequest) => (
-    <article className={isOpenRequest(need) ? 'need-card board-listing-card' : 'need-card board-listing-card closed'} key={need.id} onClick={() => openNeed(need)}>
-      <div className="need-row">
-        <div className="need-main">
-          <div className="card-topline"><span className="need-badges"><span className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</span>{need.sample && <span className="kind is-sample">サンプル</span>}{/* 募集が終わったものには付けない。「NEW」と「募集終了」が並ぶと、どちらを信じるか分からない。 */}{isNewPost(need.createdAt) && isOpenRequest(need) && <span className="kind is-new">NEW</span>}</span><span className="card-top-actions"><span className={isOpenRequest(need) ? 'deadline' : 'deadline ended'}>{listingCardStatusLabel(need)}</span><button className={favoriteIds.includes(need.id) ? 'card-heart active' : 'card-heart'} aria-label={favoriteIds.includes(need.id) ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={(event) => { event.stopPropagation(); toggleFavorite(need); }}>♥</button></span></div>
-          <h3><button type="button" className="need-title-button" onClick={(event) => { event.stopPropagation(); openNeed(need); }}>{need.title}</button></h3>
-          {/* **本文は一覧に出さない。** 1行に切り詰めた説明はどれも似た書き出しに
-              なって読み分けられず、そのぶん高さだけが増える。見出しと予算で
-              選んでもらい、中身は開いた先で読む。
-              予算・エリア・業種も1行にまとめる。3つの箱に分けると、それだけで
-              カード1枚ぶんの高さになってしまう。あふれた業種は詳細で見られる。 */}
-          <p className="need-facts"><b>{budgetText(need)}</b><span>{need.area || 'エリア指定なし'}</span>{need.industryTags.slice(0, 2).map((industry) => <em key={industry}>{industry}</em>)}</p>
+  const needCard = (need: BoardRequest) => {
+    const coverIndustry = need.industryTags[0] || 'その他';
+    const coverGroup = getIndustryGroup(coverIndustry)?.name ?? 'その他';
+    return (
+      <article className={isOpenRequest(need) ? 'need-card board-listing-card' : 'need-card board-listing-card closed'} key={need.id} onClick={() => openNeed(need)}>
+        <div className="need-row">
+          <div className="need-main">
+            <div className="card-topline"><span className="need-badges"><span className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</span>{need.sample && <span className="kind is-sample">サンプル</span>}{/* 募集が終わったものには付けない。「NEW」と「募集終了」が並ぶと、どちらを信じるか分からない。 */}{isNewPost(need.createdAt) && isOpenRequest(need) && <span className="kind is-new">NEW</span>}</span></div>
+            <h3><button type="button" className="need-title-button" onClick={(event) => { event.stopPropagation(); openNeed(need); }}>{need.title}</button></h3>
+            {/* **本文は一覧に出さない。** 1行に切り詰めた説明はどれも似た書き出しに
+                なって読み分けられず、そのぶん高さだけが増える。見出しと予算で
+                選んでもらい、中身は開いた先で読む。
+                予算・エリア・業種も1行にまとめる。3つの箱に分けると、それだけで
+                カード1枚ぶんの高さになってしまう。あふれた業種は詳細で見られる。 */}
+            <p className="need-facts"><b>{budgetText(need)}</b><span>{need.area || 'エリア指定なし'}</span>{need.industryTags.slice(0, 2).map((industry) => <em key={industry}>{industry}</em>)}</p>
+          </div>
+          {/* 写真がなくても右上の枠は空ける。アプリの一覧と同じデフォルト画像を出す。 */}
+          {need.thumbUrl
+            ? <img className="need-thumb-mini" src={need.thumbUrl} alt="" loading="lazy" decoding="async" />
+            : <span className="need-thumb-mini need-thumb-fallback" aria-hidden="true"><IndustryIcon group={coverGroup} /><small>{coverIndustry}</small></span>}
         </div>
-        {need.thumbUrl && <img className="need-thumb-mini" src={need.thumbUrl} alt="" loading="lazy" decoding="async" />}
-      </div>
-      <div className="need-foot">
-        <Avatar src={need.authorAvatarUrl} name={need.authorName} className="member-avatar" />
-        <p><b>{need.authorName}</b><small>{need.authorCompany || '会社名未設定'}</small></p>
-      </div>
-    </article>
-  );
+        <div className="need-foot">
+          <Avatar src={need.authorAvatarUrl} name={need.authorName} className="member-avatar" />
+          <p><b>{need.authorName}</b><small>{need.authorCompany || '会社名未設定'}</small></p>
+          {/* 募集状況とハートは、サムネイルの真下・投稿者行の右端に置く。 */}
+          <span className="card-top-actions"><span className={isOpenRequest(need) ? 'deadline' : 'deadline ended'}>{listingCardStatusLabel(need)}</span><button className={favoriteIds.includes(need.id) ? 'card-heart active' : 'card-heart'} aria-label={favoriteIds.includes(need.id) ? 'お気に入りから外す' : 'お気に入りに保存'} onClick={(event) => { event.stopPropagation(); toggleFavorite(need); }}>♥</button></span>
+        </div>
+      </article>
+    );
+  };
 
   function showHome() {
     setModal(null);
