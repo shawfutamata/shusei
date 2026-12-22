@@ -5,9 +5,10 @@ import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { resolve } from 'node:path';
 const require = createRequire(import.meta.url);
 for (const page of ['app/privacy/page.tsx','app/settings/line/about/page.tsx']) {
-  const compiled = await build({entryPoints:[page],bundle:true,write:false,platform:'node',format:'cjs',external:['react','react/jsx-runtime'],loader:{'.module.css':'empty'},jsx:'automatic'});
+  const compiled = await build({entryPoints:[page],bundle:true,write:false,platform:'node',format:'cjs',external:['react','react/jsx-runtime'],alias:{'cloudflare:workers':resolve('tests/fixtures/cloudflare-workers-stub.mjs')},loader:{'.module.css':'empty'},jsx:'automatic'});
   const loaded={exports:{}};
   vm.runInNewContext(compiled.outputFiles[0].text,{module:loaded,exports:loaded.exports,require});
   const html=renderToStaticMarkup(React.createElement(loaded.exports.default));
