@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Platform, 
 import { AdBannerView } from '@/components/cards';
 import { AppColors } from '@/constants/app';
 import { getIndustryGroup, industryCatalog } from '@/constants/industries';
-import { adHistoryApi, adOfferApi, draftApi, type AdCalendarDay, type AdDay, type AdOfferInfo, type AdSlot } from '@/lib/api';
+import { adHistoryApi, adOfferApi, draftApi, type AdCalendarDay, type AdDay, type AdExtendPreview, type AdOfferInfo, type AdSlot } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
 import { adTone, formatDay, formatRange, placementName, shiftDate } from '@/lib/board-view';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
@@ -20,7 +20,7 @@ function inclusiveDays(start: string, endDate: string) {
   return Math.round((to - from) / 86400000) + 1;
 }
 
-export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; description?: string; draftId?: string } | null; onClose: () => void }) {
+export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; description?: string; draftId?: string; editId?: string; extendId?: string } | null; onClose: () => void }) {
   const board = useBoard();
   const canAcceptNew = mobileAdIntakeAllowed(board.stats);
   const by = board.stats?.company || board.stats?.displayName || '';
@@ -41,11 +41,15 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
   const [draftId, setDraftId] = useState(seed?.draftId ?? '');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<AdSlot | null>(null);
+  const [extending, setExtending] = useState<AdSlot | null>(null);
+  const [extendPreview, setExtendPreview] = useState<AdExtendPreview | null>(null);
+  const [extendDays, setExtendDays] = useState(1);
   const [reportId, setReportId] = useState('');
   const [stats, setStats] = useState<{ slot: AdSlot; days: AdDay[] } | null>(null);
   const [statsError, setStatsError] = useState('');
   const [withdrawing, setWithdrawing] = useState<AdSlot | null>(null);
   const initialSeed = useRef(seed);
+  const scrollRef = useRef<ScrollView>(null);
 
   function closeSheet() {
     if (withdrawing) { setWithdrawing(null); return; }
@@ -78,7 +82,10 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
       }
       const ownIndustry = board.stats?.industries?.[0] || '';
       if (ownIndustry) setIndustry(getIndustryGroup(ownIndustry)?.name ?? '');
-      if (!openedWith?.title && !openedWith?.description && next.eligible && next.slots.length === 0) setFlow(true);
+      if (!openedWith?.title && !openedWith?.description && !openedWith?.editId && !openedWith?.extendId && next.eligible && next.slots.length === 0) setFlow(true);
+      const managed = next.slots.find((ad) => ad.id === openedWith?.editId || ad.id === openedWith?.extendId);
+      if (managed && openedWith?.editId) beginEdit(managed);
+      if (managed && openedWith?.extendId) void beginExtend(managed);
       if (openedWith?.draftId) {
         draftApi.list('ad').then((result) => {
           const found = result.drafts.find((item) => item.id === openedWith.draftId);
@@ -171,6 +178,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
       body.append('title', title.trim());
       body.append('description', description.trim());
       body.append('linkUrl', linkUrl.trim());
+      body.append('industry', industry);
       appendImage(body);
       await adOfferApi.update(editing.id, body);
       setEditing(null);
@@ -203,11 +211,53 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
 
   function beginEdit(ad: AdSlot) {
     setEditing(ad);
+    setExtending(null);
+    setExtendPreview(null);
     setTitle(ad.title);
     setDescription(ad.description);
     setLinkUrl(ad.linkUrl);
+    setIndustry(ad.industry);
     setImage('');
     setFlow(false);
+  }
+
+  async function beginExtend(ad: AdSlot) {
+    setEditing(null);
+    setExtending(ad);
+    setExtendPreview(null);
+    setExtendDays(1);
+    setFlow(false);
+    try {
+      const preview = await adOfferApi.extendPreview(ad.id);
+      setExtendPreview(preview);
+      setExtendDays(preview.extraDaysMax > 0 ? 1 : 0);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    } catch (cause) {
+      setExtending(null);
+      Alert.alert('延長できる日数を確認できませんでした', cause instanceof Error ? cause.message : '');
+    }
+  }
+
+  async function saveExtend() {
+    if (!extending || !extendPreview?.canExtend || busy) return;
+    if (!mobileAdIntakeAllowed(board.stats)) {
+      Alert.alert('掲載期間を延長できません', '現在、アプリでは掲載期間の延長を受け付けていません。');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await adOfferApi.extend(extending.id, extendDays);
+      if (result.url) {
+        Alert.alert('掲載期間を延長できません', '現在、アプリでは掲載期間の延長を受け付けていません。');
+        return;
+      }
+      setExtending(null);
+      setExtendPreview(null);
+      Alert.alert('延長しました', result.message || '掲載期間を延長しました。');
+      await reload();
+    } catch (cause) {
+      Alert.alert('延長できませんでした', cause instanceof Error ? cause.message : '');
+    } finally { setBusy(false); }
   }
 
   const canCreate = canAcceptNew && info?.eligible === true;
@@ -232,7 +282,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
           </View>
           <Text style={styles.title}>{withdrawing ? '掲載を取り下げますか' : canCreate ? '広告を出す' : '広告の管理'}</Text>
           <Text style={styles.lead}>{lead}</Text>
-          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scrollRef} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             {withdrawing ? (
               <View style={styles.confirm}>
                 <Text style={styles.confirmTitle}>{withdrawing.title || '（内容が未入力）'}</Text>
@@ -280,6 +330,19 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                             <Text style={styles.imagePickText}>{image ? '画像を選び直す' : '画像を変更する'}</Text>
                           </Pressable>
                           {!image && !!ad.imageUrl && <Text style={styles.note}>いまの画像のままにする場合は、そのまま保存してください</Text>}
+                          <View style={styles.industryBox}>
+                            <Text style={styles.fieldLabel}>届けたい業種（任意）</Text>
+                            <View style={styles.tags}>
+                              <Pressable style={[styles.tag, industry === '' && styles.tagOn]} onPress={() => setIndustry('')}>
+                                <Text style={[styles.tagText, industry === '' && styles.tagTextOn]}>指定しない</Text>
+                              </Pressable>
+                              {industryCatalog.map((group) => (
+                                <Pressable key={group.name} style={[styles.tag, industry === group.name && styles.tagOn]} onPress={() => setIndustry(group.name)}>
+                                  <Text style={[styles.tagText, industry === group.name && styles.tagTextOn]}>{group.name}</Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                          </View>
                           <Text style={styles.previewLabel}>掲載イメージ</Text>
                           <AdBannerView title={title} description={description} imageUrl={image || ad.imageUrl} by={by} radius={12} />
                           <View style={styles.nav}>
@@ -287,13 +350,35 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                             <Pressable style={[styles.next, busy && styles.disabled]} onPress={saveEdit} disabled={busy}><Text style={styles.nextText}>{busy ? '保存しています…' : '変更を保存'}</Text></Pressable>
                           </View>
                         </View>
+                      ) : extending?.id === ad.id ? (
+                        <View style={styles.flow}>
+                          <Text style={styles.stepTitle}>掲載期間を延長する</Text>
+                          <Text style={styles.note}>いまの掲載終了日は{formatDay(ad.endDate)}です。空き枠がある日だけ延長できます。</Text>
+                          {!extendPreview ? <Text style={styles.note}>延長できる日数を確認しています…</Text>
+                            : !extendPreview.canExtend ? <Text style={[styles.note, styles.remainFull]}>{extendPreview.reason}</Text>
+                            : <>
+                                <Text style={styles.extendMax}>あと{extendPreview.extraDaysMax}日まで延長できます。</Text>
+                                <View style={styles.dayRow}>
+                                  <Pressable style={styles.dayBtn} onPress={() => setExtendDays((value) => Math.max(1, value - 1))}><Text style={styles.dayBtnText}>−</Text></Pressable>
+                                  <Text style={styles.dayCount}>{extendDays}日</Text>
+                                  <Pressable style={styles.dayBtn} onPress={() => setExtendDays((value) => Math.min(extendPreview.extraDaysMax, value + 1))}><Text style={styles.dayBtnText}>＋</Text></Pressable>
+                                </View>
+                                <Text style={styles.note}>延長後の掲載期間　{formatRange(ad.startDate, shiftDate(ad.endDate, extendDays))}（終了日 {formatDay(shiftDate(ad.endDate, extendDays))}）</Text>
+                              </>}
+                          <View style={styles.nav}>
+                            <Pressable style={styles.backBtn} onPress={() => { setExtending(null); setExtendPreview(null); }} disabled={busy}><Text style={styles.backBtnText}>キャンセル</Text></Pressable>
+                            {extendPreview?.canExtend && canAcceptNew && <Pressable style={[styles.next, busy && styles.disabled]} onPress={saveExtend} disabled={busy}><Text style={styles.nextText}>{busy ? '処理しています…' : '延長する'}</Text></Pressable>}
+                          </View>
+                          {extendPreview?.canExtend && !canAcceptNew && <Text style={styles.note}>現在、アプリでは掲載期間の延長を受け付けていません。</Text>}
+                        </View>
                       ) : (
                         <>
                           <AdBannerView title={ad.title} description={ad.description} imageUrl={ad.imageUrl} by={by} radius={12} />
                           <View style={styles.slotFoot}>
                             <Text style={styles.link} numberOfLines={1}>{ad.linkUrl ? ad.linkUrl.replace(/^https?:\/\//, '') : 'リンク先なし'}</Text>
-                            {state.editable && <Pressable style={styles.editBtn} onPress={() => beginEdit(ad)}><Text style={styles.editBtnText}>掲載内容を変更</Text></Pressable>}
+                            {state.editable && <Pressable style={styles.editBtn} onPress={() => beginEdit(ad)}><Text style={styles.editBtnText}>編集する</Text></Pressable>}
                           </View>
+                          {state.editable && <Pressable style={styles.extendBtn} onPress={() => void beginExtend(ad)}><Text style={styles.extendBtnText}>掲載期間を延長する</Text></Pressable>}
                           {state.tone === 'live' && <Pressable onPress={() => setWithdrawing(ad)}><Text style={styles.danger}>掲載を取り下げる</Text></Pressable>}
                           {showReport && <Pressable style={styles.reportBtn} onPress={() => openReport(ad)}><Text style={styles.reportText}>{reportId === ad.id ? 'レポートを閉じる' : '掲載レポートを見る'} {reportId === ad.id ? '▴' : '▾'}</Text></Pressable>}
                           {reportId === ad.id && (statsError
@@ -629,8 +714,11 @@ const styles = StyleSheet.create({
   pillStopped: { backgroundColor: '#FDE8E8', color: '#A52121' },
   slotFoot: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   link: { flex: 1, color: '#3A4A63', fontSize: 12, fontWeight: '800' },
-  editBtn: { minHeight: 38, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#FAC9B4', borderRadius: 9, backgroundColor: '#fff' },
-  editBtnText: { color: AppColors.accentInk, fontSize: 11, fontWeight: '900' },
+  editBtn: { minHeight: 38, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#B9D4F3', borderRadius: 9, backgroundColor: '#fff' },
+  editBtnText: { color: AppColors.blueDark, fontSize: 11, fontWeight: '900' },
+  extendBtn: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#B9D4F3', borderRadius: 9, backgroundColor: '#F4F9FF' },
+  extendBtnText: { color: AppColors.blueDark, fontSize: 13, fontWeight: '800' },
+  extendMax: { color: '#0B4A9E', fontSize: 16, fontWeight: '900' },
   danger: { color: '#B42318', fontSize: 13, fontWeight: '800' },
   reportBtn: { alignSelf: 'flex-start' },
   reportText: { color: AppColors.blue, fontSize: 13, fontWeight: '800' },

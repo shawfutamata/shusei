@@ -302,9 +302,17 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 .ad-result dd { margin:4px 0 0; color:var(--navy); font-size:19px; font-weight:900; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .ad-result dd small { margin-left:1px; color:#9aa6b8; font-size:10px; font-weight:800; }
 
-.ad-slot-foot { display:grid; grid-template-columns:1fr auto; align-items:center; gap:10px; }
-.ad-slot-foot b { min-width:0; overflow:hidden; color:#3a4a63; font-size:12px; font-weight:800; text-overflow:ellipsis; white-space:nowrap; }
-.ad-slot-foot button { min-height:38px; padding:0 13px; border:1px solid var(--accent-line); border-radius:9px; background:#fff; color:var(--accent-ink); font-size:11px; font-weight:900; white-space:nowrap; }
+.ad-slot-foot { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.ad-slot-foot b { min-width:0; flex:1 1 140px; overflow:hidden; color:#3a4a63; font-size:12px; font-weight:800; text-overflow:ellipsis; white-space:nowrap; }
+.ad-slot-foot button { min-height:38px; padding:0 13px; border:1px solid #b9d4f3; border-radius:9px; background:#fff; color:var(--blue-dark); font-size:11px; font-weight:900; white-space:nowrap; }
+.ad-extend { display:grid; gap:12px; }
+.ad-extend-max { margin:0; color:#0b4a9e; font-size:14px; font-weight:800; }
+.ad-extend-max b { font-size:20px; }
+.ad-extend-days { display:grid; gap:6px; }
+.ad-extend-days span { color:#34445d; font-size:11px; font-weight:900; }
+.ad-extend-days input { width:100%; min-height:50px; padding:0 13px; border:1px solid #cfd8e6; border-radius:11px; background:#fff; color:var(--ink); font-size:16px; font-weight:800; }
+.my-ad-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.my-ad-actions button { min-height:40px; padding:0 12px; border:1px solid #b9d4f3; border-radius:9px; background:#f4f9ff; color:var(--blue-dark); font-size:12px; font-weight:800; }
 
 /* 入稿。写真が無い人でも出せるように、作り方を2つ用意する。 */
 .ad-file { position:relative; }

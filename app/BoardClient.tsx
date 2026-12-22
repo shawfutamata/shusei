@@ -205,6 +205,12 @@ type AdOffer = {
   gifts: AdGift[];
 };
 
+type AdExtendPreview = {
+  id: string; startDate: string; endDate: string; placement: string;
+  canExtend: boolean; reason: string; extraDaysMax: number;
+  days: AdCalendarDay[];
+};
+
 /**
  * ガチャで当たった広告の無料券。
  * `state` はサーバーが決める（同じ判定を画面でもう一度書くと、必ず食い違う）。
@@ -281,7 +287,7 @@ type MyRequest = {
   thumbUrl: string; imageCount: number; hasVideo: boolean;
 };
 
-export default function BoardClient({ initialRequests, initialStats, initialAds, userName, adReturn = '', initialTab, initialMemberId = '', initialPost = false, initialRequest = null, initialRequestUnavailable = false, dashboardHref }: { dashboardHref?: string; initialRequests: BoardRequest[]; initialStats: MemberStats; initialAds: AdSlot[]; userName: string; canManageMeetings?:boolean; adReturn?: string; initialTab?: MyTab; initialMemberId?: string; initialPost?: boolean; initialRequest?: BoardRequest | null; initialRequestUnavailable?: boolean }) {
+export default function BoardClient({ initialRequests, initialStats, initialAds, userName, adReturn = '', adReturnId = '', initialTab, initialMemberId = '', initialPost = false, initialRequest = null, initialRequestUnavailable = false, dashboardHref }: { dashboardHref?: string; initialRequests: BoardRequest[]; initialStats: MemberStats; initialAds: AdSlot[]; userName: string; canManageMeetings?:boolean; adReturn?: string; adReturnId?: string; initialTab?: MyTab; initialMemberId?: string; initialPost?: boolean; initialRequest?: BoardRequest | null; initialRequestUnavailable?: boolean }) {
   const [requests, setRequests] = useState(initialRequests);
   const [stats, setStats] = useState(initialStats);
   const [recommendationKeywordState, setRecommendationKeywordState] = useState<
@@ -479,6 +485,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [inviteCopied, setInviteCopied] = useState(false);
   const [adInfo, setAdInfo] = useState<AdOffer | null>(null);
   const [editingAd, setEditingAd] = useState('');
+  const [extendingAd, setExtendingAd] = useState('');
+  const [extendDays, setExtendDays] = useState(1);
+  const [extendPreview, setExtendPreview] = useState<AdExtendPreview | null>(null);
   const [adFileName, setAdFileName] = useState('');
   const [adDraft, setAdDraft] = useState<AdDraft>(emptyAdDraft);
   // 出す流れは3つの手順に分ける。1画面に全部出すと、どこまでやったか分からなくなる。
@@ -982,11 +991,16 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     window.history.replaceState(null, '', window.location.pathname);
     const timer = window.setTimeout(() => {
       if (adReturn === 'cancel') return showToast('お申し込みを取りやめました。枠は解放されます。');
+      if (adReturn === 'extend-cancel') {
+        if (adReturnId) void fetch(`/api/ads/${encodeURIComponent(adReturnId)}/extend`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cancel: true }) }).catch(() => undefined);
+        setModal('ads');
+        return showToast('掲載期間の延長を取りやめました。');
+      }
       setModal('ads');
-      showToast('枠を確保しました。掲載する内容を入れてください。');
+      showToast(adReturn === 'extend-done' ? '掲載期間の延長を受け付けました。反映まで少しお待ちください。' : '枠を確保しました。掲載する内容を入れてください。');
     }, 60);
     return () => window.clearTimeout(timer);
-  }, [adReturn]);
+  }, [adReturn, adReturnId]);
 
   // --- ランクの特典を使うところ -------------------------------------------
   // 押せるかどうかの判断はここに集める。実際に止めるのは必ずAPI側（db/data.ts）。
@@ -1637,6 +1651,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
   function openAdSettings() {
     setEditingAd('');
+    setExtendingAd('');
+    setExtendPreview(null);
     setOpenStats('');
     setModal('ads');
   }
@@ -1644,6 +1660,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   function closeAdSettings() {
     setModal(null);
     setEditingAd('');
+    setExtendingAd('');
+    setExtendPreview(null);
     setOpenStats('');
     closeAdFlow();
   }
@@ -1737,9 +1755,47 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }
 
   function startEditingAd(ad: AdSlot) {
+    setExtendingAd('');
+    setExtendPreview(null);
     setEditingAd(ad.id);
     setAdFileName('');
+    setAdIndustry(ad.industry);
     setAdDraft({ title: ad.title, description: ad.description, linkUrl: ad.linkUrl, image: null, imagePreview: '' });
+  }
+
+  async function startExtendingAd(ad: AdSlot) {
+    setEditingAd('');
+    setExtendingAd(ad.id);
+    setExtendPreview(null);
+    setExtendDays(1);
+    const response = await fetch(`/api/ads/${encodeURIComponent(ad.id)}/extend`);
+    const data = await response.json().catch(() => null) as (AdExtendPreview & { error?: string }) | null;
+    if (!response.ok || !data) {
+      setExtendingAd('');
+      return showToast(data?.error ?? '延長できる日数を確認できませんでした。');
+    }
+    setExtendPreview(data);
+    setExtendDays(data.extraDaysMax > 0 ? 1 : 0);
+    window.setTimeout(() => document.querySelector('.ad-extend')?.scrollIntoView({ block: 'center' }), 40);
+  }
+
+  async function openManagedAd(id: string, mode: 'edit' | 'extend') {
+    setPostMenu(null);
+    setAdFlow(false);
+    setOpenStats('');
+    setModal('ads');
+    let offer = adInfo;
+    if (!offer) {
+      const data = await fetch('/api/ads').then((response) => response.ok ? response.json() : null).catch(() => null);
+      if (data) {
+        offer = data as AdOffer;
+        setAdInfo(offer);
+      }
+    }
+    const ad = offer?.slots.find((item) => item.id === id) ?? (adHistory ?? []).find((item) => item.id === id);
+    if (!ad) return showToast('この広告を開けませんでした。');
+    if (mode === 'edit') startEditingAd(ad);
+    else void startExtendingAd(ad);
   }
 
   function chooseAdImage(event: ChangeEvent<HTMLInputElement>) {
@@ -1762,6 +1818,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     body.set('title', adDraft.title);
     body.set('description', adDraft.description);
     body.set('linkUrl', adDraft.linkUrl);
+    body.set('industry', adIndustry);
     if (adDraft.image) body.set('image', await detailImage(adDraft.image));
     const response = await fetch(`/api/ads/${encodeURIComponent(id)}`, { method: 'POST', body });
     const result = await response.json() as { error?: string };
@@ -1771,7 +1828,31 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     setAdFileName('');
     showToast('掲載内容を保存しました。');
     await fetch('/api/ads').then((r) => r.ok ? r.json() : null).then((data) => { if (data) setAdInfo(data as AdOffer); }).catch(() => {});
+    setAdHistory(null);
     await refreshBoard();
+  }
+
+  async function saveAdExtend(id: string) {
+    if (busy || !extendPreview?.canExtend) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/ads/${encodeURIComponent(id)}/extend`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ extraDays: extendDays }),
+      });
+      const data = await response.json() as { url?: string; free?: boolean; message?: string; error?: string };
+      if (data.url) { window.location.assign(data.url); return; }
+      if (!response.ok) return showToast(data.error ?? '延長できませんでした。');
+      setExtendingAd('');
+      setExtendPreview(null);
+      showToast(data.message || '掲載期間を延長しました。');
+      await loadAdInfo();
+      setAdHistory(null);
+      await refreshBoard();
+    } catch {
+      showToast('通信に失敗しました。時間をおいてお試しください。');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function startBilling(plan: Plan) {
@@ -2794,6 +2875,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                     <span>表示 {ad.viewCount}回</span>
                     <span>クリック {ad.clickCount}回</span>
                   </p>
+                  {state.editable && <div className="my-ad-actions">
+                    <button type="button" onClick={() => openManagedAd(ad.id, 'edit')}>編集する</button>
+                    <button type="button" onClick={() => openManagedAd(ad.id, 'extend')}>掲載期間を延長する</button>
+                  </div>}
                 </li>;
               })}</ul>
             </>}
@@ -3004,6 +3089,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <button type="button" className="submit-button is-danger" onClick={() => { const item = myRequests.find((entry) => entry.id === postMenu.id); setPostMenu(null); if (item) setDeletingRequest(item); }}>削除する</button>
           </>}
           {postMenu.kind === 'ad' && <>
+            {(adHistory ?? []).some((entry) => entry.id === postMenu.id && adState(entry).editable) && <>
+              <button type="button" className="submit-button" onClick={() => openManagedAd(postMenu.id, 'edit')}>編集する</button>
+              <button type="button" className="submit-button" onClick={() => openManagedAd(postMenu.id, 'extend')}>掲載期間を延長する</button>
+            </>}
             <button type="button" className="submit-button" onClick={() => { setPostMenu(null); openAdSettings(); }}>掲載内容を見る</button>
             <button type="button" className="submit-button is-danger" onClick={() => { const ad = (adHistory ?? []).find((entry) => entry.id === postMenu.id); setPostMenu(null); if (ad) setDeletingAd(ad); }}>削除する</button>
           </>}
@@ -3448,11 +3537,43 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
               {editingAd === ad.id
                 ? <form className="ad-fields" onSubmit={(event) => saveAd(event, ad.id)}>
                     <AdFields offer={adInfo} draft={adDraft} onChange={setAdDraft} onImage={chooseAdImage} imageName={adFileName} keepImage={Boolean(ad.imageUrl)} />
+                    <div className="ad-industry-pick">
+                      <span>届けたい業種 <small>任意</small></span>
+                      <div className="ad-industry-tags">
+                        <button type="button" className={adIndustry === '' ? 'selected' : ''} onClick={() => setAdIndustry('')}>指定しない</button>
+                        {industryGroups.map((group) => <button type="button" key={group.name} className={adIndustry === group.name ? 'selected' : ''} onClick={() => setAdIndustry(group.name)}>{group.name}</button>)}
+                      </div>
+                    </div>
                     <AdPreview draft={adDraft} fallbackImage={ad.imageUrl} by={stats.company || shownName} />
                     <div className="ad-step-actions"><button type="button" onClick={() => setEditingAd('')} disabled={busy}>キャンセル</button><button className="submit-button" disabled={busy}>{busy ? '保存しています…' : '変更を保存'}</button></div>
                   </form>
+                : extendingAd === ad.id
+                ? <div className="ad-extend">
+                    <p className="ad-step-head"><b>掲載期間を延長する</b><span>いまの掲載終了日は{formatDay(ad.endDate)}です。空き枠がある日だけ延長できます。</span></p>
+                    {!extendPreview ? <p className="ad-note">延長できる日数を確認しています…</p>
+                      : !extendPreview.canExtend ? <p className="ad-note">{extendPreview.reason}</p>
+                      : <>
+                          <p className="ad-extend-max">あと<b>{extendPreview.extraDaysMax}日</b>まで延長できます。</p>
+                          <label className="ad-extend-days"><span>延長する日数</span>
+                            <input type="number" min={1} max={extendPreview.extraDaysMax} value={extendDays} onChange={(event) => setExtendDays(Math.max(1, Math.min(extendPreview.extraDaysMax, Number(event.target.value) || 1)))} /></label>
+                          <p className="ad-range-note">延長後の掲載期間　{formatRange(ad.startDate, shiftDate(ad.endDate, extendDays))}（終了日 {formatDay(shiftDate(ad.endDate, extendDays))}）</p>
+                          <p className="ad-quote">
+                            {adsFree && <s>{adTotalPrice(ad.placement, extendDays)}</s>}
+                            <b>{adsFree ? '0円' : adTotalPrice(ad.placement, extendDays, adInfo.discountRate)}</b>
+                            <small>{adsFree
+                              ? `${freeCampaign.name}のため、${campaignUntilLabel()}までは延長も無料です`
+                              : <>{adDailyPrice(ad.placement)} × {extendDays}日（税込・1回のみ）{adInfo.discountRate > 0 && `／${adInfo.rank}の${Math.round(adInfo.discountRate * 100)}%OFF適用`}</>}</small>
+                          </p>
+                        </>}
+                    <div className="ad-step-actions">
+                      <button type="button" onClick={() => { setExtendingAd(''); setExtendPreview(null); }} disabled={busy}>キャンセル</button>
+                      {extendPreview?.canExtend && <button type="button" className="submit-button" disabled={busy} onClick={() => void saveAdExtend(ad.id)}>{busy ? '処理しています…' : adsFree ? '無料で延長する' : '延長してお支払いへ進む'}</button>}
+                    </div>
+                  </div>
                 : <>
-                    <div className="ad-slot-foot"><b>{ad.linkUrl ? ad.linkUrl.replace(/^https?:\/\//, '') : 'リンク先なし'}</b>{state.editable && <button onClick={() => startEditingAd(ad)}>掲載内容を変更</button>}
+                    <div className="ad-slot-foot"><b>{ad.linkUrl ? ad.linkUrl.replace(/^https?:\/\//, '') : 'リンク先なし'}</b>
+                      {state.editable && <button onClick={() => startEditingAd(ad)}>編集する</button>}
+                      {state.editable && <button onClick={() => void startExtendingAd(ad)}>掲載期間を延長する</button>}
                       {/* 取り下げられるのは、いま出ているものだけ。
                           掲載前のものは「変更」で直せるし、終わったものは止めようがない。 */}
                       {state.tone === 'live' && <button className="is-danger" onClick={() => setWithdrawingAd(ad)}>掲載を取り下げる</button>}</div>
