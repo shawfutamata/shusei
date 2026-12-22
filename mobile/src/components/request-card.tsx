@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RemoteImage } from '@/components/remote-image';
+import { RequestFallbackCover } from '@/components/request-fallback-cover';
 import { AppColors } from '@/constants/app';
 import type { BoardRequest } from '@/lib/api';
 import { budgetText, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
@@ -35,7 +36,9 @@ export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite }:
             {item.industryTags.slice(0, 2).map((tag) => <Text key={tag} style={styles.tag}>{`  ${tag}`}</Text>)}
           </Text>
         </View>
-        {!!item.thumbUrl && <RemoteImage path={item.thumbUrl} style={styles.thumb} alt="" />}
+        {item.thumbUrl
+          ? <RemoteImage path={item.thumbUrl} style={styles.thumb} alt="" />
+          : <RequestFallbackCover industryTags={item.industryTags} size="thumb" />}
       </View>
       <View style={styles.foot}>
         <View style={styles.avatar}>{item.authorAvatarUrl ? <RemoteImage path={item.authorAvatarUrl} style={styles.avatarImage} alt="" /> : <Text style={styles.avatarText}>{item.authorName.slice(0, 1)}</Text>}</View>
