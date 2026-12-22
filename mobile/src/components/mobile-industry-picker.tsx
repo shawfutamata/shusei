@@ -3,18 +3,21 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppColors } from '@/constants/app';
 import { getIndustryGroup, industryCatalog } from '@/constants/industries';
 
-export function MobileIndustryPicker({ label, selected, limit, onToggle }: {
+export function MobileIndustryPicker({ label, selected, limit, onToggle, description }: {
   label: string;
   selected: string[];
   limit: number;
   onToggle: (value: string) => void;
+  description?: string;
 }) {
-  const [groupName, setGroupName] = useState<string>(industryCatalog[0].name);
+  // 直すときは、すでに選んである業種の分類から開く。先頭が IT のままだと、選んだ内容が消えたように見える。
+  const [groupName, setGroupName] = useState<string>(() => getIndustryGroup(selected[0] ?? '')?.name ?? industryCatalog[0].name);
   const active = industryCatalog.find((group) => group.name === groupName) ?? industryCatalog[0];
   return (
     <View style={styles.container}>
       <Text style={styles.label}>{label}</Text>
-      <Text style={styles.guide}>大分類を切り替え、詳細業種を選んでください（{selected.length} / {limit}個）</Text>
+      <Text style={styles.guide}>大分類を切り替えると、別のジャンルからも選べます。選んだ業種は切り替えても残ります（{selected.length} / {limit}個）</Text>
+      {!!description && <Text style={styles.guide}>{description}</Text>}
       <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.categories} accessibilityLabel="業種の大分類">
         {industryCatalog.map((group) => {
           const current = active.name === group.name;
@@ -39,7 +42,7 @@ export function MobileIndustryPicker({ label, selected, limit, onToggle }: {
         })}
       </View>
       {selected.length > 0 && <View style={styles.container}>
-        <Text style={styles.guide}>選択中（タップすると外せます）</Text>
+        <Text style={styles.guide}>選択中（押すと外せます）</Text>
         <View style={styles.chips}>
           {selected.map((industry) => (
             <Pressable key={industry} accessibilityRole="button" accessibilityLabel={`${industry}を外す`} onPress={() => onToggle(industry)} style={[styles.chip, styles.chipOn]}>

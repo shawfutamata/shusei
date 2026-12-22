@@ -10,6 +10,9 @@ import { getIndustryGroup, industryGroups, restaurantIndustries } from './indust
  * 「6個まで」と書いてあるのに1つしか選べない、と読めてしまっていた。
  * 上段は「いま開いている」だけの見た目にして、選んだ数を各大分類の肩に出す。
  * どこに何個入っているかが、開かなくても分かる。
+ *
+ * 大分類を切り替えても、すでに選んだ業種は残す。案件は別ジャンルの相手にも
+ * 届けたいことがあるので、1つの分類の中だけに閉じない。
  */
 export default function IndustryPicker({ id, legend, note, description, selected, activeGroup, onGroupChange, onToggle, allowCustom = false, maxSelected = 6, className = '' }: {
   /** 外から「ここまで送る」と指せるようにする目印。 */
@@ -42,7 +45,7 @@ export default function IndustryPicker({ id, legend, note, description, selected
 
   return <fieldset id={id} className={`tag-field hierarchical-industry-picker ${className}`}>
     <legend>{legend} <small>{note}</small></legend>
-    {description && <p>{description}</p>}
+    <p>{description ?? '大分類を切り替えると、別のジャンルからも選べます。選んだ業種は切り替えても残ります。'}</p>
 
     {/* 切り替えであることが分かるように、タブとして読ませる */}
     <div className="industry-major-picker" role="tablist" aria-label="業種の大分類を切り替える">
@@ -58,7 +61,7 @@ export default function IndustryPicker({ id, legend, note, description, selected
     </div>
 
     <div ref={detailRef} className="industry-detail-panel" tabIndex={-1} aria-label={`${active.name}の詳細業種を選ぶ`}>
-      <h4><span>大分類</span>{active.name}<small>この中から選びます{selected.length > 0 && `（選択中 ${selected.length}）`}</small></h4>
+      <h4><span>大分類</span>{active.name}<small>この分類の業種を選びます。別の分類も開けます{selected.length > 0 && `（選択中 ${selected.length}）`}</small></h4>
       <div className="tag-picker">{active.children.filter((industry) => !(restaurantIndustries as readonly string[]).includes(industry)).map((industry) => <button type="button" key={industry}
         className={selected.includes(industry) ? 'selected' : ''}
         onClick={() => onToggle(industry)}>{industry}</button>)}</div>
@@ -79,7 +82,7 @@ export default function IndustryPicker({ id, legend, note, description, selected
 
     {selected.length > 0 && <div className="selected-industry-list">
       <b>選択中</b>
-      {selected.map((industry) => <button type="button" key={industry} onClick={() => onToggle(industry)}>{industry}<span>×</span></button>)}
+      {selected.map((industry) => <button type="button" key={industry} aria-label={`${industry}を外す`} onClick={() => onToggle(industry)}>{industry}<span>×</span></button>)}
     </div>}
   </fieldset>;
 }
