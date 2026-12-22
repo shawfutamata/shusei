@@ -313,6 +313,7 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 .ad-extend-days input { width:100%; min-height:50px; padding:0 13px; border:1px solid #cfd8e6; border-radius:11px; background:#fff; color:var(--ink); font-size:16px; font-weight:800; }
 .my-ad-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .my-ad-actions button { min-height:40px; padding:0 12px; border:1px solid #b9d4f3; border-radius:9px; background:#f4f9ff; color:var(--blue-dark); font-size:12px; font-weight:800; }
+.my-ad-ended-note { margin:8px 0 0; color:#3a4a63; font-size:12px; font-weight:700; line-height:1.7; }
 
 /* 入稿。写真が無い人でも出せるように、作り方を2つ用意する。 */
 .ad-file { position:relative; }
