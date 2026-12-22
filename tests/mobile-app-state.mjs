@@ -45,9 +45,17 @@ assert.match(oauth, /completePendingAppAuth\(/);
 assert.match(oauth, /exchangeOAuth\(code, state\)/);
 assert.match(oauth, /memberhub:\/\/auth/);
 assert.match(oauth, /\/register\?client=app&app_state=/);
+assert.match(oauth, /loadLineLoginAvailability/);
 const loginScreen = readFileSync(join(mobileSrc, 'app/index.tsx'), 'utf8');
 assert.match(loginScreen, /registerFromApp/);
+assert.match(loginScreen, /loadLineLoginAvailability/);
+assert.match(loginScreen, /もう一度確認する/);
 assert.doesNotMatch(loginScreen, /openPage\('\/register'\)/);
+const tabsLayout = readFileSync(join(mobileSrc, 'app/(tabs)/_layout.tsx'), 'utf8');
+assert.doesNotMatch(tabsLayout, /Redirect href="\/"/);
+const rootLayout = readFileSync(join(mobileSrc, 'app/_layout.tsx'), 'utf8');
+assert.match(rootLayout, /Stack\.Protected/);
+assert.match(rootLayout, /SessionGuard/);
 
 for (let sample = 0; sample < 64; sample += 1) {
   const bytes = Uint8Array.from({ length: 32 }, (_, index) => (sample * 17 + index * 13) & 255);

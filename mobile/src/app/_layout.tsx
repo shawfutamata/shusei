@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { AdSheetProvider } from '@/lib/ad-sheet';
@@ -13,15 +13,39 @@ export default function RootLayout() {
         <AdSheetProvider>
           <StatusBar style="dark" />
           <NotificationRouter />
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F6F8FC' } }}>
-            <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
-            <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
-            <Stack.Screen name="(tabs)" />
-          </Stack>
+          <SessionGuard />
+          <AppStack />
         </AdSheetProvider>
       </BoardProvider>
     </AuthProvider>
   );
+}
+
+function AppStack() {
+  const { user, membership, loading } = useAuth();
+  // ログアウト直後は子画面の Redirect ではなく、ルートで保護画面を履歴から外す。
+  const canUseApp = loading || (!!user && membership?.canUseApp !== false);
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F6F8FC' } }}>
+      <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
+      <Stack.Screen name="auth" options={{ contentStyle: { backgroundColor: '#FFFFFF' } }} />
+      <Stack.Protected guard={canUseApp}>
+        <Stack.Screen name="(tabs)" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+function SessionGuard() {
+  const { user, loading } = useAuth();
+  const segments = useSegments();
+  const root = segments[0];
+  useEffect(() => {
+    if (loading || user) return;
+    if (!root || root === 'auth') return;
+    router.replace('/');
+  }, [loading, root, user]);
+  return null;
 }
 
 function NotificationRouter() {

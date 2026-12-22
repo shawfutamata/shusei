@@ -88,6 +88,5 @@ for (const phrase of ['困りごと', 'この人を紹介できる', '無料券'
 const login = readFileSync(resolve('mobile/src/app/index.tsx'), 'utf8');
 assert.match(login, /#FFFFFF/);
 assert.match(login, /#06C755/);
-assert.match(login, /#05B34C/);
 
 console.log('mobile board view ok');

@@ -95,11 +95,21 @@ export async function completePendingAppAuth(url: string | null) {
   return exchangeAuthReturn(normalized, pending);
 }
 
-export async function lineLoginEnabled() {
-  try {
-    const config = await authApi.lineConfig();
-    return config.login === true;
-  } catch {
-    return false;
+export type LineLoginAvailability = 'ready' | 'unavailable' | 'error';
+
+/** 起動直後の一時的な通信失敗で、LINEボタンが押せないまま残らないようにする。 */
+export async function loadLineLoginAvailability(attempts = 3, waitMs = 800): Promise<LineLoginAvailability> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const config = await authApi.lineConfig();
+      return config.login === true ? 'ready' : 'unavailable';
+    } catch {
+      if (attempt < attempts - 1) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
   }
+  return 'error';
+}
+
+export async function lineLoginEnabled() {
+  return (await loadLineLoginAvailability()) === 'ready';
 }
