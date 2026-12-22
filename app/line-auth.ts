@@ -10,7 +10,16 @@ export function lineRecoveryReady() {
 export function lineLoginReady() {
   return env.LINE_DATA_POLICY_READY === 'true' && env.LINE_LOGIN_ENABLED === 'true' && lineRecoveryReady();
 }
-export function lineSignupReady() { return lineLoginReady() && env.LINE_SIGNUP_ENABLED === 'true' && Boolean(env.RESEND_API_KEY && env.AUTH_FROM_EMAIL && env.AUTH_CODE_PEPPER); }
+export function lineSignupReady() { return lineLoginReady() && env.LINE_SIGNUP_ENABLED === 'true' && Boolean(env.AUTH_CODE_PEPPER); }
+export function lineLiffId() {
+  const id = env.LINE_LIFF_ID || '';
+  return /^\d{8,12}-[A-Za-z0-9]+$/.test(id) ? id : '';
+}
+export function lineLiffReady() { return lineSignupReady() && Boolean(lineLiffId()); }
+/** スマホだけLIFFへ渡し、PCは従来のLINE認可画面へ進める。 */
+export function isMobileLineSignupClient(userAgent: string) {
+  return /Android|iPhone|iPod|iPad|Mobile|Line\//i.test(userAgent);
+}
 export function lineMessagingReady() {
   // プロバイダーが異なると同じ人でもIDが変わる。設定一致を必須にして誤配送を防ぐ。
   return lineLoginReady() && env.LINE_NOTIFICATIONS_ENABLED === 'true'

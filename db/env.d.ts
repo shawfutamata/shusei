@@ -33,6 +33,8 @@ declare namespace Cloudflare {
     LINE_NOTIFICATIONS_ENABLED: string;
     LINE_LOGIN_CHANNEL_ID: string;
     LINE_LOGIN_CHANNEL_SECRET: string;
+    // 公開値。未設定ならスマホでも従来のLINE認可画面へ進む。
+    LINE_LIFF_ID?: string;
     LINE_PROVIDER_ID: string;
     LINE_MESSAGING_PROVIDER_ID: string;
     LINE_MESSAGING_CHANNEL_TOKEN: string;

@@ -38,7 +38,7 @@ try{
  const formStart=async(jar,action='link',origin=base)=>{const form=new FormData();form.set('action',action);form.set('consent','yes');form.set('message','yes');form.set('offer','yes');return fetch('/api/auth/line/start',{method:'POST',headers:{origin,cookie:jar,'cf-connecting-ip':'test-'+ip++},body:form});};
  const google=async()=>{const first=await fetch('/api/auth/google/start');const url=new URL(first.headers.get('location'));const result=await fetch('/api/auth/google/callback?state='+url.searchParams.get('state')+'&code=fake',{headers:{cookie:first.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ')}});return cookie(result,'member_session');};
 
- assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false});
+ assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false,liff:false,liffId:''});
  assert.equal((await fetch('/api/admin/line-test')).status,404);
  await post('/api/register',{action:'draft',consent:true});
  for(const [id,email] of [['existing','existing@example.com'],['other','other@example.com']]) await db.prepare("INSERT INTO members(id,email,display_name,membership_status,created_at,company) VALUES(?,?,'既存会員','active',?,'既存の会社')").bind(id,email,new Date().toISOString()).run();
@@ -73,6 +73,6 @@ try{
  assert.equal((await post('/api/account/privacy',{action:'request',purpose:'unlink',consent:true},ownerCookie)).status,200);assert.equal(mails.length,1);assert.match(JSON.stringify(mails[0]),/existing@example.com/);
  const unlink=await post('/api/account/privacy',{action:'confirm',purpose:'unlink',confirm:true,code:code()},ownerCookie);assert.equal(unlink.status,200,await unlink.clone().text());assert.equal((await unlink.json()).done,true);assert.equal(deauthCalls,1);
  assert.equal(await db.prepare("SELECT * FROM line_accounts WHERE member_id='existing'").first(),null);assert.ok(await db.prepare("SELECT id FROM members WHERE id='existing'").first());assert.ok(await db.prepare('SELECT test_id FROM line_test_budget').first());
- assert.equal(pushCalls,2);assert.equal(mails.length,1);assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false});
+ assert.equal(pushCalls,2);assert.equal(mails.length,1);assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false,liff:false,liffId:''});
  console.log('PASS: real HTTP owner-only test_link/admin API; all rollout flags false; other members denied; consent+Origin+session binding; exactly two mocked pushes, one mocked mail; cron disabled; closure/unlink do not restore budget. No live LINE or mail.');
 } finally { await mf.dispose(); }

@@ -357,6 +357,7 @@ async function removeMember(memberId: string) {
     `DELETE FROM mobile_push_tokens WHERE member_id = ?1`,
     `DELETE FROM mobile_oauth_handoffs WHERE token_hash IN (SELECT token_hash FROM mobile_sessions WHERE member_id = ?1)`,
     `DELETE FROM line_oauth_flows WHERE member_id = ?1 OR session_hash IN (SELECT token_hash FROM mobile_sessions WHERE member_id = ?1) OR session_hash IN (SELECT token_hash FROM line_sessions WHERE member_id = ?1) OR draft_id IN (SELECT id FROM line_signup_drafts WHERE email = (SELECT email FROM members WHERE id = ?1))`,
+    `DELETE FROM line_signup_handoffs WHERE draft_id IN (SELECT id FROM line_signup_drafts WHERE email = (SELECT email FROM members WHERE id = ?1))`,
     `DELETE FROM line_signup_drafts WHERE email = (SELECT email FROM members WHERE id = ?1)`,
     `DELETE FROM line_privacy_grants WHERE member_id = ?1`,
     `DELETE FROM line_privacy_codes WHERE member_id = ?1`,

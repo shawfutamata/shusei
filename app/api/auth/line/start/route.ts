@@ -1,17 +1,15 @@
 import { getLineLinkCheckOwner, lineLinkCheckWindow, LINE_LINK_CHECK_PATH } from '@/app/line-link-check';
-import { env } from 'cloudflare:workers';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { getSessionCookieToken } from '@/app/app-auth';
-import { LINE_BROWSER_COOKIE, LINE_SETTINGS_PATH, lineLoginReady, lineRedirectUri, lineSignupReady, lineMessagingReady, lineRecoveryReady } from '@/app/line-auth';
-import { createLineFlow } from '@/db/line-accounts';
+import { LINE_SETTINGS_PATH, lineLoginReady, lineSignupReady, lineMessagingReady, lineRecoveryReady } from '@/app/line-auth';
+import { beginLineAuthorization } from '@/app/line-oauth-start';
 import { hashMobileSecret, getMobileSessionAccess } from '@/db/data';
 import { verifiedLineSignup, LINE_SIGNUP_BROWSER_COOKIE } from '@/db/line-signup';
 import { LINE_PRIVACY_COOKIE, readLinePrivacyGrant } from '@/db/line-privacy';
 import { getLineTestOwner } from '@/app/line-test-auth';
 import { lineTestReadyForMember } from '@/app/line-test-config';
 import { getLineTestStatus } from '@/db/line-test';
-import { checkSubmissionLimit } from '@/db/meetings';
 import { isMobileAppState, redirectToMobileApp } from '@/app/mobile-oauth';
 export async function GET(request: Request) {
   const url = new URL(request.url), signup = url.searchParams.get('signup') === '1';
@@ -65,16 +63,6 @@ export async function POST(request: Request) {
   return start(request, preferences ? 'preferences' : 'link', access.user.userId, await hashMobileSecret(token), LINE_SETTINGS_PATH, preferences ? JSON.stringify({ message: body.get('message') === 'yes', offer: body.get('offer') === 'yes' }) : '', request.headers.get('accept') === 'application/json');
 }
 async function start(request: Request, mode: 'login' | 'link' | 'signup' | 'preferences' | 'unlink_recovery' | 'test_link' | 'owner_link_check', memberId: string, sessionHash: string, returnTo: string, draftId: string, jsonResponse = false) {
-  if (!await checkSubmissionLimit('line-auth', `start:${request.headers.get('cf-connecting-ip') || 'local'}`)) return NextResponse.json({ error: '少し待って再試行してください。' }, { status: 429 });
-  const flow = await createLineFlow({ mode, memberId, sessionHash, returnTo, draftId });
-  const authorize = new URL('https://access.line.me/oauth2/v2.1/authorize');
-  const params = { response_type: 'code', client_id: env.LINE_LOGIN_CHANNEL_ID, redirect_uri: lineRedirectUri(), state: flow.state,
-    scope: 'openid', nonce: flow.nonce,
-    code_challenge: flow.challenge, code_challenge_method: 'S256' };
-  for (const [key, value] of Object.entries(params)) authorize.searchParams.set(key, value);
-  const response = jsonResponse ? NextResponse.json({ authorizeUrl: authorize.toString() }) : NextResponse.redirect(authorize, 303);
-  response.headers.set('Cache-Control', 'no-store'); response.headers.set('Referrer-Policy', 'no-referrer');
-  response.cookies.set(LINE_BROWSER_COOKIE, flow.browser, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 600 });
-  return response;
+  return beginLineAuthorization(request, mode, memberId, sessionHash, returnTo, draftId, jsonResponse);
 }
 function failure(request: Request, path: string) { return NextResponse.redirect(new URL(path, request.url), 303); }

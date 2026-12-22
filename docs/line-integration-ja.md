@@ -4,7 +4,7 @@
 
 2026年11月12日、本人による公開commit `a531fdb` とCloudflare本番version `8241e958`（100%）を確認。無料期間延長とLINEコードは配置済みだが、LINE関連4フラグと自動退会はすべてfalse。必要なLINE秘密5項目は暗号化保存済み。実LINE認証・実通知/メール・審査申請は未実施で、実環境E2E合格ではない。`/privacy` の問い合わせ先は本人指定に更新済みだが、LINE保存/削除方針の追記草案は未承認・未公開。
 
-承認された登録方式は、**LINEから氏名・メールを取得せず、TASUKIで本人が入力し、メール確認コードの認証後にLINE本人確認を行う方式**。通常の登録・ログイン・連携・解除用の認証scopeは `openid` のみ。LINEのメール取得権限申請は不要。
+承認された登録方式は、**LINEから氏名・メールを取得せず、TASUKIで本人が入力し、確認コードなしでLINE本人確認を行う方式**。通常の登録・ログイン・連携・解除用の認証scopeは `openid` のみ。LINEのメール取得権限申請は不要。スマホで `LINE_LIFF_ID` があるときは LIFF URL 経由でLINEアプリを開き、`/register/liff` が使い捨てチケットを消費して既存のLINE認可へ合流する。
 
 機能は `LINE_DATA_POLICY_READY` と用途別の `LINE_LOGIN_ENABLED` / `LINE_SIGNUP_ENABLED` / `LINE_NOTIFICATIONS_ENABLED` が未設定またはfalseなら無効。必要な暗号鍵・LoginチャネルID/secretが欠けてもログイン・登録は無効。秘密値を追加しただけでは有効にならない。オンライン退会は別の `ACCOUNT_ERASURE_ENABLED` で停止している。
 
@@ -37,10 +37,10 @@
 
 - 既存会員は既存入口でログインし、設定画面で保存・利用に同意して同じ会員IDへLINEを連携する。既存プロフィール・投稿・会費の状態を上書きしない。
 - 連携済みLINEだけでログインできる。会員の利用停止・期限判定は維持する。
-- 新規登録は名前・メール入力 → 必須の規約/プライバシー同意とLINE保存同意 → メール確認コード → LINE本人確認 → 既存の初回プロフィール入力。
+- 新規登録は名前・メール入力 → 必須の規約/プライバシー同意とLINE保存同意 → LINE本人確認 → 既存の初回プロフィール入力。メール6桁確認コードは挟まない。
 - メールと名前をLINEへ送らず、LINEのname/email claimsも会員情報へコピーしない。同じメール・同じLINEの既存会員を新規登録入口から自動統合しない。
-- メールのお知らせは任意・初期OFF。LINE通知とは別の同意として記録する。確認コードは本人が依頼した場合にだけ送る。
-- 新規登録draftは20分、メールコードは10分・5試行・60秒再送制限。ブラウザCookieと結び、登録確定のD1 batchで一度だけ消費する。メール確認だけでは会員を作らない。
+- メールのお知らせは任意・初期OFF。LINE通知とは別の同意として記録する。解除・退会の確認コードは、本人が依頼した場合にだけ送る。
+- 新規登録draftは20分。PCと `LINE_LIFF_ID` 未設定時はブラウザCookieと結び、登録確定のD1 batchで一度だけ消費する。スマホでLIFFを使うときは、ハッシュだけ保存した10分・1回限りの引継ぎチケットで下書きを特定する。入力だけでは会員を作らない。
 - LINE用のdraftが既存Google登録のdraftを流用することはない。Google通常ログインが同意なしで会員を自動作成する経路も閉じた。
 
 ### 認可取消・LINE連携解除
@@ -76,6 +76,7 @@
 | 設定 | 用途 |
 |---|---|
 | LINE_LOGIN_CHANNEL_ID / LINE_LOGIN_CHANNEL_SECRET | LoginチャネルIDとSecret。認証と解除用stateless tokenの都度発行に使用 |
+| LINE_LIFF_ID | 公開値。`2012557414-xxxxxxxx` 形式。設定時のみスマホのLINE新規登録を `https://liff.line.me/<LINE_LIFF_ID>?t=<ticket>` へ渡す。LIFFのEndpoint URLは `/register/liff` |
 | LINE_PROVIDER_ID / LINE_MESSAGING_PROVIDER_ID | 同じProvider IDを照合 |
 | LINE_TOKEN_ENCRYPTION_KEY | Secret。32 byteの鍵をcanonical base64で指定 |
 | LINE_TOKEN_KEY_VERSION | 鍵版。旧鍵移行未対応なので勝手に変更しない |
@@ -167,6 +168,7 @@ npm run typecheck
 npm run preflight
 node tests/line-connection-diagnostics.mjs
 node tests/line-signup-runtime.mjs
+node tests/line-liff-signup-runtime.mjs
 node tests/line-runtime.mjs
 node tests/line-email-runtime.mjs
 node tests/line-privacy-runtime.mjs
