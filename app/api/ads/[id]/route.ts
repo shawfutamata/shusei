@@ -5,7 +5,8 @@ import { readAdContent } from '@/app/ad-upload';
 import { industryGroups } from '@/app/industry-options';
 
 // 買った枠の中身を入れ替える。タイトル・説明文・リンク・画像・業種。
-// 期間の延長は /extend で別に扱う（枠の空きを数え直すため）。
+// 掲載が終わった自分の枠も直せる。期間の延長は /extend で別に扱う（枠の空きを数え直すため）。
+// 他人の枠・停止した枠・削除した枠は updateAdSlot が断る。
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const gate = await requireActiveMember();
   if (gate.response) return gate.response;

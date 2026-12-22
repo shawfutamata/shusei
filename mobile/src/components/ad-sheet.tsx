@@ -7,7 +7,7 @@ import { AppColors } from '@/constants/app';
 import { getIndustryGroup, industryCatalog } from '@/constants/industries';
 import { adHistoryApi, adOfferApi, draftApi, type AdCalendarDay, type AdDay, type AdExtendPreview, type AdOfferInfo, type AdSlot } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
-import { adTone, formatDay, formatRange, placementName, shiftDate } from '@/lib/board-view';
+import { adTone, endedAdEditNote, formatDay, formatRange, placementName, shiftDate } from '@/lib/board-view';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 
 const MIN_DAYS = 2;
@@ -26,6 +26,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
   const by = board.stats?.company || board.stats?.displayName || '';
 
   const [info, setInfo] = useState<AdOfferInfo | null>(null);
+  const [historySlots, setHistorySlots] = useState<AdSlot[]>([]);
   const [error, setError] = useState('');
   const [flow, setFlow] = useState(Boolean(seed?.title || seed?.description));
   const [step, setStep] = useState(0);
@@ -83,9 +84,23 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
       const ownIndustry = board.stats?.industries?.[0] || '';
       if (ownIndustry) setIndustry(getIndustryGroup(ownIndustry)?.name ?? '');
       if (!openedWith?.title && !openedWith?.description && !openedWith?.editId && !openedWith?.extendId && next.eligible && next.slots.length === 0) setFlow(true);
-      const managed = next.slots.find((ad) => ad.id === openedWith?.editId || ad.id === openedWith?.extendId);
-      if (managed && openedWith?.editId) beginEdit(managed);
-      if (managed && openedWith?.extendId) void beginExtend(managed);
+      const wantedId = openedWith?.editId || openedWith?.extendId;
+      const openManaged = (managed: AdSlot | undefined) => {
+        if (managed && openedWith?.editId) beginEdit(managed);
+        if (managed && openedWith?.extendId) void beginExtend(managed);
+      };
+      const managed = next.slots.find((ad) => ad.id === wantedId);
+      if (managed) openManaged(managed);
+      else if (wantedId) {
+        // 90日より前の履歴は /api/ads に出ない。自分の投稿から編集するときは履歴から拾う。
+        adHistoryApi.mine().then((result) => {
+          if (!alive) return;
+          const found = result.ads.find((ad) => ad.id === wantedId);
+          if (!found) return;
+          setHistorySlots((current) => current.some((ad) => ad.id === found.id) ? current : [found, ...current]);
+          openManaged(found);
+        }).catch(() => undefined);
+      }
       if (openedWith?.draftId) {
         draftApi.list('ad').then((result) => {
           const found = result.drafts.find((item) => item.id === openedWith.draftId);
@@ -132,6 +147,10 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
   async function reload() {
     const next = await adOfferApi.info();
     setInfo(next);
+    if (historySlots.length) {
+      const history = await adHistoryApi.mine().catch(() => null);
+      if (history) setHistorySlots(history.ads.filter((ad) => historySlots.some((item) => item.id === ad.id) && !next.slots.some((item) => item.id === ad.id)));
+    }
     void board.refresh();
   }
 
@@ -210,6 +229,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
   }
 
   function beginEdit(ad: AdSlot) {
+    if (!adTone(ad).editable) return;
     setEditing(ad);
     setExtending(null);
     setExtendPreview(null);
@@ -219,6 +239,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
     setIndustry(ad.industry);
     setImage('');
     setFlow(false);
+    setTimeout(() => scrollRef.current?.scrollTo({ y: 0, animated: true }), 80);
   }
 
   async function beginExtend(ad: AdSlot) {
@@ -267,6 +288,8 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
   const showingFlow = canCreate && !full && flow;
   const lead = withdrawing
     ? '取り下げると、その場で出なくなります。'
+    : editing ? 'タイトル・説明文・リンク先・画像・届けたい業種を直せます。'
+    : extending ? '空き枠がある日だけ、掲載期間を延ばせます。'
     : canCreate ? '掲載する場所、内容、期間を指定できます。' : 'ご自身の広告の掲載状況や実績を確認できます。';
 
   return (
@@ -280,7 +303,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
               <Text style={styles.closeText}>×</Text>
             </Pressable>
           </View>
-          <Text style={styles.title}>{withdrawing ? '掲載を取り下げますか' : canCreate ? '広告を出す' : '広告の管理'}</Text>
+          <Text style={styles.title}>{withdrawing ? '掲載を取り下げますか' : editing ? '掲載内容を編集' : extending ? '掲載期間を延長' : canCreate ? '広告を出す' : '広告の管理'}</Text>
           <Text style={styles.lead}>{lead}</Text>
           <ScrollView ref={scrollRef} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             {withdrawing ? (
@@ -300,9 +323,9 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
               <>
                 {!info && !error ? <ActivityIndicator color={AppColors.blue} /> : null}
                 {!!error && <Text style={styles.note}>{error}</Text>}
-                {info && !canCreate && !info.slots.length ? <Text style={styles.note}>管理できる広告はまだありません。</Text> : null}
-                {info && canCreate && full ? <Text style={styles.note}>ただいま{info.daysAhead || 60}日先まで、選べる掲載枠はありません。</Text> : null}
-                {info && canCreate && !full && !flow && !editing ? (
+                {info && !canCreate && !info.slots.length && !historySlots.length ? <Text style={styles.note}>管理できる広告はまだありません。</Text> : null}
+                {info && canCreate && full && !editing && !extending ? <Text style={styles.note}>ただいま{info.daysAhead || 60}日先まで、選べる掲載枠はありません。</Text> : null}
+                {info && canCreate && !full && !flow && !editing && !extending ? (
                   <Pressable style={styles.cta} onPress={() => { setStep(0); setFlow(true); }}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.ctaTitle}>新規掲載を申し込む</Text>
@@ -312,7 +335,9 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                   </Pressable>
                 ) : null}
 
-                {info && !showingFlow && info.slots.map((ad) => {
+                {info && !showingFlow && [...historySlots.filter((ad) => !info.slots.some((item) => item.id === ad.id)), ...info.slots]
+                  .filter((ad) => !editing || ad.id === editing.id)
+                  .map((ad) => {
                   const state = adTone(ad);
                   const showReport = ad.viewCount > 0 || state.tone !== 'soon';
                   return (
@@ -323,6 +348,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                       </View>
                       {editing?.id === ad.id ? (
                         <View style={styles.flow}>
+                          {state.tone === 'past' && <Text style={styles.note}>{endedAdEditNote}</Text>}
                           <Field label={`タイトル（${info.titleMax}文字以内）`} value={title} onChangeText={setTitle} maxLength={info.titleMax} placeholder="例：内装工事の職人を募集しています" />
                           <Field label={`説明文（${info.descriptionMax}文字以内）`} value={description} onChangeText={setDescription} maxLength={info.descriptionMax} placeholder="例：都内の店舗改装。継続的にお取引いただける方を募集" />
                           <Field label="リンク先（任意・広告を押したときに開くページ）" value={linkUrl} onChangeText={setLinkUrl} placeholder="https://example.com" />
@@ -378,7 +404,8 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                             <Text style={styles.link} numberOfLines={1}>{ad.linkUrl ? ad.linkUrl.replace(/^https?:\/\//, '') : 'リンク先なし'}</Text>
                             {state.editable && <Pressable style={styles.editBtn} onPress={() => beginEdit(ad)}><Text style={styles.editBtnText}>編集する</Text></Pressable>}
                           </View>
-                          {state.editable && <Pressable style={styles.extendBtn} onPress={() => void beginExtend(ad)}><Text style={styles.extendBtnText}>掲載期間を延長する</Text></Pressable>}
+                          {state.tone === 'past' && state.editable && <Text style={styles.note}>{endedAdEditNote}</Text>}
+                          {state.extendable && <Pressable style={styles.extendBtn} onPress={() => void beginExtend(ad)}><Text style={styles.extendBtnText}>掲載期間を延長する</Text></Pressable>}
                           {state.tone === 'live' && <Pressable onPress={() => setWithdrawing(ad)}><Text style={styles.danger}>掲載を取り下げる</Text></Pressable>}
                           {showReport && <Pressable style={styles.reportBtn} onPress={() => openReport(ad)}><Text style={styles.reportText}>{reportId === ad.id ? 'レポートを閉じる' : '掲載レポートを見る'} {reportId === ad.id ? '▴' : '▾'}</Text></Pressable>}
                           {reportId === ad.id && (statsError

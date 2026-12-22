@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
-import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BackBar, EmptyState, Screen } from '@/components/chrome';
 import { AppColors } from '@/constants/app';
@@ -8,7 +8,7 @@ import { serviceUrl } from '@/constants/brand';
 import { adHistoryApi, draftApi, requestApi, type AdSlot, type MemberDraft, type MyRequest } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
-import { adState, placementName, workIntentLabel } from '@/lib/board-view';
+import { adTone, endedAdEditNote, placementName, workIntentLabel } from '@/lib/board-view';
 import { isRecruiting, listingDeadlineLabel } from '@/lib/listing-deadline';
 
 export default function PostsScreen() {
@@ -25,7 +25,7 @@ export default function PostsScreen() {
     adHistoryApi.mine().then((result) => setAds(result.ads)).catch(() => setAds([]));
     draftApi.list().then((result) => setDrafts(result.drafts)).catch(() => setDrafts([]));
   }
-  useEffect(() => { load(); }, []);
+  useFocusEffect(useCallback(() => { load(); }, []));
   const today = new Date().toISOString().slice(0, 10);
   const openCount = requests.filter((item) => isRecruiting(item, today)).length;
   const shown = useMemo(() => requests.filter((item) => filter === 'all' || (filter === 'open') === isRecruiting(item, today)), [filter, requests, today]);
@@ -100,7 +100,7 @@ export default function PostsScreen() {
           </View>
         )) : <EmptyState title={requests.length ? 'この条件に当てはまる投稿はありません' : 'まだ投稿がありません'} text="下の投稿から、探している人を書いてみてください。" />}
       </> : ads === null ? <Text style={styles.lead}>読み込んでいます…</Text> : ads.length ? ads.map((ad) => {
-        const state = adState(ad);
+        const state = adTone(ad);
         return (
           <View key={ad.id} style={styles.card}>
             <View style={styles.cardHead}>
@@ -108,10 +108,11 @@ export default function PostsScreen() {
                 <Text style={styles.meta}>{state.label}　{placementName(ad.placement)}</Text>
                 <Text style={styles.title}>{ad.title || '（内容が未入力）'}</Text>
                 <Text style={styles.meta}>{ad.startDate} 〜 {ad.endDate}　表示 {ad.viewCount}回　クリック {ad.clickCount}回</Text>
-                {state.label !== '掲載終了' && state.label !== '掲載停止中' && <View style={styles.adActions}>
+                {state.editable && <View style={styles.adActions}>
                   <Pressable style={styles.adAction} onPress={() => openAdSheet({ editId: ad.id })}><Text style={styles.adActionText}>編集する</Text></Pressable>
-                  <Pressable style={styles.adAction} onPress={() => openAdSheet({ extendId: ad.id })}><Text style={styles.adActionText}>掲載期間を延長する</Text></Pressable>
+                  {state.extendable && <Pressable style={styles.adAction} onPress={() => openAdSheet({ extendId: ad.id })}><Text style={styles.adActionText}>掲載期間を延長する</Text></Pressable>}
                 </View>}
+                {state.tone === 'past' && state.editable && <Text style={styles.endedNote}>{endedAdEditNote}</Text>}
               </View>
               <Pressable style={styles.more} onPress={() => setMenu({ kind: 'ad', id: ad.id, title: ad.title })} accessibilityRole="button" accessibilityLabel={`${ad.title || '広告'}の操作`}>
                 <Text style={styles.moreText}>⋯</Text>
@@ -130,10 +131,12 @@ export default function PostsScreen() {
               <Pressable style={styles.menuItem} onPress={() => { const id = menu.id; setMenu(null); confirmRemove(id); }}><Text style={styles.danger}>削除する</Text></Pressable>
             </>}
             {menu?.kind === 'ad' && <>
-              {ads?.some((ad) => ad.id === menu.id && adState(ad).label !== '掲載終了' && adState(ad).label !== '掲載停止中') && <>
+              {ads?.some((ad) => ad.id === menu.id && adTone(ad).editable) && (
                 <Pressable style={styles.menuItem} onPress={() => { const id = menu.id; setMenu(null); openAdSheet({ editId: id }); }}><Text style={styles.link}>編集する</Text></Pressable>
+              )}
+              {ads?.some((ad) => ad.id === menu.id && adTone(ad).extendable) && (
                 <Pressable style={styles.menuItem} onPress={() => { const id = menu.id; setMenu(null); openAdSheet({ extendId: id }); }}><Text style={styles.link}>掲載期間を延長する</Text></Pressable>
-              </>}
+              )}
               <Pressable style={styles.menuItem} onPress={() => { setMenu(null); openAdSheet(); }}><Text style={styles.link}>掲載内容を見る</Text></Pressable>
               <Pressable style={styles.menuItem} onPress={() => { const current = menu; setMenu(null); confirmRemoveAd(current.id, current.title); }}><Text style={styles.danger}>削除する</Text></Pressable>
             </>}
@@ -168,6 +171,7 @@ const styles = StyleSheet.create({
   adActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
   adAction: { minHeight: 40, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#B9D4F3', borderRadius: 9, backgroundColor: '#F4F9FF' },
   adActionText: { color: AppColors.blueDark, fontSize: 12, fontWeight: '800' },
+  endedNote: { color: '#3A4A63', fontSize: 12, fontWeight: '700', lineHeight: 20, marginTop: 4 },
   more: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   moreText: { color: AppColors.ink, fontSize: 22, fontWeight: '800' },
   drafts: { gap: 8 },

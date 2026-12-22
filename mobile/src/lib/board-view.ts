@@ -152,7 +152,7 @@ export function orderBannerAds<T extends { placement?: string; industry: string 
 
 export function adState(ad: { status: string; startDate: string; endDate: string; title: string }, today = new Date().toISOString().slice(0, 10)) {
   if (ad.status === 'stopped') return { label: '掲載停止中', live: false };
-  if (ad.endDate < today) return { label: '掲載終了', live: false };
+  if (ad.endDate && ad.endDate < today) return { label: '掲載終了', live: false };
   if (ad.startDate > today) return { label: '掲載予定', live: false };
   return { label: ad.title ? '掲載中' : '内容が未入力', live: true };
 }
@@ -235,11 +235,14 @@ export function canPostVideo(level: number) {
 }
 
 export function adTone(ad: { status: string; startDate: string; endDate: string; title: string }, today = new Date().toISOString().slice(0, 10)) {
-  if (ad.status === 'stopped') return { label: '掲載停止中', tone: 'stopped' as const, editable: false, live: false };
-  if (ad.endDate < today) return { label: '掲載終了', tone: 'past' as const, editable: false, live: false };
-  if (ad.startDate > today) return { label: '掲載予定', tone: 'soon' as const, editable: true, live: false };
-  return { label: ad.title ? '掲載中' : '内容が未入力', tone: ad.title ? 'live' as const : 'todo' as const, editable: true, live: true };
+  if (ad.status === 'stopped') return { label: '掲載停止中', tone: 'stopped' as const, editable: false, extendable: false, live: false };
+  // 終わった枠も内容は直せる。延長は掲載中・掲載予定だけ。
+  if (ad.endDate && ad.endDate < today) return { label: '掲載終了', tone: 'past' as const, editable: true, extendable: false, live: false };
+  if (ad.startDate > today) return { label: '掲載予定', tone: 'soon' as const, editable: true, extendable: true, live: false };
+  return { label: ad.title ? '掲載中' : '内容が未入力', tone: ad.title ? 'live' as const : 'todo' as const, editable: true, extendable: true, live: true };
 }
+
+export const endedAdEditNote = '掲載は終わっています。タイトルや説明文などの内容は編集できます。掲載期間の延長はできません。内容を保存しても、掲載は再開しません。';
 
 export type ProfileDraft = {
   displayName: string;

@@ -247,14 +247,17 @@ function giftState(state: string) {
   return giftStates[state] ?? giftStates.used;
 }
 
-/** その枠がいまどういう状態か。掲載前・掲載中・終わった、を1か所で決める。 */
+/** その枠がいまどういう状態か。掲載前・掲載中・終わった、を1か所で決める。
+ * 終わった枠も内容は直せる。延長は掲載中・掲載予定だけ。停止と削除はどちらも不可。 */
 function adState(ad: AdSlot) {
   const now = new Date().toISOString().slice(0, 10);
-  if (ad.status === 'stopped') return { label: '掲載停止中', tone: 'stopped', editable: false };
-  if (ad.endDate < now) return { label: '掲載終了', tone: 'past', editable: false };
-  if (ad.startDate > now) return { label: '掲載予定', tone: 'soon', editable: true };
-  return { label: ad.title ? '掲載中' : '内容が未入力', tone: ad.title ? 'live' : 'todo', editable: true };
+  if (ad.status === 'stopped') return { label: '掲載停止中', tone: 'stopped', editable: false, extendable: false };
+  if (ad.endDate && ad.endDate < now) return { label: '掲載終了', tone: 'past', editable: true, extendable: false };
+  if (ad.startDate > now) return { label: '掲載予定', tone: 'soon', editable: true, extendable: true };
+  return { label: ad.title ? '掲載中' : '内容が未入力', tone: ad.title ? 'live' : 'todo', editable: true, extendable: true };
 }
+
+const endedAdEditNote = '掲載は終わっています。タイトルや説明文などの内容は編集できます。掲載期間の延長はできません。内容を保存しても、掲載は再開しません。';
 
 
 /** 日付をずらす。YYYY-MM-DD のまま扱う（サーバー側と同じ数え方）。 */
@@ -1761,6 +1764,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     setAdFileName('');
     setAdIndustry(ad.industry);
     setAdDraft({ title: ad.title, description: ad.description, linkUrl: ad.linkUrl, image: null, imagePreview: '' });
+    // 編集中は申し込み案内もほかの枠も出さない。見出しから読めるよう、シートは先頭に戻す。
+    window.setTimeout(() => document.querySelector('.modal-scroll')?.scrollTo({ top: 0 }), 40);
   }
 
   async function startExtendingAd(ad: AdSlot) {
@@ -1792,7 +1797,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         setAdInfo(offer);
       }
     }
-    const ad = offer?.slots.find((item) => item.id === id) ?? (adHistory ?? []).find((item) => item.id === id);
+    let history = adHistory;
+    if (!history) {
+      const data = await fetch('/api/ads/history').then((response) => response.ok ? response.json() : null).catch(() => null);
+      history = data ? (data as { ads: AdSlot[] }).ads : [];
+      setAdHistory(history);
+    }
+    const ad = offer?.slots.find((item) => item.id === id) ?? history.find((item) => item.id === id);
     if (!ad) return showToast('この広告を開けませんでした。');
     if (mode === 'edit') startEditingAd(ad);
     else void startExtendingAd(ad);
@@ -2877,8 +2888,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                   </p>
                   {state.editable && <div className="my-ad-actions">
                     <button type="button" onClick={() => openManagedAd(ad.id, 'edit')}>編集する</button>
-                    <button type="button" onClick={() => openManagedAd(ad.id, 'extend')}>掲載期間を延長する</button>
+                    {state.extendable && <button type="button" onClick={() => openManagedAd(ad.id, 'extend')}>掲載期間を延長する</button>}
                   </div>}
+                  {state.tone === 'past' && state.editable && <p className="my-ad-ended-note">{endedAdEditNote}</p>}
                 </li>;
               })}</ul>
             </>}
@@ -3081,7 +3093,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </div>
       </Modal>}
 
-      {postMenu && <Modal title="操作" lead="編集・コピー・削除ができます。" onClose={() => setPostMenu(null)}>
+      {postMenu && <Modal title="操作" lead={postMenu.kind === 'ad' ? '編集・確認・削除ができます。' : '編集・コピー・削除ができます。'} onClose={() => setPostMenu(null)}>
         <div className="quota-block">
           {postMenu.kind === 'request' && <>
             <button type="button" className="submit-button" onClick={() => { const item = myRequests.find((entry) => entry.id === postMenu.id); setPostMenu(null); if (item) openEditRequest(item); }}>編集する</button>
@@ -3089,10 +3101,12 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <button type="button" className="submit-button is-danger" onClick={() => { const item = myRequests.find((entry) => entry.id === postMenu.id); setPostMenu(null); if (item) setDeletingRequest(item); }}>削除する</button>
           </>}
           {postMenu.kind === 'ad' && <>
-            {(adHistory ?? []).some((entry) => entry.id === postMenu.id && adState(entry).editable) && <>
+            {(adHistory ?? []).some((entry) => entry.id === postMenu.id && adState(entry).editable) && (
               <button type="button" className="submit-button" onClick={() => openManagedAd(postMenu.id, 'edit')}>編集する</button>
+            )}
+            {(adHistory ?? []).some((entry) => entry.id === postMenu.id && adState(entry).extendable) && (
               <button type="button" className="submit-button" onClick={() => openManagedAd(postMenu.id, 'extend')}>掲載期間を延長する</button>
-            </>}
+            )}
             <button type="button" className="submit-button" onClick={() => { setPostMenu(null); openAdSettings(); }}>掲載内容を見る</button>
             <button type="button" className="submit-button is-danger" onClick={() => { const ad = (adHistory ?? []).find((entry) => entry.id === postMenu.id); setPostMenu(null); if (ad) setDeletingAd(ad); }}>削除する</button>
           </>}
@@ -3474,13 +3488,17 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       {/* キャンペーン中は「お支払いは…」と書いたままにしない。実際に無料で出せるのに
           支払いを前提にした文言が出ていると、出すのをためらわせてしまう
           （オファーの案内で同じ食い違いがあったのと同じ理由）。 */}
-      {modal === 'ads' && adInfo && <Modal title="広告を出す"
-        lead={adsFree
+      {modal === 'ads' && adInfo && <Modal title={editingAd ? '掲載内容を編集' : extendingAd ? '掲載期間を延長' : '広告を出す'}
+        lead={editingAd
+          ? 'タイトル・説明文・リンク先・画像・届けたい業種を直せます。'
+          : extendingAd
+            ? '空き枠がある日だけ、掲載期間を延ばせます。'
+            : adsFree
           ? `${campaignUntilLabel()}まで広告掲載料は完全無料。クレジットカードの登録も、お支払いも不要です。`
           : `ご指定の期間だけ広告を掲載できます。お支払いは日数分の1回のみ（税込）。`}
         onClose={closeAdSettings}>
         <div className="ad-panel">
-          {adsFree && <p className="ad-quote"><b>掲載料 0円</b><small>{campaignUntilLabel()}まで、カード登録・支払い不要</small></p>}
+          {!editingAd && !extendingAd && adsFree && <p className="ad-quote"><b>掲載料 0円</b><small>{campaignUntilLabel()}まで、カード登録・支払い不要</small></p>}
           {/* 申し込みの入口は、開いてすぐ目に入るいちばん上に置く。
               下に置くと、掲載中のカードと掲載レポートを越えないと届かない。
               スクロールに貼りつかせる形も試したが、掲載中の広告に重なって
@@ -3488,7 +3506,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           {/* 無料券を持っている人は、お支払いの用意ができていなくても進める。
               券は当たった時点で約束したもので、こちらの設定を理由に使えないのは
               筋が違う（サーバー側も同じ線引き）。 */}
-          {!adsFree && !adInfo.ready && !adGiftDays
+          {!editingAd && !extendingAd && (!adsFree && !adInfo.ready && !adGiftDays
             ? <p className="ad-note">広告の受け付けは準備中です。ご希望の方は運営窓口までお問い合わせください。</p>
             : !nextOpenDay
             ? <p className="ad-note">ただいま{adInfo.daysAhead}日先まで、{placementName(adPlacement)}の{currentPlacement.slots}枠すべてが埋まっています。空きが出ましたらお申し込みいただけます。</p>
@@ -3497,12 +3515,12 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                   <span><b>{adsFree ? '無料で広告を申し込む' : '新規のお申し込み'}</b><small>{adsFree ? '4ステップで完了・掲載料0円' : adGiftDays > 0 ? `4ステップで完了します。無料券が${adGiftDays}日分あります` : '4ステップで完了します。掲載日数分のお支払いが1回のみ'}</small></span>
                   <i aria-hidden="true">›</i>
                 </button>
-              : null}
+              : null)}
 
           {/* 手持ちの無料券。**枚ごとに、期限つきで出す。**
               合計だけだと「いつまでに使えばよいか」が分からず、気づいたら
               切れている、が起きる。使い切った券も残して、履歴として読めるようにする。 */}
-          {SHOW_MEMBER_GACHA && adInfo.gifts.length > 0 && !adFlow && <section className="gift-wallet">
+          {SHOW_MEMBER_GACHA && adInfo.gifts.length > 0 && !adFlow && !editingAd && !extendingAd && <section className="gift-wallet">
             <p className="gift-wallet-head">
               <span>無料券<small>ガチャで当たった広告の無料日数</small></span>
               <b>{adGiftDays}<em>日分</em></b>
@@ -3527,8 +3545,16 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <p className="gift-wallet-note">広告のお申し込みで、<b>期限の近い券から</b>使います。掲載日数に足りないぶんは、そのままお支払いいただけます。</p>
           </section>}
 
-          {/* いま持っている枠。ここは見るところで、申し込みは上の入口から。 */}
-          {adInfo.slots.length > 0 && !adFlow && <ul className="ad-slot-list">{adInfo.slots.map((ad) => {
+          {/* いま持っている枠。ここは見るところで、申し込みは上の入口から。
+              90日より前の履歴から編集するときは、その1件だけ先頭に足す。 */}
+          {(() => {
+            const extra = editingAd && !adInfo.slots.some((item) => item.id === editingAd)
+              ? (adHistory ?? []).find((item) => item.id === editingAd)
+              : undefined;
+            const shownSlots = extra ? [extra, ...adInfo.slots] : adInfo.slots;
+            // 編集中は、直している枠だけを出す。ほかの枠が上に並ぶと、どこを直せばよいか分からなくなる。
+            const visibleSlots = editingAd ? shownSlots.filter((item) => item.id === editingAd) : shownSlots;
+            return visibleSlots.length > 0 && !adFlow && <ul className="ad-slot-list">{visibleSlots.map((ad) => {
             const state = adState(ad);
             return <li key={ad.id} className={`ad-slot is-${state.tone}`}>
               <div className="ad-slot-head"><b>{formatRange(ad.startDate, ad.endDate)}</b><span className={`ad-state is-${state.tone}`}>{state.label}</span></div>
@@ -3536,6 +3562,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
               {editingAd === ad.id
                 ? <form className="ad-fields" onSubmit={(event) => saveAd(event, ad.id)}>
+                    {state.tone === 'past' && <p className="my-ad-ended-note">{endedAdEditNote}</p>}
                     <AdFields offer={adInfo} draft={adDraft} onChange={setAdDraft} onImage={chooseAdImage} imageName={adFileName} keepImage={Boolean(ad.imageUrl)} />
                     <div className="ad-industry-pick">
                       <span>届けたい業種 <small>任意</small></span>
@@ -3573,15 +3600,17 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                 : <>
                     <div className="ad-slot-foot"><b>{ad.linkUrl ? ad.linkUrl.replace(/^https?:\/\//, '') : 'リンク先なし'}</b>
                       {state.editable && <button onClick={() => startEditingAd(ad)}>編集する</button>}
-                      {state.editable && <button onClick={() => void startExtendingAd(ad)}>掲載期間を延長する</button>}
+                      {state.extendable && <button onClick={() => void startExtendingAd(ad)}>掲載期間を延長する</button>}
                       {/* 取り下げられるのは、いま出ているものだけ。
                           掲載前のものは「変更」で直せるし、終わったものは止めようがない。 */}
                       {state.tone === 'live' && <button className="is-danger" onClick={() => setWithdrawingAd(ad)}>掲載を取り下げる</button>}</div>
+                    {state.tone === 'past' && state.editable && <p className="my-ad-ended-note">{endedAdEditNote}</p>}
                     {(ad.viewCount > 0 || state.tone !== 'soon') && <button className="ad-stats-open" onClick={() => toggleStats(ad.id)}>{openStats === ad.id ? 'レポートを閉じる' : '掲載レポートを見る'}<i aria-hidden="true">{openStats === ad.id ? '▴' : '▾'}</i></button>}
                     {openStats === ad.id && (adStats ? <AdAnalytics slot={adStats.slot} days={adStats.days} /> : <p className="ad-analytics-empty">読み込んでいます…</p>)}
                   </>}
             </li>;
-          })}</ul>}
+          })}</ul>;
+          })()}
 
           {(adsFree || adInfo.ready || adGiftDays > 0) && nextOpenDay && adFlow && <form className="ad-flow" onSubmit={buyAdSlot}>
                   <ol className="ad-steps" aria-label="出すまでの手順">

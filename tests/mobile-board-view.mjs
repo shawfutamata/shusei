@@ -16,7 +16,7 @@ await build({
   outfile: join(outdir, 'board-view.mjs'),
 });
 const {
-  adState, budgetText, canSendSelfOffer, filterBoard, matchingRecommendationKeyword,
+  adState, adTone, budgetText, canSendSelfOffer, filterBoard, matchingRecommendationKeyword,
   memberNoLabel, orderBannerAds, pickListAds, planLabel, profileDraftFromStats,
   recommendBoard, workIntentFor, workIntentLabel,
 } = await import(pathToFileURL(join(outdir, 'board-view.mjs')).href);
@@ -54,6 +54,9 @@ assert.deepEqual(pickListAds(ads, ['内装・リフォーム'], '飲食・食品
 assert.deepEqual(pickListAds(ads, ['医療・福祉'], 'all').map((ad) => ad.id), ['list-fit', 'list-other', 'list-open']);
 assert.equal(orderBannerAds(ads, ['飲食・食品'])[0].id, 'banner');
 assert.deepEqual(adState({ status: 'live', startDate: '2026-12-01', endDate: '2026-12-31', title: '看板' }, '2026-12-17'), { label: '掲載中', live: true });
+assert.deepEqual(adTone({ status: 'active', startDate: '2026-12-01', endDate: '2026-12-10', title: '終わった看板' }, '2026-12-17'), { label: '掲載終了', tone: 'past', editable: true, extendable: false, live: false });
+assert.deepEqual(adTone({ status: 'stopped', startDate: '2026-12-01', endDate: '2026-12-31', title: '止めた看板' }, '2026-12-17'), { label: '掲載停止中', tone: 'stopped', editable: false, extendable: false, live: false });
+assert.equal(adTone({ status: 'active', startDate: '2026-12-01', endDate: '2026-12-31', title: '掲載中の看板' }, '2026-12-17').extendable, true);
 assert.equal(budgetText({ budgetBand: 'under50', budgetLabel: '初回のみ' }), '〜50万円（初回のみ）');
 assert.equal(planLabel('free', false), '無料');
 assert.equal(planLabel('free', true), 'スタンダード');

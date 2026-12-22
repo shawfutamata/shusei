@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { ensureDatabase, extendAdSlot, previewAdExtend, shiftDate, updateAdSlot } from '../db/data';
+import { ensureDatabase, extendAdSlot, listActiveAds, previewAdExtend, shiftDate, updateAdSlot } from '../db/data';
 
 const worker = { async fetch() {
   const checks: string[] = [];
@@ -14,12 +14,18 @@ const worker = { async fetch() {
     env.DB.prepare(`INSERT INTO ad_slots (id, member_id, month, start_date, end_date, status, created_at, placement, industry, title, description, link_url)
       VALUES ('own-ad', 'owner', ?, ?, ?, 'active', ?, 'banner', '', '旧タイトル', '旧説明', 'https://example.com')`)
       .bind(today.slice(0, 7), today, shiftDate(today, 2), now),
-    env.DB.prepare(`INSERT INTO ad_slots (id, member_id, month, start_date, end_date, status, created_at, placement, title)
-      VALUES ('ended-ad', 'owner', ?, ?, ?, 'active', ?, 'banner', '終了した広告')`)
+    env.DB.prepare(`INSERT INTO ad_slots (id, member_id, month, start_date, end_date, status, created_at, placement, industry, title, description, link_url)
+      VALUES ('ended-ad', 'owner', ?, ?, ?, 'active', ?, 'banner', '建設・不動産', '終了した広告', '旧説明', 'https://example.com')`)
       .bind(today.slice(0, 7), shiftDate(today, -10), shiftDate(today, -1), now),
     env.DB.prepare(`INSERT INTO ad_slots (id, member_id, month, start_date, end_date, status, created_at, placement, title)
       VALUES ('stopped-ad', 'owner', ?, ?, ?, 'stopped', ?, 'banner', '停止した広告')`)
       .bind(today.slice(0, 7), today, shiftDate(today, 2), now),
+    env.DB.prepare(`INSERT INTO ad_slots (id, member_id, month, start_date, end_date, status, created_at, placement, title, deleted_at)
+      VALUES ('deleted-ad', 'owner', ?, ?, ?, 'stopped', ?, 'banner', '削除した広告', ?)`)
+      .bind(today.slice(0, 7), shiftDate(today, -10), shiftDate(today, -1), now, now),
+    env.DB.prepare(`INSERT INTO ad_slots (id, member_id, month, start_date, end_date, status, created_at, placement, title)
+      VALUES ('empty-end-ad', 'owner', ?, ?, '', 'active', ?, 'banner', '終了日なし')`)
+      .bind(today.slice(0, 7), today, now),
   ]);
 
   await updateAdSlot('owner', 'own-ad', { title: '新しいタイトル', description: '新しい説明', linkUrl: 'example.jp', industry: '建設・不動産' });
@@ -35,10 +41,35 @@ const worker = { async fetch() {
   const unchanged = await env.DB.prepare('SELECT title FROM ad_slots WHERE id = ?').bind('own-ad').first<{ title: string }>();
   ok(unchanged?.title === '新しいタイトル', 'foreign edit does not change the row');
 
+  await updateAdSlot('owner', 'ended-ad', { title: '終了後の見出し', description: '終了後の説明', linkUrl: 'ended.example.jp', industry: '飲食・食品' });
+  const endedEdited = await env.DB.prepare('SELECT title, description, link_url AS linkUrl, industry, start_date AS startDate, end_date AS endDate, status FROM ad_slots WHERE id = ?')
+    .bind('ended-ad').first<{ title: string; description: string; linkUrl: string; industry: string; startDate: string; endDate: string; status: string }>();
+  ok(endedEdited?.title === '終了後の見出し' && endedEdited.description === '終了後の説明' && endedEdited.industry === '飲食・食品', 'owner can edit ended ad content');
+  ok(endedEdited?.linkUrl.startsWith('https://ended.example.jp'), 'ended ad link is normalized on edit');
+  ok(endedEdited?.startDate === shiftDate(today, -10) && endedEdited.endDate === shiftDate(today, -1) && endedEdited.status === 'active', 'editing an ended ad does not resume listing dates or status');
+  const live = await listActiveAds('owner', 'banner');
+  ok(!live.some((ad) => ad.id === 'ended-ad'), 'edited ended ad stays off the live banner list');
+
   blocked = false;
-  try { await updateAdSlot('owner', 'ended-ad', { title: '終了後', description: '', linkUrl: '' }); }
+  try { await updateAdSlot('other', 'ended-ad', { title: '他人が終了広告を書き換え', description: '', linkUrl: '' }); }
   catch { blocked = true; }
-  ok(blocked, 'ended ads cannot be edited');
+  ok(blocked, 'other member cannot edit someone else ended ad');
+  const endedUnchanged = await env.DB.prepare('SELECT title FROM ad_slots WHERE id = ?').bind('ended-ad').first<{ title: string }>();
+  ok(endedUnchanged?.title === '終了後の見出し', 'foreign edit does not change the ended ad');
+
+  blocked = false;
+  try { await updateAdSlot('owner', 'stopped-ad', { title: '停止後', description: '', linkUrl: '' }); }
+  catch { blocked = true; }
+  ok(blocked, 'stopped ads cannot be edited');
+
+  blocked = false;
+  try { await updateAdSlot('owner', 'deleted-ad', { title: '削除後', description: '', linkUrl: '' }); }
+  catch { blocked = true; }
+  ok(blocked, 'deleted ads cannot be edited');
+
+  await updateAdSlot('owner', 'empty-end-ad', { title: '終了日なしを直した', description: '', linkUrl: '' });
+  const emptyEdited = await env.DB.prepare('SELECT title FROM ad_slots WHERE id = ?').bind('empty-end-ad').first<{ title: string }>();
+  ok(emptyEdited?.title === '終了日なしを直した', 'ads without an end date remain editable');
 
   const preview = await previewAdExtend('owner', 'own-ad');
   ok(preview.canExtend && preview.extraDaysMax >= 1, 'owner sees remaining days when slots are free');
@@ -60,6 +91,12 @@ const worker = { async fetch() {
 
   const ended = await previewAdExtend('owner', 'ended-ad');
   ok(!ended.canExtend && ended.reason.includes('終わった'), 'ended ads cannot be extended');
+  blocked = false;
+  try { await extendAdSlot('owner', 'ended-ad', 1); }
+  catch { blocked = true; }
+  ok(blocked, 'ended ads reject extend even after content was edited');
+  const endedDates = await env.DB.prepare('SELECT end_date AS endDate FROM ad_slots WHERE id = ?').bind('ended-ad').first<{ endDate: string }>();
+  ok(endedDates?.endDate === shiftDate(today, -1), 'failed extend leaves the ended ad dates unchanged');
   const stopped = await previewAdExtend('owner', 'stopped-ad');
   ok(!stopped.canExtend && stopped.reason.includes('停止'), 'stopped ads cannot be extended');
 
