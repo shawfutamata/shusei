@@ -83,7 +83,7 @@ export type AdminFeedback = {
 export type AdminRequestReport = {
   id: string; requestId: string; requestTitle: string; reason: string; details: string;
   status: string; createdAt: string;
-  reporterName: string; reporterEmail: string; authorName: string; authorEmail: string;
+  reporterName: string; reporterEmail: string; authorName: string; authorEmail: string; authorId: string;
 };
 
 export type AdminSurveyCandidate = {
@@ -339,7 +339,7 @@ export async function adminRequestReports(limit = 200, readOnly = false): Promis
   const rows = await env.DB.prepare(`SELECT rr.id, rr.request_id AS requestId,
     r.title AS requestTitle, rr.reason, rr.details, rr.status, rr.created_at AS createdAt,
     reporter.display_name AS reporterName, reporter.email AS reporterEmail,
-    author.display_name AS authorName, author.email AS authorEmail
+    author.display_name AS authorName, author.email AS authorEmail, author.id AS authorId
     FROM request_reports rr
     JOIN requests r ON r.id = rr.request_id
     JOIN members reporter ON reporter.id = rr.reporter_id

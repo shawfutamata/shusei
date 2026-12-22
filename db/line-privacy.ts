@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { ensureDatabase, hashMobileSecret, deleteMobileAccount } from './data';
+import { ensureDatabase, hashMobileSecret } from './data';
 import { ensureMeetings } from './meetings';
 import type { SessionUser } from '@/app/session-user';
 import { serviceName } from '@/app/brand';
@@ -71,7 +71,11 @@ export async function removeLinePrivacyGrants(memberId: string, purpose: Privacy
   ]);
 }
 export async function performLinePrivacyAction(user: SessionUser, purpose: PrivacyPurpose, proof?: LinePrivacyGrantProof) {
-  if (purpose === 'withdraw') { await deleteMobileAccount(user); return { done:true }; }
+  if (purpose === 'withdraw') {
+    const { requestAccountDeletion } = await import('./moderation');
+    const result = await requestAccountDeletion(user);
+    return { done: result.done, pending: result.pending, message: result.message };
+  }
   const linked = await env.DB.prepare('SELECT 1 FROM line_accounts WHERE member_id=?').bind(user.userId).first();
   if (!linked) return { done:true };
   const result = await requestLineDeauthorization(user.userId, proof);

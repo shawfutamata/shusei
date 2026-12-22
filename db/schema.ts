@@ -24,6 +24,7 @@ export const members = sqliteTable('members', {
   introCount: integer('intro_count').notNull().default(0),
   dealCount: integer('deal_count').notNull().default(0),
   points: integer('points').notNull().default(0),
+  termsAgreedAt: text('terms_agreed_at').notNull().default(''),
   createdAt: text('created_at').notNull(),
 });
 
@@ -162,4 +163,43 @@ export const surveyIntroductions = sqliteTable('survey_introductions', {
 }, (table) => [
   uniqueIndex('idx_survey_introductions_unique').on(table.surveyId, table.memberId),
   index('idx_survey_introductions_survey_id').on(table.surveyId),
+]);
+
+export const memberBlocks = sqliteTable('member_blocks', {
+  blockerId: text('blocker_id').notNull().references(() => members.id),
+  blockedId: text('blocked_id').notNull().references(() => members.id),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  uniqueIndex('idx_member_blocks_pair').on(table.blockerId, table.blockedId),
+  index('idx_member_blocks_blocked').on(table.blockedId),
+]);
+
+export const memberReports = sqliteTable('member_reports', {
+  id: text('id').primaryKey(),
+  reporterId: text('reporter_id').notNull().references(() => members.id),
+  targetKind: text('target_kind').notNull(),
+  targetId: text('target_id').notNull(),
+  targetMemberId: text('target_member_id').notNull(),
+  reason: text('reason').notNull(),
+  details: text('details').notNull().default(''),
+  status: text('status').notNull().default('new'),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  uniqueIndex('idx_member_reports_unique').on(table.reporterId, table.targetKind, table.targetId),
+  index('idx_member_reports_status_created').on(table.status, table.createdAt),
+]);
+
+export const accountDeletionRequests = sqliteTable('account_deletion_requests', {
+  id: text('id').primaryKey(),
+  memberId: text('member_id').notNull(),
+  status: text('status').notNull().default('pending'),
+  immediate: integer('immediate').notNull().default(0),
+  retainedReasons: text('retained_reasons').notNull().default('[]'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  completedAt: text('completed_at').notNull().default(''),
+  adminNote: text('admin_note').notNull().default(''),
+}, (table) => [
+  index('idx_account_deletion_requests_status').on(table.status, table.createdAt),
+  index('idx_account_deletion_requests_member').on(table.memberId),
 ]);

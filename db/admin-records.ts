@@ -342,6 +342,8 @@ async function removeMember(memberId: string) {
     `DELETE FROM ad_slots WHERE member_id = ?1`,
     `DELETE FROM request_comments WHERE member_id = ?1 OR thread_with = ?1 OR request_id IN (SELECT id FROM requests WHERE author_id = ?1)`,
     `DELETE FROM request_reports WHERE reporter_id = ?1 OR request_id IN (SELECT id FROM requests WHERE author_id = ?1)`,
+    `DELETE FROM member_blocks WHERE blocker_id = ?1 OR blocked_id = ?1`,
+    `DELETE FROM member_reports WHERE reporter_id = ?1 OR target_member_id = ?1`,
     `DELETE FROM requests WHERE author_id = ?1`,
     `DELETE FROM survey_introductions WHERE member_id = ?1 OR survey_id IN (SELECT id FROM matching_surveys WHERE member_id = ?1)`,
     `DELETE FROM matching_surveys WHERE member_id = ?1`,

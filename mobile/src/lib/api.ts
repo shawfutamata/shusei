@@ -30,7 +30,7 @@ export const authApi = {
   lineConfig: () => apiFetch<{ login?: boolean; signup?: boolean }>('/api/auth/line/config'),
   session: () => apiFetch<{ user: AppUser; membership: MembershipAccess }>('/api/mobile/auth/session'),
   logout: () => apiFetch<{ ok: true }>('/api/mobile/auth/session', { method: 'DELETE' }),
-  deleteAccount: () => apiFetch<{ ok: true }>('/api/mobile/account', { method: 'DELETE' }),
+  deleteAccount: () => apiFetch<{ done: boolean; pending: boolean; status: string; message: string }>('/api/mobile/account', { method: 'DELETE' }),
 };
 export type AdSlot = {
   id: string; startDate: string; endDate: string; title: string; description: string; linkUrl: string; imageUrl: string;
@@ -68,7 +68,7 @@ export type MemberStats = {
   introCount: number; receivedIntroCount: number; inviteCount: number; dealCount: number; rank: string; level: number;
   nextRankAt: number; plan: 'free' | 'standard'; paid: boolean; adminPlan: boolean; contractedPlan: 'free' | 'standard';
   bonusPlan: 'free' | 'standard'; bonusPeriodEnd: string; planPeriodEnd: string; campaignPlan: boolean;
-  campaignUntil: string; requestsThisMonth: number; requestLimit: number;
+  campaignUntil: string; requestsThisMonth: number; requestLimit: number; termsAgreedAt?: string;
 };
 
 export type BoardPayload = { requests: BoardRequest[]; stats: MemberStats; ads: AdSlot[]; dashboardHref?: string };
@@ -157,6 +157,15 @@ export const requestApi = {
   remove: (id: string) => apiFetch<{ ok: true }>(`/api/requests/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   extend: (id: string) => apiFetch<{ ok: true }>(`/api/requests/${encodeURIComponent(id)}/extend`, { method: 'POST', body: JSON.stringify({}) }),
   report: (id: string, reason: string, details: string) => apiFetch<{ ok: true }>(`/api/requests/${encodeURIComponent(id)}/report`, { method: 'POST', body: JSON.stringify({ reason, details }) }),
+};
+
+export const safetyApi = {
+  blocks: () => apiFetch<{ members: { id: string; displayName: string; company: string }[] }>('/api/blocks'),
+  block: (memberId: string) => apiFetch<{ ok: true }>('/api/blocks', { method: 'POST', body: JSON.stringify({ memberId }) }),
+  unblock: (memberId: string) => apiFetch<{ ok: true; members: { id: string; displayName: string; company: string }[] }>('/api/blocks', { method: 'DELETE', body: JSON.stringify({ memberId }) }),
+  report: (targetKind: 'member' | 'message', targetId: string, reason: string, details: string) => apiFetch<{ ok: true }>('/api/reports', { method: 'POST', body: JSON.stringify({ targetKind, targetId, reason, details }) }),
+  terms: () => apiFetch<{ agreed: boolean }>('/api/terms'),
+  agreeTerms: () => apiFetch<{ agreedAt: string }>('/api/terms', { method: 'POST', body: JSON.stringify({ agree: true }) }),
 };
 
 export const profileApi = {

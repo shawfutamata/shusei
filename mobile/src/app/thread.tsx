@@ -8,6 +8,7 @@ import { BackBar } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import { messageApi, type ChatMessage } from '@/lib/api';
+import { MemberReportSheet } from '@/components/member-report-sheet';
 import { useBoard } from '@/lib/board-store';
 import { sameConversationMessages, startConversationPolling } from '@/lib/conversation-parity';
 
@@ -32,6 +33,7 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
   const [photo, setPhoto] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reportingId, setReportingId] = useState('');
   const scroller = useRef<ScrollView>(null);
   const thread = board.threads.find((item) => item.chatId === chat);
   const partner = name || thread?.partnerName || '会員';
@@ -165,10 +167,12 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
               {message.imageExpired && <Text style={styles.note}>画像の保存期間（{IMAGE_DAYS}日）が過ぎました</Text>}
               <Text style={styles.when}>{message.createdAt.slice(0, 16).replace('T', ' ')}{message.mine ? '　' : ''}</Text>
               {message.mine && <Pressable onPress={() => remove(message)}><Text style={styles.delete}>削除</Text></Pressable>}
+              {!message.mine && <Pressable onPress={() => setReportingId(message.id)}><Text style={styles.delete}>異議申し立て</Text></Pressable>}
             </View>
           ))}
           {!locked && !!loadError && <Text style={styles.error}>{loadError}</Text>}
           {!locked && !!error && <Text style={styles.error}>{error}</Text>}
+        {!!reportingId && <MemberReportSheet targetKind="message" targetId={reportingId} title="このメッセージ" onClose={() => setReportingId('')} />}
         </ScrollView>
         {!locked && (
           <View style={styles.composer}>
