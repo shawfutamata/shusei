@@ -26,6 +26,7 @@ try {
   const html = await (await fetch('/register')).text();
   assert.match(html, /新規会員登録/);
   assert.doesNotMatch(html, /確認コードを送る/);
+  assert.match(await (await fetch('/register?from=line')).text(), /LINE認証の有効期限が切れました/);
   assert.doesNotMatch(html, /static\.line-scdn\.net|liff\/edge/);
   const started = await post({ action: 'start', name: '自分で入力した名前', email: 'liff-own@example.com', consent: true, lineConsent: true, mailConsent: false });
   assert.equal(started.status, 200, await started.clone().text());

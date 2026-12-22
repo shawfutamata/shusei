@@ -5,12 +5,13 @@ import { getLineTestStatus } from '@/db/line-test';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { getSessionCookieToken, SESSION_COOKIE } from '@/app/app-auth';
-import { LINE_BROWSER_COOKIE, LINE_SETTINGS_PATH, exchangeLineCode, lineLoginReady, lineSignupReady, lineRecoveryReady } from '@/app/line-auth';
+import { LINE_BROWSER_COOKIE, LINE_SETTINGS_PATH, exchangeLineCode, lineLoginReady, lineSignupReady, lineRecoveryReady, type LineIdentity } from '@/app/line-auth';
 import { isMobileAppState, redirectToMobileApp, redirectToMobileAppReturnPage } from '@/app/mobile-oauth';
 import { consumeLineFlow, linkLineAccount, loginWithLine, registerWithLine, setLinePreferences, removeLineAccount } from '@/db/line-accounts';
 import { storeLineAuthorization, recoverLineDeauthorization, requestLineDeauthorization } from '@/db/line-authorization';
 import { LINE_PRIVACY_COOKIE, readLinePrivacyGrant, removeLinePrivacyGrants } from '@/db/line-privacy';
 import { LINE_SIGNUP_BROWSER_COOKIE, lineSignupAppState } from '@/db/line-signup';
+import { LINE_LOGIN_SIGNUP_COOKIE, createLineLoginSignupPending, lineLoginSignupCookieOptions } from '@/db/line-login-signup';
 import { createMobileOAuthHandoff, getMobileSessionAccess, hashMobileSecret, revokeMobileSession } from '@/db/data';
 import { SIGNUP_HOME_INSTALL_COOKIE, signupHomeInstallCookieOptions } from '@/app/signup-home-install';
 export async function GET(request: Request) {
@@ -86,7 +87,18 @@ export async function GET(request: Request) {
       return redirect(request, `${LINE_SETTINGS_PATH}?line=preferences_saved`);
     }
     if (flow.mode === 'link') { await linkLineAccount(flow.memberId, identity); return redirect(request, `${LINE_SETTINGS_PATH}?line=linked`); }
-    const session = flow.mode === 'signup' ? await registerWithLine(identity, flow.draftId) : await loginWithLine(identity);
+    if (flow.mode === 'login') {
+      try {
+        const session = await loginWithLine(identity);
+        return finishLogin(request, session, mobileState, flow.returnTo);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : '';
+        // 未連携LINEはログイン失敗にせず、本人確認済みのまま新規登録へ渡す。
+        if (reason === 'line_unlinked' && lineSignupReady()) return startRegisterFromLogin(request, identity, mobileState);
+        throw error;
+      }
+    }
+    const session = await registerWithLine(identity, flow.draftId);
     if (mobileState) {
       try {
         const handoff = await createMobileOAuthHandoff(session.token, session.expiresAt, mobileState);
@@ -131,5 +143,29 @@ function redirectAppSignup(request: Request, params: { code?: string; state?: st
   const response = redirectToMobileAppReturnPage(request, params);
   response.cookies.set(LINE_BROWSER_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
   response.cookies.set(LINE_SIGNUP_BROWSER_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
+  return response;
+}
+async function finishLogin(request: Request, session: { token: string; expiresAt: string; memberId: string }, mobileState: string, returnTo: string) {
+  if (mobileState) {
+    try {
+      const handoff = await createMobileOAuthHandoff(session.token, session.expiresAt, mobileState);
+      return redirectApp({ code: handoff, state: mobileState });
+    } catch {
+      await revokeMobileSession(session.token);
+      return redirectApp({ error: 'failed', state: mobileState });
+    }
+  }
+  const response = redirect(request, returnTo);
+  response.cookies.set(LINE_SIGNUP_BROWSER_COOKIE, '', {httpOnly:true,secure:true,sameSite:'lax',path:'/',maxAge:0});
+  response.cookies.set(SESSION_COOKIE, session.token, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', expires: new Date(session.expiresAt) });
+  return response;
+}
+async function startRegisterFromLogin(request: Request, identity: LineIdentity, mobileState: string) {
+  const pending = await createLineLoginSignupPending(identity, mobileState);
+  const path = mobileState
+    ? `/register?from=line&client=app&app_state=${encodeURIComponent(mobileState)}`
+    : '/register?from=line';
+  const response = redirect(request, path);
+  response.cookies.set(LINE_LOGIN_SIGNUP_COOKIE, pending.cookie, lineLoginSignupCookieOptions());
   return response;
 }

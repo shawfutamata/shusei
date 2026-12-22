@@ -63,6 +63,13 @@ export const lineStatements = [
     created_at INTEGER NOT NULL, consumed_at INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE INDEX IF NOT EXISTS line_signup_handoffs_draft ON line_signup_handoffs(draft_id)`,
+  // 未連携LINEでログインした人を、再認証なしで新規登録へ渡す。平文チケットとaccess tokenは残さない。
+  `CREATE TABLE IF NOT EXISTS line_login_signup_pending (
+    token_hash TEXT PRIMARY KEY, subject TEXT NOT NULL, ciphertext TEXT NOT NULL, iv TEXT NOT NULL,
+    key_version TEXT NOT NULL, expires_in INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL, consumed_at INTEGER NOT NULL DEFAULT 0, app_state TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS line_login_signup_pending_expires ON line_login_signup_pending(expires_at)`,
   `CREATE TABLE IF NOT EXISTS line_privacy_grants (
     token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
     purpose TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
