@@ -22,7 +22,7 @@ import { COMPANY_PR_MAX, areaMatchesPrefecture, areaMatchesRegion, prefectures, 
 import { getIndustryGroup, industryGroups, industryIconPaths, matchesIndustry } from './industry-options';
 import { hasIndustryControlCharacter, industryKeywordMatches, normalizeIndustryKeyword } from './industry-keywords';
 import { isRecruiting, isUnlimitedListingDeadline, listingCardStatusLabel, listingDeadlineLabel, recruitmentStatusLabel } from './listing-deadline';
-import { matchesRequestKeyword } from './board-search';
+import { matchesRequestKeyword, scoreRequestKeyword } from './board-search';
 import { messagePinStorageKey, orderMessageThreads, readMessagePins, toggleMessagePin } from './message-pins';
 import { budgetBandLabel, budgetBands } from './budget-options';
 import { UNLIMITED, can, plans, type BillingCycle, type Feature, type Plan } from './entitlements';
@@ -557,11 +557,15 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       matchesArea(item, regionFilter) &&
       matchesIndustry(item.industryTags, industryFilter) &&
       matchesRequestKeyword(item, requestKeyword));
+    // キーワードがあるときは、そのまま当たった投稿を先に出す。
+    const ranked = requestKeyword.trim()
+      ? [...matched].sort((a, b) => scoreRequestKeyword(b, requestKeyword) - scoreRequestKeyword(a, requestKeyword))
+      : matched;
     // 業種別プロモーション。その業種で絞ったときだけ、出稿した人を先頭に出す。
-    if (industryFilter === 'all') return matched;
+    if (industryFilter === 'all') return ranked;
     const now = new Date().toISOString();
     const promoted = (item: BoardRequest) => item.promoUntil > now && matchesIndustry([item.promoIndustry], industryFilter);
-    return [...matched].sort((a, b) => Number(promoted(b)) - Number(promoted(a)));
+    return [...ranked].sort((a, b) => Number(promoted(b)) - Number(promoted(a)));
   }, [budgetFilter, filter, industryFilter, regionFilter, requestKeyword, statusMatched]);
   // 通知はアプリを出してから。それまでは選んだ業種をホームのおすすめに使う。
   // 自分の投稿は外す。おすすめは「自分が紹介できる相手」を出す場所なので。
@@ -625,7 +629,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     : [], [requests, viewedHistory, historyStorageKey]);
   const favoriteRequests = useMemo(() => favoriteIds.map((id) => requests.find((item) => item.id === id)).filter((item): item is BoardRequest => Boolean(item)), [favoriteIds, requests]);
   const canPostRequest = stats.requestLimit === UNLIMITED || stats.requestsThisMonth < stats.requestLimit;
-  const count = (category: string) => category === 'all' ? statusMatched.length : statusMatched.filter((item) => workIntentFor(item.workIntent) === category).length;
+  const count = (category: string) => {
+    const pool = statusMatched.filter((item) => matchesRequestKeyword(item, requestKeyword));
+    return category === 'all' ? pool.length : pool.filter((item) => workIntentFor(item.workIntent) === category).length;
+  };
   const rankStart = rankThresholds[Math.max(0, stats.level - 1)] ?? 0;
   const rankProgress = stats.level >= rankThresholds.length ? 100 : Math.max(0, Math.min(100, ((stats.inviteCount - rankStart) / Math.max(1, stats.nextRankAt - rankStart)) * 100));
   /** 次のランクまで、あと何人を招待すればよいか。 */
@@ -2317,7 +2324,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <p className="member-search-lead">名前・会社・業種・紹介文などで会員を探せます。押すと、その方のプロフィールと<b>いま出している案件</b>が見られます。そのまま<b>メッセージ</b>も送れます。</p>
           <label className="search-keyword"><span>キーワードで探す</span>
             <input value={memberKeyword} onChange={(event) => setMemberKeyword(event.target.value)}
-              maxLength={40} placeholder="名前・会社・業種・紹介文" /></label>
+              maxLength={40} placeholder="名前・会社・業種・紹介文・読み" /></label>
           <details className="member-filters">
             <summary>絞り込む{activeMemberFilterCount > 0 && <i>{activeMemberFilterCount}</i>}<span aria-hidden="true">▾</span></summary>
             <div className="member-filters-body">
@@ -2378,7 +2385,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         {industryFilter !== 'all' && getIndustryGroup(industryFilter) && <div className="subindustry-filter" aria-label="詳細業種で絞り込む"><button className={industryFilter === getIndustryGroup(industryFilter)?.name ? 'selected' : ''} onClick={() => setIndustryFilter(getIndustryGroup(industryFilter)?.name ?? 'all')}>すべて</button>{getIndustryGroup(industryFilter)?.children.map((industry) => <button key={industry} className={industryFilter === industry ? 'selected' : ''} onClick={() => setIndustryFilter(industry)}>{industry}</button>)}</div>}
         <label className="search-keyword"><span>キーワードで探す</span>
           <input value={requestKeyword} onChange={(event) => setRequestKeyword(event.target.value)}
-            maxLength={40} placeholder="タイトル・本文・業種・エリア・投稿者" /></label>
+            maxLength={40} placeholder="タイトル・本文・キーワード・業種・エリア・投稿者" /></label>
         <div className="filters" role="group" aria-label="投稿を絞り込む">{([['all', 'すべて'], ...workIntentKeys.map(key => [key, workIntentOptions[key].label])] as ['all' | WorkIntent, string][]).map(([key,label]) => <button key={key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}<span>{count(key)}</span></button>)}</div>
         {/* 絞り込みは畳んでおく。開いたままだと、それだけで画面の半分を占めて
             肝心の投稿が1件も見えない。使う人は「まず並びを見て、合わなければ

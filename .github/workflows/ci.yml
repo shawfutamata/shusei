@@ -18,6 +18,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: node --experimental-strip-types --test tests/board-search.test.mjs tests/listing-deadline.test.mjs
       - run: node tests/admin-records-runtime.mjs
       - run: node tests/admin-billing-history-runtime.mjs
       - run: node tests/admin-billing-simulation-runtime.mjs

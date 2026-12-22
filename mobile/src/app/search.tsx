@@ -10,8 +10,13 @@ import { budgetBands } from '@/constants/budget-options';
 import { getIndustryGroup, industryCatalog } from '@/constants/industries';
 import { adApi, memberApi, type AdSlot, type MemberCard } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
-import { matchesRequestKeyword } from '@/lib/board-search';
+import { matchesRequestKeyword, scoreRequestKeyword } from '@/lib/board-search';
 import { filterBoard, pickListAds, workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
+
+function rankKeywordMatches<T extends Parameters<typeof scoreRequestKeyword>[0]>(items: T[], keyword: string) {
+  if (!keyword.trim()) return items;
+  return [...items].sort((a, b) => scoreRequestKeyword(b, keyword) - scoreRequestKeyword(a, keyword));
+}
 
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ industry?: string }>();
@@ -41,7 +46,7 @@ export default function SearchScreen() {
     const next = filterBoard(board.requests, { status, intent, budget, area, industry });
     return {
       ...next,
-      shown: next.shown.filter((item) => matchesRequestKeyword(item, requestKeyword)),
+      shown: rankKeywordMatches(next.shown.filter((item) => matchesRequestKeyword(item, requestKeyword)), requestKeyword),
       statusMatched: next.statusMatched.filter((item) => matchesRequestKeyword(item, requestKeyword)),
     };
   }, [area, board.requests, budget, industry, intent, requestKeyword, status]);
@@ -90,7 +95,7 @@ export default function SearchScreen() {
       {mode === 'members' ? <>
         <Text style={styles.count}>{members ? `${members.length}人` : '読み込んでいます'}</Text>
         <Text style={styles.lead}>名前・会社・業種・紹介文などで会員を探せます。押すと、その方のプロフィールといま出している案件が見られます。そのままメッセージも送れます。</Text>
-        <TextInput value={keyword} onChangeText={setKeyword} placeholder="名前・会社・業種・紹介文" placeholderTextColor="#8A97AB" style={styles.input} accessibilityLabel="人をキーワードで探す" />
+        <TextInput value={keyword} onChangeText={setKeyword} placeholder="名前・会社・業種・紹介文・読み" placeholderTextColor="#8A97AB" style={styles.input} accessibilityLabel="人をキーワードで探す" />
         <Pressable onPress={() => setMemberFiltersOpen((open) => !open)} style={styles.filterToggle}><Text style={styles.filterToggleText}>絞り込む{memberFilterCount > 0 ? `（${memberFilterCount}）` : ''}</Text></Pressable>
         {memberFiltersOpen && <>
           <ChoicePicker label="エリア" value={prefecture} onChange={setPrefecture} options={[{ value: 'all', label: '全国' }, ...regions.flatMap((region) => region.prefectures.map((name) => ({ value: name, label: name })))]} />
@@ -117,7 +122,7 @@ export default function SearchScreen() {
           <FilterChip label="すべて" count={filtered.statusMatched.length} selected={intent === 'all'} onPress={() => setIntent('all')} />
           {workIntentKeys.map((key) => <FilterChip key={key} label={workIntentOptions[key].label} count={filtered.statusMatched.filter((item) => workIntentFor(item.workIntent) === key).length} selected={intent === key} onPress={() => setIntent(key)} />)}
         </ScrollViewRow>
-        <TextInput value={requestKeyword} onChangeText={setRequestKeyword} placeholder="タイトル・本文・業種・エリア・投稿者" placeholderTextColor="#8A97AB" style={styles.input} accessibilityLabel="投稿をキーワードで探す" />
+        <TextInput value={requestKeyword} onChangeText={setRequestKeyword} placeholder="タイトル・本文・キーワード・業種・エリア・投稿者" placeholderTextColor="#8A97AB" style={styles.input} accessibilityLabel="投稿をキーワードで探す" />
         <Pressable onPress={() => setFiltersOpen((open) => !open)} style={styles.filterToggle}><Text style={styles.filterToggleText}>絞り込む{activeFilters > 0 ? `（${activeFilters}）` : ''}</Text></Pressable>
         {filtersOpen && <>
           <ChoicePicker label="募集状況" value={status} onChange={(value) => setStatus(value as typeof status)} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集終了' }, { value: 'all', label: 'すべて' }]} />
