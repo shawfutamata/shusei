@@ -17,6 +17,7 @@ await build({
   external: ['cloudflare:workers'],
   tsconfig: resolve('tsconfig.json'),
   define: { 'import.meta.env.DEV': 'false' },
+  banner: { js: 'var __dirname = ""; var __filename = "";' },
 });
 
 const mails = [];

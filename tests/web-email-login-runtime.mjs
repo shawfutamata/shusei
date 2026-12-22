@@ -50,7 +50,7 @@ try {
   const fetchPath = (path, options = {}) => worker.fetch(base + path, { redirect: 'manual', ...options });
   const post = (path, body, headers = {}) => fetchPath(path, { method: 'POST', headers: { origin: base, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
-  await fetchPath('/login/member');
+  await fetchPath('/api/mobile/auth/request-code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'invalid' }) });
   const now = new Date().toISOString();
   await db.prepare('INSERT INTO members(id,email,display_name,membership_status,created_at) VALUES(?,?,?,?,?)').bind('member', memberEmail, 'Member', 'active', now).run();
   await db.prepare('INSERT INTO members(id,email,display_name,membership_status,created_at) VALUES(?,?,?,?,?)').bind('pending', pendingEmail, 'Pending', 'invited', now).run();
