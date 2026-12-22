@@ -127,7 +127,19 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
       </Field>
       <TextField label="タイトル" value={draft.title} onChangeText={(title) => patch({ title })} placeholder="例：採用に強い動画制作会社" />
       <View style={styles.rule}><Text style={styles.intentTitle}>投稿ルール</Text><Text style={styles.hint}>{postingRule}</Text></View>
-      {!detail && <Pressable onPress={() => setDetail(true)}><Text style={styles.more}>詳しく書く（業種・予算・期限・写真は任意）</Text></Pressable>}
+      <Pressable
+        style={({ pressed }) => [styles.moreButton, detail && styles.moreButtonOpen, pressed && styles.moreButtonPressed]}
+        onPress={() => setDetail((open) => !open)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: detail }}
+        accessibilityLabel={detail ? '詳しく書くを閉じる' : '詳しく書くを開く'}
+      >
+        <View style={styles.moreCopy}>
+          <Text style={styles.moreTitle}>詳しく書く</Text>
+          <Text style={styles.moreHint}>業種・予算・期限・写真　どれも任意です</Text>
+        </View>
+        <Text style={styles.moreAction}>{detail ? '閉じる' : '開く'}</Text>
+      </Pressable>
       {detail && <>
         <TextField label={textLimit > 600 ? '詳しい内容（任意・上限なし）' : `詳しい内容（任意・${textLimit}文字まで）`} value={draft.description} onChangeText={(description) => patch({ description: description.slice(0, textLimit) })} placeholder="どんな課題があり、どんな人に声をかけてほしいか" multiline />
         <Text style={styles.hint}>{textLimit > 600 ? `${draft.description.length}文字（上限なし）` : `${draft.description.length} / ${textLimit}`}</Text>
@@ -207,6 +219,13 @@ const styles = StyleSheet.create({
   intentTitle: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
   intentText: { marginTop: 3, color: AppColors.muted, fontSize: 13 },
   more: { color: AppColors.blue, fontSize: 15, fontWeight: '800' },
+  moreButton: { minHeight: 56, paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 12, backgroundColor: '#1E3A5F' },
+  moreButtonOpen: { backgroundColor: '#1A3354' },
+  moreButtonPressed: { backgroundColor: '#142B45' },
+  moreCopy: { flex: 1, minWidth: 0, gap: 2 },
+  moreTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  moreHint: { color: '#D7E6F7', fontSize: 12, fontWeight: '700', lineHeight: 18 },
+  moreAction: { flexShrink: 0, paddingHorizontal: 12, paddingVertical: 7, overflow: 'hidden', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tag: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 16, backgroundColor: '#fff' },
   tagOn: { borderColor: AppColors.blue, backgroundColor: AppColors.paleBlue },
