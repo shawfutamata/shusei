@@ -120,7 +120,7 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
       <Field label="投稿の種類">
         {workIntentKeys.map((key) => (
           <Pressable key={key} style={[styles.intent, draft.intent === key && styles.intentOn]} onPress={() => patch({ intent: key })}>
-            <Text style={styles.intentTitle}>{workIntentOptions[key].label}</Text>
+            <Text style={styles.intentTitle}>{workIntentOptions[key].formLabel}</Text>
             <Text style={styles.intentText}>{workIntentOptions[key].summary}</Text>
           </Pressable>
         ))}
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
   form: { gap: 14 },
   intent: { padding: 12, borderWidth: 1, borderColor: AppColors.line, borderRadius: 10, backgroundColor: '#fff' },
   intentOn: { borderColor: AppColors.blue, backgroundColor: '#F4F8FF' },
-  intentTitle: { color: AppColors.ink, fontSize: 16, fontWeight: '800' },
+  intentTitle: { color: AppColors.ink, fontSize: 16, fontWeight: '800', flexShrink: 1 },
   intentText: { marginTop: 3, color: AppColors.muted, fontSize: 13 },
   more: { color: AppColors.blue, fontSize: 15, fontWeight: '800' },
   moreButton: { minHeight: 56, paddingHorizontal: 14, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, backgroundColor: '#1E3A5F' },
