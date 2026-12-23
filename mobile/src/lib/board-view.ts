@@ -1,5 +1,6 @@
 // Web の掲示板（app/BoardClient.tsx）と同じ見分け方。
-// 画面の言葉は「仕事を出す／仕事を探す」。保存値の category は変えない。
+// 一覧やバッジは「仕事を出す／仕事を探す」。投稿フォームだけ発注・受注を添える。
+// 保存値の category は変えない。
 import { areaMatchesPrefecture, areaMatchesRegion } from '../constants/areas';
 import { budgetBands } from '../constants/budget-options';
 import { getIndustryGroup, matchesIndustry } from '../constants/industries';
@@ -9,8 +10,8 @@ import { isRecruiting } from './listing-deadline';
 export type WorkIntent = 'offer-work' | 'seek-work';
 
 export const workIntentOptions = {
-  'offer-work': { label: '仕事を出す', tone: 'project' as const, summary: '頼みたいことを投稿する', detail: '仕事をお願いする人や業者を探すとき。見積もりや相談からでも投稿できます。', example: 'ホームページを作れる人、来月引っ越し作業ができる業者を探しています。' },
-  'seek-work': { label: '仕事を探す', tone: 'collab' as const, summary: '自社のサービスのお客様を探す', detail: '自分がサービスを提供する側で、お客様や利用者と出会いたいとき。', example: '福利厚生に導入しませんか？／BARを時間貸ししています。' },
+  'offer-work': { label: '仕事を出す', formLabel: '仕事を出す(発注する)', tone: 'project' as const, summary: '頼みたいことを投稿する', detail: '仕事をお願いする人や業者を探すとき。見積もりや相談からでも投稿できます。', example: 'ホームページを作れる人、来月引っ越し作業ができる業者を探しています。' },
+  'seek-work': { label: '仕事を探す', formLabel: '仕事を探す(受注する)', tone: 'collab' as const, summary: '自社のサービスのお客様を探す', detail: '自分がサービスを提供する側で、お客様や利用者と出会いたいとき。', example: '福利厚生に導入しませんか？／BARを時間貸ししています。' },
 };
 
 export const workIntentKeys: WorkIntent[] = ['offer-work', 'seek-work'];
