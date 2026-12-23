@@ -3,7 +3,7 @@ import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, useWindowDime
 import { Image } from 'expo-image';
 import Svg, { ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import { serviceName } from '@/constants/brand';
-import { loginWaveArtClipHeight, loginWaveSheetCover } from '@/lib/login-wave-layout';
+import { loginWaveArtClipHeight, loginWaveSheetFill, loginWaveViewBoxHeight } from '@/lib/login-wave-layout';
 import mark from '@/assets/mark.png';
 
 // プレビューと同じ座標を全画面に描き、波を小さなヘッダーへ押し込まない。
@@ -65,7 +65,9 @@ export function useReducedLoginMotion() {
     AccessibilityInfo.isReduceMotionEnabled().then((value) => {
       if (active && !changed) setReduced(value);
     }).catch(() => { if (active && !changed) setReduced(true); });
-    return () => { active = false; change.remove(); };
+    // Android実機で判定が返らないと登場が進まず、ログイン操作へ進めない。
+    const fallback = setTimeout(() => { if (active && !changed) setReduced(false); }, 500);
+    return () => { active = false; clearTimeout(fallback); change.remove(); };
   }, []);
   return reduced;
 }
@@ -91,7 +93,12 @@ export function useLoginProgress(to: number, duration: number, reduced: boolean 
       if (t < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    // requestAnimationFrameが途中で止まっても、登場完了後の切り抜き判定まで進める。
+    const timeout = setTimeout(() => {
+      current.current = to;
+      setValue(to);
+    }, duration + 120);
+    return () => { cancelAnimationFrame(frame); clearTimeout(timeout); };
   }, [to, duration, reduced, linear]);
   return reduced === true ? to : value;
 }
@@ -107,10 +114,11 @@ export function LoginWaveHeader({ progress: p, introTime, safeTop, onBack, backD
   const down = (1 - intro.progress) * 485;
   const sheet = [mix(438,378,p) + 61*bulge + down, mix(445,358,p) + 38*bulge + down, mix(387,395,p) - 21*bulge + down, mix(403,388,p) + 24*bulge + down];
   // 境界の上だけを描く。登場中はSVGが画面下まで届き、落ち着くと白い本文が現れる。
-  const clip = `M -2 ${sheet[0]} C 105 ${sheet[1]} 266 ${sheet[2]} 392 ${sheet[3]} V -180 H -2 Z`;
+  const clip = loginWaveSheetFill(sheet);
   const heroHeight = height * .52 - 60 * scaleY * p;
-  // AndroidではClipPathが外れ、全面SVGがログイン操作を覆うことがある。登場後は波の下で切る。
+  // 全面の紺矩形は使わない。AndroidでClipPathやoverflowが外れても、波の下は塗らない。
   const artClipHeight = loginWaveArtClipHeight({ windowHeight: height, heroHeight, sheet, introProgress: intro.progress });
+  const viewBoxHeight = loginWaveViewBoxHeight(artClipHeight, height);
   const settled = intro.progress >= 1;
   const brandTop = Math.max(safeTop + 7, 54 * scaleY);
   const markSize = mix(80, 36, intro.travel);
@@ -119,19 +127,16 @@ export function LoginWaveHeader({ progress: p, introTime, safeTop, onBack, backD
   const choicesOpacity = (1 - smooth(p / .46)) * intro.reveal;
   const emailOpacity = smooth((p - .52) / .38) * intro.reveal;
   return (
-    <View style={[styles.hero, { height: heroHeight }]} testID="login-wave" pointerEvents="box-none">
+    <View style={[styles.hero, { height: heroHeight }, settled && styles.heroSettled]} testID="login-wave" pointerEvents="box-none">
       <View style={[styles.art, { width, height: artClipHeight }]} pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" collapsable={false}>
-        <View style={{ width, height }} collapsable={false}>
-          <Svg width={width} height={height} viewBox="0 0 390 844" preserveAspectRatio="none" style={{ width, height }}>
-            <Defs><ClipPath id="login-wave-sheet"><Path d={clip} /></ClipPath></Defs>
-            <G clipPath="url(#login-wave-sheet)" clipRule="nonzero">
-              <Rect x={0} y={0} width={390} height={844} fill={loginNavy} />
-              {colors.map((color, i) => <Path key={color} d={headerPath(i, p, intro.progress)} fill={color} />)}
-            </G>
-            {settled && <Path d={loginWaveSheetCover(sheet)} fill="#FFFFFF" />}
-            <Rect x={0} y={0} width={390} height={844} fill="#135BB9" opacity={intro.splashOpacity} />
-          </Svg>
-        </View>
+        <Svg width={width} height={artClipHeight} viewBox={`0 0 390 ${viewBoxHeight}`} preserveAspectRatio="none" pointerEvents="none" style={{ width, height: artClipHeight, backgroundColor: 'transparent' }}>
+          <Defs><ClipPath id="login-wave-sheet"><Path d={clip} /></ClipPath></Defs>
+          <Path d={clip} fill={loginNavy} />
+          <G clipPath="url(#login-wave-sheet)" clipRule="nonzero">
+            {colors.map((color, i) => <Path key={color} d={headerPath(i, p, intro.progress)} fill={color} />)}
+          </G>
+          {intro.splashOpacity > 0 && <Rect x={0} y={0} width={390} height={844} fill="#135BB9" opacity={intro.splashOpacity} />}
+        </Svg>
       </View>
       <View style={[styles.markBack, { left: mix((width - 80) / 2, 28, intro.travel), top: mix(319 * scaleY, brandTop, intro.travel), width: markSize, height: markSize, borderRadius: markSize / 4, opacity: brandOpacity }]} pointerEvents="none">
         <Image source={mark} style={{ width: markSize * .68, height: markSize * .68 }} contentFit="contain" accessible={false} alt="" />
@@ -169,14 +174,16 @@ export function LoginWaveCurtain({ reduced, onCovered }: { reduced: boolean | nu
 
 const styles = StyleSheet.create({
   hero: { overflow: 'visible', zIndex: 2 },
+  // 登場後は操作面をヒーローより前に出し、残ったSVGがボタンを奪わないようにする。
+  heroSettled: { zIndex: 1 },
   curtain: { zIndex: 10 },
-  art: { position: 'absolute', left: 0, top: 0, overflow: 'hidden' },
-  markBack: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
+  art: { position: 'absolute', left: 0, top: 0, overflow: 'hidden', zIndex: 0 },
+  markBack: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', zIndex: 4 },
   smallMark: { right: 28, width: 36, height: 36, borderRadius: 9 },
   mark: { width: 24, height: 24 },
-  brandName: { position: 'absolute', color: '#FFFFFF', fontWeight: '700', textAlign: 'center' },
-  back: { position: 'absolute', left: 28, minHeight: 44, minWidth: 88, justifyContent: 'center' },
+  brandName: { position: 'absolute', color: '#FFFFFF', fontWeight: '700', textAlign: 'center', zIndex: 4 },
+  back: { position: 'absolute', left: 28, minHeight: 44, minWidth: 88, justifyContent: 'center', zIndex: 4 },
   backText: { color: '#FFFFFF', fontSize: 14, lineHeight: 22, fontWeight: '500' },
   // 装飾見出しだけを固定し、ボタン・入力・案内のOS文字拡大はそのまま使う。
-  slogan: { position: 'absolute', left: 28, right: 24, color: '#FFFFFF', fontSize: 32, lineHeight: 42, fontWeight: '600', zIndex: 3 },
+  slogan: { position: 'absolute', left: 28, right: 24, color: '#FFFFFF', fontSize: 32, lineHeight: 42, fontWeight: '600', zIndex: 4 },
 });

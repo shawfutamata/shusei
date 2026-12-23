@@ -163,7 +163,7 @@ export default function SignInScreen() {
         <ScrollView style={styles.flex} contentContainerStyle={styles.loginScroll} keyboardShouldPersistTaps="handled"
           accessibilityElementsHidden={showCurtain} importantForAccessibility={showCurtain ? 'no-hide-descendants' : 'auto'}>
           <LoginWaveHeader progress={emailReveal} introTime={introTime} safeTop={insets.top} onBack={() => { Keyboard.dismiss(); setEmailOpen(false); setMessage(''); }} backDisabled={controlsDisabled || showCurtain} />
-          <View style={styles.loginPage}>
+          <View style={[styles.loginPage, intro.progress >= 1 && styles.loginPageReady]}>
             {!showEmailForm ? (
               <View style={[styles.loginChoices, { opacity: (1 - smooth(emailReveal / 0.38)) * intro.reveal, transform: [{ translateY: Math.sin(Math.PI * emailReveal) * 26 + (1 - intro.reveal) * 38 }] }]} accessibilityElementsHidden={animationPending} importantForAccessibility={animationPending ? 'no-hide-descendants' : 'auto'}>
                 <Text accessibilityRole="header" style={styles.loginPrompt}>ログイン方法を選択</Text>
@@ -302,7 +302,8 @@ const styles = StyleSheet.create({
   title: { color: AppColors.ink, fontSize: 32, lineHeight: 42, fontWeight: '900' },
   lead: { color: '#30425F', fontSize: 17, lineHeight: 28, fontWeight: '600' },
   loginScroll: { flexGrow: 1 },
-  loginPage: { width: '100%', maxWidth: 480, alignSelf: 'center', flexGrow: 1, paddingHorizontal: 28, paddingTop: 24, paddingBottom: 12 },
+  loginPage: { width: '100%', maxWidth: 480, alignSelf: 'center', flexGrow: 1, paddingHorizontal: 28, paddingTop: 24, paddingBottom: 12, backgroundColor: loginBackground },
+  loginPageReady: { zIndex: 3 },
   loginChoices: { gap: 20 },
   loginPrompt: { color: '#52627B', fontSize: 15, lineHeight: 22, fontWeight: '500' },
   providers: { gap: 14 },
