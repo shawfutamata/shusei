@@ -3,6 +3,7 @@ import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, useWindowDime
 import { Image } from 'expo-image';
 import Svg, { ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import { serviceName } from '@/constants/brand';
+import { loginWaveArtClipHeight, loginWaveSheetCover } from '@/lib/login-wave-layout';
 import mark from '@/assets/mark.png';
 
 // プレビューと同じ座標を全画面に描き、波を小さなヘッダーへ押し込まない。
@@ -107,6 +108,10 @@ export function LoginWaveHeader({ progress: p, introTime, safeTop, onBack, backD
   const sheet = [mix(438,378,p) + 61*bulge + down, mix(445,358,p) + 38*bulge + down, mix(387,395,p) - 21*bulge + down, mix(403,388,p) + 24*bulge + down];
   // 境界の上だけを描く。登場中はSVGが画面下まで届き、落ち着くと白い本文が現れる。
   const clip = `M -2 ${sheet[0]} C 105 ${sheet[1]} 266 ${sheet[2]} 392 ${sheet[3]} V -180 H -2 Z`;
+  const heroHeight = height * .52 - 60 * scaleY * p;
+  // AndroidではClipPathが外れ、全面SVGがログイン操作を覆うことがある。登場後は波の下で切る。
+  const artClipHeight = loginWaveArtClipHeight({ windowHeight: height, heroHeight, sheet, introProgress: intro.progress });
+  const settled = intro.progress >= 1;
   const brandTop = Math.max(safeTop + 7, 54 * scaleY);
   const markSize = mix(80, 36, intro.travel);
   const brandOpacity = intro.brandOpacity * (1 - smooth((p - .08) / .4));
@@ -114,16 +119,19 @@ export function LoginWaveHeader({ progress: p, introTime, safeTop, onBack, backD
   const choicesOpacity = (1 - smooth(p / .46)) * intro.reveal;
   const emailOpacity = smooth((p - .52) / .38) * intro.reveal;
   return (
-    <View style={[styles.hero, { height: height * .52 - 60 * scaleY * p }]} testID="login-wave" pointerEvents="box-none">
-      <View style={[styles.art, { height }]} pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
-          <Defs><ClipPath id="login-wave-sheet"><Path d={clip} /></ClipPath></Defs>
-          <G clipPath="url(#login-wave-sheet)">
-            <Rect x={0} y={0} width={390} height={844} fill={loginNavy} />
-            {colors.map((color, i) => <Path key={color} d={headerPath(i, p, intro.progress)} fill={color} />)}
-          </G>
-          <Rect x={0} y={0} width={390} height={844} fill="#135BB9" opacity={intro.splashOpacity} />
-        </Svg>
+    <View style={[styles.hero, { height: heroHeight }]} testID="login-wave" pointerEvents="box-none">
+      <View style={[styles.art, { width, height: artClipHeight }]} pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" collapsable={false}>
+        <View style={{ width, height }} collapsable={false}>
+          <Svg width={width} height={height} viewBox="0 0 390 844" preserveAspectRatio="none" style={{ width, height }}>
+            <Defs><ClipPath id="login-wave-sheet"><Path d={clip} /></ClipPath></Defs>
+            <G clipPath="url(#login-wave-sheet)" clipRule="nonzero">
+              <Rect x={0} y={0} width={390} height={844} fill={loginNavy} />
+              {colors.map((color, i) => <Path key={color} d={headerPath(i, p, intro.progress)} fill={color} />)}
+            </G>
+            {settled && <Path d={loginWaveSheetCover(sheet)} fill="#FFFFFF" />}
+            <Rect x={0} y={0} width={390} height={844} fill="#135BB9" opacity={intro.splashOpacity} />
+          </Svg>
+        </View>
       </View>
       <View style={[styles.markBack, { left: mix((width - 80) / 2, 28, intro.travel), top: mix(319 * scaleY, brandTop, intro.travel), width: markSize, height: markSize, borderRadius: markSize / 4, opacity: brandOpacity }]} pointerEvents="none">
         <Image source={mark} style={{ width: markSize * .68, height: markSize * .68 }} contentFit="contain" accessible={false} alt="" />
@@ -143,11 +151,12 @@ export function LoginWaveHeader({ progress: p, introTime, safeTop, onBack, backD
 
 export function LoginWaveCurtain({ reduced, onCovered }: { reduced: boolean | null; onCovered: () => void }) {
   const p = useLoginProgress(1, 480, reduced);
+  const { width, height } = useWindowDimensions();
   useEffect(() => { if (p === 1) onCovered(); }, [p, onCovered]);
   if (reduced !== false) return null;
   return (
     <View style={[StyleSheet.absoluteFill, styles.curtain]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="login-wave-curtain">
-      <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
+      <Svg width={width} height={height} viewBox="0 0 390 844" preserveAspectRatio="none">
         {[...colors.slice(0, 5), loginNavy].map((color, i) => {
           const t = clamp((p - i * .015) / (1 - i * .015));
           const c = launch.map((n, k) => k % 2 ? mix(n + 320, email[k] - 680, t) : n);
@@ -161,7 +170,7 @@ export function LoginWaveCurtain({ reduced, onCovered }: { reduced: boolean | nu
 const styles = StyleSheet.create({
   hero: { overflow: 'visible', zIndex: 2 },
   curtain: { zIndex: 10 },
-  art: { position: 'absolute', left: 0, right: 0, top: 0 },
+  art: { position: 'absolute', left: 0, top: 0, overflow: 'hidden' },
   markBack: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
   smallMark: { right: 28, width: 36, height: 36, borderRadius: 9 },
   mark: { width: 24, height: 24 },
@@ -169,5 +178,5 @@ const styles = StyleSheet.create({
   back: { position: 'absolute', left: 28, minHeight: 44, minWidth: 88, justifyContent: 'center' },
   backText: { color: '#FFFFFF', fontSize: 14, lineHeight: 22, fontWeight: '500' },
   // 装飾見出しだけを固定し、ボタン・入力・案内のOS文字拡大はそのまま使う。
-  slogan: { position: 'absolute', left: 28, right: 24, color: '#FFFFFF', fontSize: 32, lineHeight: 42, fontWeight: '600' },
+  slogan: { position: 'absolute', left: 28, right: 24, color: '#FFFFFF', fontSize: 32, lineHeight: 42, fontWeight: '600', zIndex: 3 },
 });
