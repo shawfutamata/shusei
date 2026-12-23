@@ -19,14 +19,16 @@ assert.match(foot, /card-top-actions[\s\S]*listingCardStatusLabel/, '募集状�
 assert.match(foot, /card-heart/, 'ハートは投稿者行にある');
 
 assert.match(css, /\.board-listing-card \.need-row[\s\S]*grid-template-columns:minmax\(0,1fr\) 110px/);
-assert.match(css, /\.board-listing-card \.need-thumb-mini \{[^}]*width:110px; height:110px;[^}]*object-fit:contain/);
+assert.match(css, /\.board-listing-card \.need-thumb-mini \{[^}]*width:110px; height:110px;[^}]*object-fit:cover; object-position:center;[^}]*overflow:hidden/);
 assert.match(css, /\.board-listing-card \.need-thumb-fallback \{[^}]*request-fallback-03b\.webp/);
 assert.match(css, /\.board-listing-card \.need-foot \{ grid-template-columns:26px minmax\(0,1fr\) auto; \}/);
 assert.match(css, /\.board-listing-card \.need-foot b,[\s\S]*text-overflow:ellipsis/);
 assert.match(css, /@media \(max-width:360px\) \{[\s\S]*width:104px; height:104px;/);
 
 assert.match(mobileCard, /thumb: \{ width: 110, height: 110/);
-assert.match(mobileCard, /contentFit="contain"/);
+assert.match(mobileCard, /contentFit="cover"/);
+assert.match(mobileCard, /thumb: \{ width: 110, height: 110, overflow: 'hidden'/);
+assert.doesNotMatch(mobileCard, /contentFit="contain"/);
 const mobileFoot = mobileCard.slice(mobileCard.indexOf('styles.foot'));
 assert.match(mobileFoot, /styles\.actions[\s\S]*listingCardStatusLabel/);
 assert.match(mobileCard, /author: \{ flex: 1, minWidth: 0/);

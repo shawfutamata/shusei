@@ -3185,7 +3185,7 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .request-keyword-field p { margin:0 0 10px; color:#4a5c76; font-size:13px; line-height:1.6; }
 
 /* 掲示板の案件カード。右上は正方形のサムネイル、募集状況とハートは下段の右端へ。
-   3:2の案件画像は見出し文字が入ることが多いので、正方形でも contain で全体を見せる。
+   横長・縦長・正方形のどれでも、枠いっぱいに cover で収める。余白は出さない。
    写真がないときも同じ枠に、ホームと同じ輪・業種アイコン・業種ラベルを収める。 */
 .board-listing-card .need-row,
 .board-listing-card .need-row:has(.need-thumb-mini) {
@@ -3194,8 +3194,8 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
   gap:10px;
 }
 .board-listing-card .need-thumb-mini {
-  width:110px; height:110px; aspect-ratio:1; object-fit:contain;
-  border-radius:10px; background:#eef2f8;
+  width:110px; height:110px; aspect-ratio:1; object-fit:cover; object-position:center;
+  overflow:hidden; border-radius:10px; background:#eef2f8;
 }
 .board-listing-card .need-thumb-fallback {
   display:grid; place-items:center; align-content:center; gap:5px; overflow:hidden;
