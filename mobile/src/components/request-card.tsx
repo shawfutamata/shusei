@@ -28,9 +28,9 @@ export function RequestCard({ item, favorite, highlighted, onOpen, onFavorite }:
             {item.industryTags.slice(0, 2).map((tag) => <Text key={tag} style={styles.tag}>{`  ${tag}`}</Text>)}
           </Text>
         </View>
-        {/* 3:2の案件画像は見出し文字が入ることが多い。正方形でも切らず、余白で収める。 */}
+        {/* 横長・縦長・正方形のどれでも、正方形の枠いっぱいに cover で収める。 */}
         {item.thumbUrl
-          ? <RemoteImage path={item.thumbUrl} style={styles.thumb} contentFit="contain" alt="" />
+          ? <RemoteImage path={item.thumbUrl} style={styles.thumb} contentFit="cover" alt="" />
           : <RequestFallbackCover industryTags={item.industryTags} size="thumb" />}
       </View>
       <View style={styles.foot}>
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
   budget: { color: '#0F5FC4', fontSize: 12, fontWeight: '900' },
   area: { color: '#7B899D', fontSize: 10, fontWeight: '800' },
   tag: { overflow: 'hidden', color: '#446AAB', fontSize: 10, fontWeight: '900' },
-  thumb: { width: 110, height: 110, borderRadius: 10, backgroundColor: '#EEF2F8' },
+  thumb: { width: 110, height: 110, overflow: 'hidden', borderRadius: 10, backgroundColor: '#EEF2F8' },
   foot: { marginTop: 8, paddingTop: 8, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: '#F1F4F8' },
   author: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 7 },
   avatar: { width: 26, height: 26, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#E9F0FB' },
