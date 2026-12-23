@@ -533,19 +533,19 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
             {survey.status === 'new' ? '候補を探す' : survey.status === 'closed' ? '終了' : '紹介済み'}
           </span>
         </div>
-        <p className="admin-meta"><span>{survey.memberName}</span><span>{survey.memberCompany || '会社名なし'}</span><span>{survey.venue}</span><span>{survey.memberEmail}</span></p>
+        <p className="admin-meta"><span>{survey.memberName}</span><span>{survey.memberCompany || '会社名なし'}</span><span>{survey.memberEmail}</span></p>
         <div className="admin-actions">
           <button type="button" onClick={() => setRecord({ kind: 'matching-surveys', id: survey.id })}>内容を直す</button>
         </div>
         <div className="survey-tags">{survey.industryTags.map((tag) => <span key={tag}>{tag}</span>)}</div>
         {survey.details && <p className="admin-body">{survey.details}</p>}
         <div className="survey-candidates">
-          <h3>同じ会場の紹介候補</h3>
+          <h3>紹介候補</h3>
           {!survey.candidates.length ? <p>登録業種が近い会員は、まだ見つかりません。</p>
             : <ul>{survey.candidates.map((candidate) => <li key={candidate.id}>
               <span><b>{candidate.displayName}</b><small>{candidate.company || '会社名なし'} · {candidate.primaryIndustry || '業種未登録'}</small></span>
               {candidate.introduced ? <em>紹介済み</em> : <button disabled={busy === `${survey.id}:${candidate.id}`}
-                onClick={() => act(`${survey.id}:${candidate.id}`, `/api/admin/surveys/${survey.id}`, { memberId: candidate.id, note: '同じ会場で、ご希望の業種に近い会員です。' }, 'POST', `${candidate.displayName}さんを紹介しました。`)}>
+                onClick={() => act(`${survey.id}:${candidate.id}`, `/api/admin/surveys/${survey.id}`, { memberId: candidate.id, note: 'ご希望の業種に近い会員です。' }, 'POST', `${candidate.displayName}さんを紹介しました。`)}>
                 {busy === `${survey.id}:${candidate.id}` ? '…' : 'この会員を紹介'}</button>}
             </li>)}</ul>}
         </div>

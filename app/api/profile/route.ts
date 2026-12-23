@@ -22,7 +22,9 @@ export async function PATCH(request: Request) {
   const nameKana = clean(body.get('nameKana'), 60);
   const company = clean(body.get('company'), 80);
   const companyKana = clean(body.get('companyKana'), 100);
-  const venue = clean(body.get('venue'), 60);
+  // 会場は画面から外してある。欄が無いときは undefined のまま渡し、保存済みの値を残す。
+  // 古いアプリが会場を送ってきたときだけ、その値を受け取る。
+  const venue = body.has('venue') ? clean(body.get('venue'), 60) : undefined;
   const positionTitle = clean(body.get('positionTitle'), 60);
   const businessArea = clean(body.get('businessArea'), 60);
   const rawIndustries = body.get('industries');
@@ -45,8 +47,7 @@ export async function PATCH(request: Request) {
   if (!displayName) {
     return NextResponse.json({ error: 'お名前を入力してください。' }, { status: 400 });
   }
-  // 会場は画面から外してあるので、必須にしない（空でも通す）。
-  // 列とすでに入っている値は残してあるので、戻すときはここも戻す。
+  // 会場は画面から外してあるので、必須にしない。列は残してある。
   // 屋号を持たない方もいるので、法人名だけを求める書き方にしない。
   if (!company) {
     return NextResponse.json({ error: '会社名・屋号を入力してください。屋号をお持ちでない方は「フリーランス」で構いません。' }, { status: 400 });
@@ -80,7 +81,7 @@ export async function PATCH(request: Request) {
   try {
     const avatarUrl = await updateMemberProfile(user, { displayName, nameKana, company, companyKana, venue, positionTitle, businessArea, industries, notifyIndustries, annualRevenueBand, facebookUrl, companyPr, avatar: avatarUpload });
     await recordProductEvent(user.userId, 'profile_updated').catch(() => console.error('Profile update event could not be recorded'));
-    return NextResponse.json({ displayName, nameKana, company, companyKana, venue, positionTitle, businessArea, primaryIndustry: industries[0] ?? '', industries, notifyIndustries, annualRevenueBand, facebookUrl, companyPr, avatarUrl });
+    return NextResponse.json({ displayName, nameKana, company, companyKana, venue: venue ?? '', positionTitle, businessArea, primaryIndustry: industries[0] ?? '', industries, notifyIndustries, annualRevenueBand, facebookUrl, companyPr, avatarUrl });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'プロフィールを保存できませんでした。' }, { status: 400 });
   }

@@ -150,6 +150,11 @@ test('会員検索も同じ表記ゆれで当たる', () => {
   assert.equal(matchesMemberKeyword(member, 'ユーザ'), true);
   assert.equal(matchesMemberKeyword(member, 'ボートゲーム'), true);
   assert.equal(matchesMemberKeyword(member, '寿司'), false);
+  assert.equal(matchesMemberKeyword(member, '東京会場'), false);
+});
+
+test('案件検索は投稿者の会場名では当たらない', () => {
+  assert.equal(matchesRequestKeyword({ ...boardGame, authorVenue: 'ひるのめぐろ会場' }, 'ひるのめぐろ会場'), false);
 });
 
 test('Webとアプリの検索判定が一致する', () => {

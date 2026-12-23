@@ -110,7 +110,7 @@ export default function ReceivedIntroductions({ onUpgrade }: { onUpgrade?: () =>
                   ? <img src={item.introducerAvatarUrl} alt={`${item.introducerName}さんの顔写真`} />
                   : <span>{item.introducerName.slice(0, 1)}</span>}
                 <p><small>オファーをくれた会員</small><b>{item.introducerName}</b>
-                  <em>{item.introducerCompany || '会社名未設定'} · {item.introducerVenue}</em>
+                  <em>{item.introducerCompany || '会社名未設定'}</em>
                   <FacebookLink url={item.introducerFacebookUrl} name={item.introducerName} /></p>
               </div>
               <IntroductionChat introductionId={item.id} partnerName={item.introducerName} />
