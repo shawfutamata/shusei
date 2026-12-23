@@ -373,6 +373,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [threadsLoading, setThreadsLoading] = useState(true);
   /** メッセージの一覧から開いたやり取り。ここで直に読み書きする。 */
   const [openChat, setOpenChat] = useState<MessageThread | null>(null);
+  const resumeThreadRef = useRef(false);
   /** 一覧から消そうとしているやり取り。消す前に必ず一度確かめる。 */
   const [hidingThread, setHidingThread] = useState<MessageThread | null>(null);
   const [messagePins, setMessagePins] = useState<string[]>(() => {
@@ -1396,10 +1397,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     setMemberProfile(null); setMemberLoading(true); setModal('member');
     try {
       const response = await fetch(`/api/members/${encodeURIComponent(memberId)}`);
-      if (!response.ok) { setModal(null); return showToast('この会員のプロフィールを開けませんでした。'); }
+      if (!response.ok) { closeOverlay(); return showToast('この会員のプロフィールを開けませんでした。'); }
       setMemberProfile(await response.json() as MemberProfile);
     } catch {
-      setModal(null); showToast('通信に失敗しました。時間をおいてお試しください。');
+      closeOverlay(); showToast('通信に失敗しました。時間をおいてお試しください。');
     } finally {
       setMemberLoading(false);
     }
@@ -2033,8 +2034,33 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     // まだ1通も無いやり取り（これから話しかけるとき）は key が空。
     // 読んだ記録を書くものが無いので、そのまま開くだけにする。
     if (thread.key) markRead(thread.key);
+    resumeThreadRef.current = false;
     setOpenChat(thread);
     setModal('thread');
+  }
+
+  function closeOverlay() {
+    if (resumeThreadRef.current && openChat) {
+      resumeThreadRef.current = false;
+      setMemberProfile(null);
+      setSelected(null);
+      setAdDetail(null);
+      setModal('thread');
+      return;
+    }
+    setModal(null);
+  }
+
+  function threadSubjectAction(thread: MessageThread) {
+    if (thread.kind === 'intro') {
+      const need = requests.find((item) => item.id === thread.requestId);
+      return need ? () => { resumeThreadRef.current = true; openNeed(need); } : undefined;
+    }
+    if (thread.kind === 'ad') {
+      const ad = ads.find((item) => item.id === thread.requestId);
+      return ad ? () => { resumeThreadRef.current = true; setAdDetail(ad); setModal('adDetail'); } : undefined;
+    }
+    return undefined;
   }
 
   /**
@@ -3453,7 +3479,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       {/* バナーを押して開く、広告の中身。**オファーの入口は下に置く。**
           上から順に「何の広告か → 出している人 → 行き先 → オファー」。
           見てから決められるようにする。 */}
-      {modal === 'adDetail' && adDetail && <Modal title="広告の詳細" lead={`${adDetail.memberCompany || adDetail.memberName}さまの広告です。`} onClose={() => { setModal(null); setAdDetail(null); }}>
+      {modal === 'adDetail' && adDetail && <Modal title="広告の詳細" lead={`${adDetail.memberCompany || adDetail.memberName}さまの広告です。`} onClose={() => { closeOverlay(); setAdDetail(null); }}>
         <div className="ad-detail">
           {/* 文字入りの広告画像も隠さず読めるよう、詳細では画像と本文を分ける。 */}
           <header className="ad-detail-heading">
@@ -3486,7 +3512,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
       {modal === 'member' && <Modal title={memberProfile?.displayName ? `${memberProfile.displayName}さん` : '会員のプロフィール'}
         lead={memberProfile ? (memberProfile.company || '会社名なし') : '読み込んでいます…'}
-        onClose={() => { setModal(null); setMemberProfile(null); }}>
+        onClose={() => { closeOverlay(); setMemberProfile(null); }}>
         {memberLoading || !memberProfile ? <p className="member-loading">読み込んでいます…</p> : <div className="member-page">
           <div className="member-head">
             <Avatar src={memberProfile.avatarUrl} name={memberProfile.displayName} className="member-avatar" />
@@ -3809,7 +3835,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
       {modal === 'responses' && <Modal title="オファーのやり取り" lead="届いたオファーと、あなたが出したオファーです。相手とそのままやり取りできます。" onClose={() => setModal(null)}><ReceivedIntroductions onUpgrade={() => { setModal(null); goTab('plan'); }} /></Modal>}
 
-      {modal === 'detail' && selected && <Modal title="案件の詳細" lead={`${selected.authorName}さんの案件です。`} iconOnly onClose={() => setModal(null)} action={<button className={favoriteIds.includes(selected.id) ? 'detail-heart-header active' : 'detail-heart-header'} onClick={() => toggleFavorite(selected)}>{favoriteIds.includes(selected.id) ? '♥ 保存済み' : '♡ お気に入り'}</button>}><article className="need-detail">
+      {modal === 'detail' && selected && <Modal title="案件の詳細" lead={`${selected.authorName}さんの案件です。`} iconOnly onClose={() => closeOverlay()} action={<button className={favoriteIds.includes(selected.id) ? 'detail-heart-header active' : 'detail-heart-header'} onClick={() => toggleFavorite(selected)}>{favoriteIds.includes(selected.id) ? '♥ 保存済み' : '♡ お気に入り'}</button>}><article className="need-detail">
         <div className="card-topline"><span className={`kind ${workBadge(selected.workIntent).className}`}>{workBadge(selected.workIntent).label}</span>{selected.sample && <span className="kind is-sample">サンプル</span>}</div>
         <h3>{selected.title}</h3>
         {!selected.sample && isOpenRequest(selected) && <RequestLinkCopy key={selected.id} url={requestLinkUrl(selected.id)} />}
@@ -3857,14 +3883,15 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       </Modal>}
 
       {/* メッセージの一覧から開くやり取り。**ここで完結する。**
-          案件名を最初の見出しにして、何についての会話かひと目で分かるようにする。 */}
-      {modal === 'thread' && openChat && <Modal title={openChat.kind === 'dm'
-          ? `${openChat.partnerName}さんとのやり取り`
-          : <span className="thread-subject"><small>{openChat.kind === 'ad' ? '広告についてのやり取り' : '案件についてのやり取り'}</small>{openChat.title}</span>}
-        lead={openChat.kind === 'dm'
-          ? 'おふたりだけのやり取りです。ほかの会員には見えません。'
-          : `${openChat.partnerName}さんとのやり取りです。ほかの会員には見えません。`}
-        onClose={() => { setModal(null); setOpenChat(null); }}>
+          上の帯は相手の顔と名前、案件名は1行に収めて、トークを広く見せる。 */}
+      {modal === 'thread' && openChat && <Modal
+        title={`${openChat.partnerName}さんとのやり取り`}
+        lead=""
+        identity={<ThreadIdentity thread={openChat} />}
+        onClose={() => { resumeThreadRef.current = false; setModal(null); setOpenChat(null); }}>
+        <ThreadIntro thread={openChat}
+          onProfile={() => { resumeThreadRef.current = true; void openMember(openChat.partnerId); }}
+          onSubject={threadSubjectAction(openChat)} />
         {openChat.locked
           ? <div className="quota-block">
               <p><b>{openChat.partnerName}さんから、あなたにオファーが届いています。</b></p>
@@ -3884,7 +3911,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
               </p>
               {openChat.offer.body && <p className="chat-opener-body">{openChat.offer.body}</p>}
             </div>}
-            <IntroductionChat introductionId={openChat.chatId} partnerName={openChat.partnerName} heading={false} />
+            <IntroductionChat introductionId={openChat.chatId} partnerName={openChat.partnerName} heading={false} embedded />
           </>}
       </Modal>}
 
@@ -4232,8 +4259,32 @@ function ActivityCounts({ need, size = 'card' }: { need: BoardRequest; size?: 'c
  * 絵と結果とボタンが縦に並んで初めて成り立つものは、いつもの高さ（画面の
  * 9割）だと中身が見切れて、回した結果を見るのにスクロールが要る。
  */
-function Modal({ title, lead, onClose, children, full = false, iconOnly = false, action }: { title: React.ReactNode; lead: string; onClose: () => void; children: React.ReactNode; full?: boolean; iconOnly?: boolean; action?: React.ReactNode }) { return <div className="modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><section className={`modal${full ? ' is-full' : ''}${iconOnly ? ' is-icon-only' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-top"><button className="modal-back" onClick={onClose} aria-label={iconOnly ? '戻る' : '閉じる'}>‹</button>{action}</div><div className="modal-scroll">{iconOnly ? <h2 id="modal-title" className="visually-hidden">{title}</h2> : <><h2 id="modal-title">{title}</h2><p className="modal-lead">{lead}</p></>}{children}</div></section></div>; }
+function Modal({ title, lead, onClose, children, full = false, iconOnly = false, action, identity }: { title: React.ReactNode; lead: string; onClose: () => void; children: React.ReactNode; full?: boolean; iconOnly?: boolean; action?: React.ReactNode; identity?: React.ReactNode }) {
+  const compact = iconOnly || !!identity;
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><section className={`modal${full ? ' is-full' : ''}${compact ? ' is-icon-only' : ''}${identity ? ' is-chat' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-top"><button className="modal-back" onClick={onClose} aria-label={compact ? '戻る' : '閉じる'}>‹</button>{identity}{action}</div><div className="modal-scroll">{compact ? <h2 id="modal-title" className="visually-hidden">{title}</h2> : <><h2 id="modal-title">{title}</h2><p className="modal-lead">{lead}</p></>}{children}</div></section></div>;
+}
 function Avatar({ src, name, className }: { src: string; name: string; className: string }) { return <span className={className}>{src ? <img src={src} alt={`${name}さんの顔写真`} /> : <span>{name.slice(0, 1)}</span>}</span>; }
+function ThreadIdentity({ thread }: { thread: MessageThread }) {
+  return <div className="thread-identity">
+    <Avatar src={thread.partnerAvatarUrl} name={thread.partnerName} className="thread-identity-avatar" />
+    <p>
+      <b>{thread.partnerName}</b>
+      <small>{thread.kind === 'dm' ? 'メッセージ' : thread.title}</small>
+    </p>
+  </div>;
+}
+function ThreadIntro({ thread, onProfile, onSubject }: { thread: MessageThread; onProfile: () => void; onSubject?: () => void }) {
+  return <div className="thread-intro">
+    <Avatar src={thread.partnerAvatarUrl} name={thread.partnerName} className="thread-intro-avatar" />
+    <b>{thread.partnerName}</b>
+    {!!thread.partnerCompany && <small>{thread.partnerCompany}</small>}
+    <button type="button" className="thread-profile-button" onClick={onProfile}>プロフィールを見る</button>
+    <p className="thread-intro-note">{thread.partnerName}さんとのやり取りです。<br />ほかの会員には見えません。</p>
+    {thread.kind !== 'dm' && !!thread.title && (onSubject
+      ? <button type="button" className="thread-subject-link" onClick={onSubject}>{thread.kind === 'ad' ? '広告' : '案件'}：{thread.title}</button>
+      : <p className="thread-subject-quiet">{thread.kind === 'ad' ? '広告' : '案件'}：{thread.title}</p>)}
+  </div>;
+}
 /**
  * 画面に出すプラン名。**管理画面の一覧と同じ言い方にそろえる。**
  * 別々に書くと、また片方だけ直して食い違う。

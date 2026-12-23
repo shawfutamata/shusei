@@ -19,13 +19,18 @@ import { MessageReportButton } from './SafetyActions';
  * 守っているのはサーバー側（`introductionPartner()`）で、この画面は
  * その結果を映しているだけ。
  */
-export default function IntroductionChat({ introductionId, partnerName, heading = true }: {
+export default function IntroductionChat({ introductionId, partnerName, heading = true, embedded = false }: {
   introductionId: string; partnerName: string;
   /**
    * 上の見出しを出すか。**外側がもう相手の名前を出しているときは消す。**
    * 受け箱の中では要るが、メッセージから開いたときはモーダルの見出しと重なる。
    */
   heading?: boolean;
+  /**
+   * やり取りの画面に埋め込むとき。紹介欄の下に続くので、上の仕切りと
+   * 内側だけのスクロールを外し、モーダル本文と一緒に動かす。
+   */
+  embedded?: boolean;
 }) {
   const [messages, setMessages] = useState<IntroductionMessage[] | null>(null);
   const [text, setText] = useState('');
@@ -130,7 +135,7 @@ export default function IntroductionChat({ introductionId, partnerName, heading 
     setMessages((current) => (current ?? []).filter((message) => message.id !== target.id));
   }
 
-  return <section className="chat" aria-label={`${partnerName}さんとのやり取り`}>
+  return <section className={`chat${embedded ? ' is-embedded' : ''}`} aria-label={`${partnerName}さんとのやり取り`}>
     {heading && <p className="chat-head">
       <b>{partnerName}さんとやり取りする</b>
       <small>このやり取りは、おふたりだけが読めます。</small>
