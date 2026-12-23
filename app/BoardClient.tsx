@@ -48,6 +48,7 @@ import BrandMark from './BrandMark';
 import { VIDEO_MAX_SECONDS, compressVideo } from './compress-video';
 import { detailImage, listThumbnail } from './resize-image';
 import AdAnalytics, { formatRange } from './AdAnalytics';
+import LinkifiedText from './LinkifiedText';
 import type { AdDay } from '@/db/data';
 
 import AdBanner from './AdBanner';
@@ -3848,7 +3849,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <span>タップで拡大</span>
           </button>)}
         </div>}
-        <p>{selected.description}</p>
+        <p><LinkifiedText text={selected.description} /></p>
         {selected.videoUrl && <video className="need-video" src={selected.videoUrl} controls playsInline preload="metadata" />}
         <div className="industry-tags">{selected.industryTags.map((industry) => <span key={industry}>{industry}</span>)}{(selected.keywords ?? []).map((keyword) => <span key={`kw-${keyword}`}>{keyword}</span>)}</div>
         <ActivityCounts need={selected} size="detail" />
