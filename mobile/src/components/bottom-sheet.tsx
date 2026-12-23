@@ -2,6 +2,7 @@ import type { PropsWithChildren, Ref } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppColors } from '@/constants/app';
+import { useTopSafeInset } from '@/lib/screen-insets';
 
 export function BottomSheet({ title, onClose, children, keyboard = false, scrollRef }: PropsWithChildren<{
   title: string;
@@ -9,9 +10,10 @@ export function BottomSheet({ title, onClose, children, keyboard = false, scroll
   keyboard?: boolean;
   scrollRef?: Ref<ScrollView>;
 }>) {
+  const topInset = useTopSafeInset();
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.overlay} behavior={keyboard && Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={[styles.overlay, { paddingTop: topInset }]} behavior={keyboard && Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={onClose}>
           <View style={styles.handle} />

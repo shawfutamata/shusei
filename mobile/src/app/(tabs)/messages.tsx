@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
   body: { color: '#52637A', fontSize: 13, lineHeight: 19 },
   side: { alignItems: 'flex-end', gap: 2 },
   when: { color: '#61758E', fontSize: 11, fontWeight: '700' },
-  badge: { minWidth: 22, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden', borderRadius: 11, backgroundColor: AppColors.accent, color: '#fff', fontSize: 12, fontWeight: '800', textAlign: 'center' },
+  badge: { minWidth: 22, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden', borderRadius: 11, backgroundColor: AppColors.blue, color: '#fff', fontSize: 12, fontWeight: '800', textAlign: 'center' },
   more: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   moreText: { color: AppColors.blueDark, fontSize: 10, fontWeight: '700' },
   swipeActionHost: { position: 'absolute', width: actionWidth, top: 0, bottom: 0 },

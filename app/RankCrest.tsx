@@ -7,7 +7,7 @@ const laurelLeaves: [number, number, number][] = [[25, 39, -152], [21, 31.5, -15
 
 function Laurel({ flip = false }: { flip?: boolean }) {
   return (
-    <svg className="rank-laurel" viewBox="0 0 34 46" aria-hidden="true" style={flip ? { transform: 'scaleX(-1)' } : undefined}>
+    <svg className="rank-laurel" viewBox="-3 -1 40 48" aria-hidden="true" style={flip ? { transform: 'scaleX(-1)' } : undefined}>
       <path d="M28 43C23.5 35 15.5 21 9 5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       {laurelLeaves.map(([x, y, rotate], index) => (
         <ellipse key={index} cx="0" cy="0" rx="6.4" ry="2.7" transform={`translate(${x} ${y}) rotate(${rotate}) translate(6 0)`} fill="currentColor" opacity="0.85" />
@@ -32,7 +32,7 @@ const emblems: Record<string, React.ReactNode> = {
     <path d="M22 11l3 8.8 8.8 3-8.8 3-3 8.8-3-8.8-8.8-3 8.8-3z" fill="currentColor" opacity="0.9" />
   </>,
   DIAMOND: <>
-    <path d="M13 30h18l2.5-13-7 4.5L22 8l-6.5 13.5-7-4.5z" fill="currentColor" opacity="0.9" />
+    <path d="M13 30h18l2-12.5-5.5 4.5L22 8l-5.5 14-5.5-4.5z" fill="currentColor" opacity="0.9" />
     <path d="M13 33.5h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
     <path d="M11 20L2 13l3 10.5M33 20l9-7-3 10.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
   </>,

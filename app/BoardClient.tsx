@@ -41,13 +41,14 @@ import { takeSignupHomeInstallMarker } from './signup-home-install';
 import { OfferIcon, PostsIcon } from './MyPageIcons';
 import type { BillingRecord } from './stripe';
 import PerkIcon from './PerkIcon';
-import { AD_MIN_DAYS, AD_ROTATE_MS, DEFAULT_PLACEMENT, adPlacements, placementName, placementSlots } from './ad-options';
+import { AD_MIN_DAYS, AD_ROTATE_MS, DEFAULT_PLACEMENT, adPlacements, adSlotRemainLabel, placementName, placementSlots } from './ad-options';
 import { EXTEND_DAYS, PHOTO_LIMIT_TOP, canExtendRequest, canFilterByBudget, canPostVideo, descriptionLimit, notifyIndustryLimit, photoLimit, rankNames, rankPerks, rankThresholds } from './rank-perks';
 import { memberNoLabel, serviceName } from './brand';
 import BrandMark from './BrandMark';
 import { VIDEO_MAX_SECONDS, compressVideo } from './compress-video';
 import { detailImage, listThumbnail } from './resize-image';
 import AdAnalytics, { formatRange } from './AdAnalytics';
+import LinkifiedText from './LinkifiedText';
 import type { AdDay } from '@/db/data';
 
 import AdBanner from './AdBanner';
@@ -455,6 +456,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [requestKeywordError, setRequestKeywordError] = useState('');
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState(initialStats.avatarUrl);
+  const [detailPhoto, setDetailPhoto] = useState('');
   const [cropSource, setCropSource] = useState('');
   const [cropFileName, setCropFileName] = useState('profile.jpg');
   const [crop, setCrop] = useState({ x: 0, y: 0 });
@@ -3724,13 +3726,15 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                         onClick={() => { setAdPlacement(item.key); setAdStart(''); setAdEnd(''); }}>
                         <PlacementDemo placement={item.key} />
                         <span className="ad-placement-copy">
-                          <b>{item.name}<em>{item.slots}枠</em></b>
+                          <b>{item.name}</b>
                           <small>{item.where}</small>
                           <small>{item.detail}</small>
                           {/* どちらを選べばよいか。**枠の違いより先に、自分が当てはまるか**で決められる。 */}
                           <span className="ad-placement-fit"><em>こんな人におすすめ</em>{item.fit}</span>
                           <span className={`ad-remain${firstOpen ? '' : ' is-full'}`}>{!firstOpen ? <b>ただいま満枠です</b>
-                            : <><b>残り {firstOpen.remaining}枠</b><small>{fromToday ? '今日から出せます' : `${formatDay(firstOpen.date)}から出せます`}</small></>}</span>
+                            : <><b>{adSlotRemainLabel(firstOpen.remaining, item.slots)}</b>
+                              <span className="ad-remain-meter" aria-hidden="true"><i style={{ width: `${Math.round((firstOpen.remaining / item.slots) * 100)}%` }} /></span>
+                              <small>{fromToday ? '今日から出せます' : `${formatDay(firstOpen.date)}から出せます`}</small></>}</span>
                         </span>
                       </button>;
                     })}</div>
@@ -3839,10 +3843,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         <div className="card-topline"><span className={`kind ${workBadge(selected.workIntent).className}`}>{workBadge(selected.workIntent).label}</span>{selected.sample && <span className="kind is-sample">サンプル</span>}</div>
         <h3>{selected.title}</h3>
         {!selected.sample && isOpenRequest(selected) && <RequestLinkCopy key={selected.id} url={requestLinkUrl(selected.id)} />}
-        {selected.imageUrls.length > 1
-          ? <div className="need-gallery">{selected.imageUrls.map((url, index) => <img key={url} src={url} alt={`${selected.title}に添えられた写真 ${index + 1}枚目`} loading="lazy" decoding="async" />)}</div>
-          : selected.imageUrl && <img className="need-photo" src={selected.imageUrl} alt={`${selected.title}に添えられた写真`} loading="lazy" decoding="async" />}
-        <p>{selected.description}</p>
+        {selected.imageUrls.length > 0 && <div className={selected.imageUrls.length > 1 ? 'need-gallery' : undefined}>
+          {selected.imageUrls.map((url, index) => <button type="button" key={url} className="need-photo-open" onClick={() => setDetailPhoto(url)} aria-label={`${selected.title}に添えられた写真 ${index + 1}枚目を拡大`}>
+            <img className="need-photo" src={url} alt="" loading="lazy" decoding="async" />
+            <span>タップで拡大</span>
+          </button>)}
+        </div>}
+        <p><LinkifiedText text={selected.description} /></p>
         {selected.videoUrl && <video className="need-video" src={selected.videoUrl} controls playsInline preload="metadata" />}
         <div className="industry-tags">{selected.industryTags.map((industry) => <span key={industry}>{industry}</span>)}{(selected.keywords ?? []).map((keyword) => <span key={`kw-${keyword}`}>{keyword}</span>)}</div>
         <ActivityCounts need={selected} size="detail" />
@@ -3916,6 +3923,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       </Modal>}
 
       {cropSource && <div className="crop-backdrop"><section className="crop-dialog" role="dialog" aria-modal="true" aria-labelledby="crop-title"><header><button onClick={() => setCropSource('')}>キャンセル</button><div><h2 id="crop-title">顔写真を調整</h2><p>指で動かして、顔が中央に来るようにします</p></div><button className="crop-confirm" onClick={confirmCrop} disabled={cropping || !croppedArea}>{cropping ? '処理中' : '決定'}</button></header><div className="crop-stage"><Cropper image={cropSource} crop={crop} zoom={zoom} aspect={1} cropShape="round" showGrid={false} minZoom={1} maxZoom={4} zoomSpeed={0.35} onCropChange={setCrop} onZoomChange={setZoom} onCropComplete={(_, pixels) => setCroppedArea(pixels)} disableAutomaticStylesInjection /></div><div className="crop-controls"><label><span>顔の大きさ</span><input type="range" min="1" max="4" step="0.05" value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label="顔写真の拡大率" /><b>{Math.round(zoom * 100)}%</b></label><p>写真を指で動かせます。丸の中がプロフィール写真に表示されます。</p></div></section></div>}
+      {detailPhoto && <div className="need-photo-viewer" role="dialog" aria-modal="true" aria-label="拡大した写真" onClick={() => setDetailPhoto('')}>
+        <button type="button" className="need-photo-viewer-close" onClick={() => setDetailPhoto('')}>× 閉じる</button>
+        <img src={detailPhoto} alt="拡大した写真" onClick={(event) => event.stopPropagation()} />
+      </div>}
       {tutorial && <Tutorial onClose={() => setTutorial(false)}
         onFinish={() => { setTutorial(false); showProfileSettings(); }} />}
       <HomeScreenInstallGuide open={homeScreenGuide !== null} onClose={() => {

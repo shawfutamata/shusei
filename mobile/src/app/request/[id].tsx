@@ -2,9 +2,10 @@ import * as Clipboard from 'expo-clipboard';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Avatar, BackBar, PrimaryButton, Screen } from '@/components/chrome';
-import { RemoteImage } from '@/components/remote-image';
+import { DetailPhoto } from '@/components/detail-photo';
+import { ImageViewer } from '@/components/image-viewer';
 import { RequestFallbackCover } from '@/components/request-fallback-cover';
 import { RequestReportSheet } from '@/components/request-report-sheet';
 import { AppColors } from '@/constants/app';
@@ -14,6 +15,7 @@ import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 import { budgetText, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
+import { isSafeHttpUrl, splitHttpUrls } from '@/lib/http-url-text';
 import { isUnlimitedListingDeadline, listingDeadlineLabel } from '@/lib/listing-deadline';
 
 export default function RequestDetailScreen() {
@@ -23,6 +25,7 @@ export default function RequestDetailScreen() {
   const item = board.requests.find((request) => request.id === id);
   const [reporting, setReporting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [photo, setPhoto] = useState('');
   if (!item) return <Screen><BackBar title="案件" iconOnly /><Text style={styles.miss}>この案件は見つかりませんでした。一覧を開き直してください。</Text></Screen>;
   const current = item;
   const favorite = board.favoriteIds.includes(current.id);
@@ -51,10 +54,16 @@ export default function RequestDetailScreen() {
       </View>
       <Text style={styles.title} accessibilityRole="header">{current.title}</Text>
       {!current.sample && isOpenRequest(current) && <Pressable onPress={() => { Clipboard.setStringAsync(`${serviceUrl}/?request=${encodeURIComponent(current.id)}`).then(() => setCopied(true)); }}><Text style={styles.link}>{copied ? 'コピーしました' : '案件URLをコピー'}</Text></Pressable>}
-      {!!current.description && <Text style={styles.body}>{current.description}</Text>}
+      {!!current.description && <LinkifiedBody text={current.description} />}
       {current.imageUrls.length
-        ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.images}>{current.imageUrls.map((path) => <RemoteImage key={path} path={path} style={styles.image} alt="" />)}</ScrollView>
+        ? <View style={styles.images}>{current.imageUrls.map((path, index) => (
+          <Pressable key={path} onPress={() => setPhoto(path)} accessibilityRole="imagebutton" accessibilityLabel={`${current.title}の写真 ${index + 1}枚目を拡大`}>
+            <DetailPhoto path={path} />
+            <Text style={styles.photoHint}>タップで拡大</Text>
+          </Pressable>
+        ))}</View>
         : <RequestFallbackCover industryTags={current.industryTags} size="detail" />}
+      {!!photo && <ImageViewer path={photo} onClose={() => setPhoto('')} />}
       {!!current.videoUrl && <RequestVideo path={current.videoUrl} />}
       <View style={styles.facts}>
         <Fact label="予算" value={budgetText(item)} />
@@ -108,6 +117,24 @@ function Fact({ label, value }: { label: string; value: string }) {
   return <Text style={styles.fact}><Text style={styles.factLabel}>{label}　</Text>{value}</Text>;
 }
 
+function LinkifiedBody({ text }: { text: string }) {
+  return (
+    <Text style={styles.body}>
+      {splitHttpUrls(text).map((part, index) => part.kind === 'url'
+        ? <Text
+            key={`${part.value}-${index}`}
+            style={styles.bodyLink}
+            accessibilityRole="link"
+            onPress={() => {
+              if (!isSafeHttpUrl(part.value)) return;
+              void Linking.openURL(part.value).catch(() => Alert.alert('リンクを開けませんでした'));
+            }}
+          >{part.value}</Text>
+        : part.value)}
+    </Text>
+  );
+}
+
 const styles = StyleSheet.create({
   miss: { color: AppColors.muted, fontSize: 14 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -115,8 +142,9 @@ const styles = StyleSheet.create({
   heart: { color: '#EF4F72', fontWeight: '800' },
   title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
   body: { color: '#40506A', fontSize: 15, lineHeight: 24 },
-  images: { gap: 8 },
-  image: { width: 220, height: 146, borderRadius: 10, backgroundColor: '#E8EEF6' },
+  bodyLink: { color: AppColors.blue, textDecorationLine: 'underline', fontWeight: '800' },
+  images: { gap: 10 },
+  photoHint: { marginTop: 6, color: AppColors.blueDark, fontSize: 13, fontWeight: '800' },
   video: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12, backgroundColor: '#111' },
   notice: { padding: 12, gap: 4, borderRadius: 12, backgroundColor: '#F4F8FF' },
   facts: { padding: 12, gap: 6, borderRadius: 12, backgroundColor: '#fff' },

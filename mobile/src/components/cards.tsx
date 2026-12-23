@@ -86,7 +86,7 @@ const laurelLeaves: [number, number, number][] = [[25, 39, -152], [21, 31.5, -15
 
 function Laurel({ color, flip = false }: { color: string; flip?: boolean }) {
   return (
-    <Svg width={30} height={41} viewBox="0 0 34 46" opacity={0.78} style={flip ? { transform: [{ scaleX: -1 }] } : undefined}>
+    <Svg width={30} height={41} viewBox="-3 -1 40 48" opacity={0.78} style={flip ? { transform: [{ scaleX: -1 }] } : undefined}>
       <Path d="M28 43C23.5 35 15.5 21 9 5" fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" />
       {laurelLeaves.map(([x, y, rotate], index) => (
         <G key={index} transform={`translate(${x} ${y}) rotate(${rotate}) translate(6 0)`}>
@@ -110,7 +110,7 @@ function RankEmblem({ rank, color }: { rank: string; color: string }) {
     </>
   ) : rank === 'DIAMOND' ? (
     <>
-      <Path d="M13 30h18l2.5-13-7 4.5L22 8l-6.5 13.5-7-4.5z" fill={color} opacity={0.9} />
+      <Path d="M13 30h18l2-12.5-5.5 4.5L22 8l-5.5 14-5.5-4.5z" fill={color} opacity={0.9} />
       <Path d="M13 33.5h18" stroke={color} strokeWidth={2} strokeLinecap="round" />
       <Path d="M11 20L2 13l3 10.5M33 20l9-7-3 10.5" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
     </>

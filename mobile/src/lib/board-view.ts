@@ -163,6 +163,8 @@ export function placementName(placement: string) {
   return '画面上部のバナー';
 }
 
+export { adSlotRemainLabel } from './ad-slot-remain';
+
 export function planLabel(plan: string, campaign: boolean) {
   if (campaign || plan === 'standard') return 'スタンダード';
   return '無料';
