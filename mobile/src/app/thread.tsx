@@ -2,10 +2,12 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar, BackBar } from '@/components/chrome';
+import { ImageViewer } from '@/components/image-viewer';
+import { topSafeInset } from '@/lib/top-safe-inset';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import { messageApi, type ChatMessage } from '@/lib/api';
@@ -18,7 +20,7 @@ const COMPOSER_LINE_HEIGHT = 22;
 
 export default function ThreadScreen() {
   const { chat, key, name } = useLocalSearchParams<{ chat: string; key?: string; name?: string }>();
-  if (!chat) return <SafeAreaView style={styles.safe}><View style={styles.missing}><BackBar title="やり取り" /><Text style={styles.lead}>このやり取りは表示できません。</Text></View></SafeAreaView>;
+  if (!chat) return <ThreadSafeArea><View style={styles.missing}><BackBar title="やり取り" /><Text style={styles.lead}>このやり取りは表示できません。</Text></View></ThreadSafeArea>;
   // 別の相手に遷移した場合、前の会話の内容や下書き、拡大画像を引き継がない。
   return <Conversation key={chat} chat={chat} threadKey={key} name={name} />;
 }
@@ -139,8 +141,8 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ThreadSafeArea>
+      <KeyboardAvoidingView style={styles.chatBody} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.chatHeader}>
           <Pressable style={styles.back} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="戻る">
             <Ionicons name="chevron-back" size={26} color={AppColors.ink} accessible={false} />
@@ -175,7 +177,7 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
           </View>
           {locked && <Text style={styles.locked}>このオファーのやり取りは表示できません。</Text>}
           {thread && !thread.locked && thread.kind !== 'dm' && (
-            <View style={[styles.opener, thread.offer.mine && styles.mine]}>
+            <View style={[styles.opener, thread.offer.mine && styles.openerMine]}>
               <Text style={styles.openerKind}>{thread.offer.kind === 'self' ? 'オファー' : 'リファラル'}　{thread.offer.mine ? 'あなたが送りました' : `${partner}さんから届きました`}</Text>
               {!!thread.offer.body && <Text style={styles.body}>{thread.offer.body}</Text>}
             </View>
@@ -218,9 +220,15 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
           </View>
         )}
       </KeyboardAvoidingView>
-      {!!expanded?.imageUrl && <ConversationImage key={expanded.imageUrl} path={expanded.imageUrl} onClose={() => setExpandedId('')} />}
-    </SafeAreaView>
+      {!!expanded?.imageUrl && <ImageViewer key={expanded.imageUrl} path={expanded.imageUrl} onClose={() => setExpandedId('')} />}
+    </ThreadSafeArea>
   );
+}
+
+function ThreadSafeArea({ children, style }: { children: React.ReactNode; style?: object }) {
+  const insets = useSafeAreaInsets();
+  const top = topSafeInset(insets.top, Platform.OS, StatusBar.currentHeight);
+  return <View style={[styles.safe, style, { paddingTop: top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>{children}</View>;
 }
 
 function ComposerRow({ body, partner, onChangeText, onPickPhoto, onSend, sendDisabled }: {
@@ -256,24 +264,9 @@ function ComposerRow({ body, partner, onChangeText, onPickPhoto, onSend, sendDis
   );
 }
 
-function ConversationImage({ path, onClose }: { path: string; onClose: () => void }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <SafeAreaView style={styles.imageViewer} accessibilityViewIsModal onAccessibilityEscape={onClose}>
-        <Pressable style={styles.imageClose} onPress={onClose} accessibilityRole="button" accessibilityLabel="閉じる">
-          <Text style={styles.imageCloseText}>× 閉じる</Text>
-        </Pressable>
-        {failed ? <Text style={styles.imageError} accessibilityRole="alert">画像を表示できませんでした。</Text> : (
-          <RemoteImage path={path} style={styles.imageFull} contentFit="contain" cachePolicy="none" alt="拡大した画像" onError={() => setFailed(true)} />
-        )}
-      </SafeAreaView>
-    </Modal>
-  );
-}
-
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: AppColors.paper },
+  safe: { flex: 1, backgroundColor: '#FFFFFF' },
+  chatBody: { flex: 1, backgroundColor: AppColors.paper },
   missing: { paddingHorizontal: 16, paddingTop: 4 },
   chatHeader: { minHeight: 56, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: AppColors.line },
   back: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
@@ -292,7 +285,8 @@ const styles = StyleSheet.create({
   list: { padding: 16, gap: 10 },
   locked: { color: '#30425F', fontSize: 14, lineHeight: 22, textAlign: 'center' },
   empty: { color: '#4A5C76', fontSize: 13, lineHeight: 20, textAlign: 'center' },
-  opener: { padding: 12, gap: 4, borderRadius: 12, backgroundColor: '#F4F8FF' },
+  opener: { padding: 12, gap: 4, borderRadius: 12, borderWidth: 1, borderColor: '#C5D8F0', backgroundColor: '#FFFFFF' },
+  openerMine: { borderColor: '#B9D4F3', backgroundColor: '#F4F9FF' },
   openerKind: { color: AppColors.blueDark, fontSize: 12, fontWeight: '800' },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
   rowMine: { justifyContent: 'flex-end' },
@@ -307,11 +301,6 @@ const styles = StyleSheet.create({
   photo: { width: 180, height: 120, borderRadius: 10, backgroundColor: '#E8EEF6' },
   photoAction: { minHeight: 44, alignSelf: 'flex-start', maxWidth: '100%', gap: 5 },
   photoHint: { color: AppColors.blueDark, fontSize: 14, fontWeight: '700' },
-  imageViewer: { flex: 1, backgroundColor: '#111827', padding: 12 },
-  imageClose: { alignSelf: 'flex-end', justifyContent: 'center', paddingHorizontal: 14, minHeight: 48 },
-  imageCloseText: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  imageFull: { flex: 1, width: '100%' },
-  imageError: { color: '#fff', textAlign: 'center', marginTop: 16 },
   note: { color: AppColors.muted, fontSize: 12 },
   when: { color: '#7D8BA0', fontSize: 11 },
   delete: { color: '#B42318', fontSize: 12, fontWeight: '800' },

@@ -1,7 +1,9 @@
 import { Redirect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar as RNStatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTopSafeInset } from '@/lib/screen-insets';
+import { topSafeInset } from '@/lib/top-safe-inset';
 import { LoginWaveCurtain, LoginWaveHeader, loginIntroState, smooth, useLoginProgress, useReducedLoginMotion } from '@/components/login-wave';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
@@ -42,7 +44,7 @@ export default function SignInScreen() {
   const loginInProgress = useRef(false);
   const sessionReady = useRef(false);
   const [submittedHere, setSubmittedHere] = useState(false);
-  const insets = useSafeAreaInsets();
+  const safeTop = useTopSafeInset();
   const reduced = useReducedLoginMotion();
   const introTime = useLoginProgress(loading ? 0 : 1950, 1950, reduced, 0, true);
   const intro = loginIntroState(introTime);
@@ -162,7 +164,7 @@ export default function SignInScreen() {
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView style={styles.flex} contentContainerStyle={styles.loginScroll} keyboardShouldPersistTaps="handled"
           accessibilityElementsHidden={showCurtain} importantForAccessibility={showCurtain ? 'no-hide-descendants' : 'auto'}>
-          <LoginWaveHeader progress={emailReveal} introTime={introTime} safeTop={insets.top} onBack={() => { Keyboard.dismiss(); setEmailOpen(false); setMessage(''); }} backDisabled={controlsDisabled || showCurtain} />
+          <LoginWaveHeader progress={emailReveal} introTime={introTime} safeTop={safeTop} onBack={() => { Keyboard.dismiss(); setEmailOpen(false); setMessage(''); }} backDisabled={controlsDisabled || showCurtain} />
           <View style={[styles.loginPage, intro.progress >= 1 && styles.loginPageReady]}>
             {!showEmailForm ? (
               <View style={[styles.loginChoices, { opacity: (1 - smooth(emailReveal / 0.38)) * intro.reveal, transform: [{ translateY: Math.sin(Math.PI * emailReveal) * 26 + (1 - intro.reveal) * 38 }] }]} accessibilityElementsHidden={animationPending} importantForAccessibility={animationPending ? 'no-hide-descendants' : 'auto'}>
@@ -245,6 +247,7 @@ function ProviderButton({ provider, onPress, busy = false, disabled, muted = fal
 
 function NoAccessScreen() {
   const { user, membership, signOut, deleteAccount } = useAuth();
+  const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
   async function handleSignOut() {
     if (busy) return;
@@ -264,7 +267,8 @@ function NoAccessScreen() {
     ]);
   }
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['left', 'right', 'bottom']}>
+      <View style={[styles.flex, { paddingTop: topSafeInset(insets.top, Platform.OS, RNStatusBar.currentHeight) }]}>
       <ScrollView style={styles.flex} contentContainerStyle={styles.page}>
         <BrandLockup />
         <Text style={styles.title}>まだご利用いただけません</Text>
@@ -278,6 +282,7 @@ function NoAccessScreen() {
           <Text style={styles.destructive}>アカウントを削除する</Text>
         </Pressable>
       </ScrollView>
+      </View>
     </SafeAreaView>
   );
 }

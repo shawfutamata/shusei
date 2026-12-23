@@ -131,10 +131,10 @@ export default function SearchScreen() {
           <ChoicePicker label={canBudget ? '案件の予算' : '案件の予算（PLATINUMから）'} value={canBudget ? budget : 'all'} onChange={(value) => { if (canBudget) setBudget(value); }} options={[{ value: 'all', label: 'すべての予算' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
         </>}
         {industry !== 'all' && childGroup && (
-          <ScrollViewRow>
+          <View style={styles.wrapRow}>
             <FilterChip label="すべて" selected={industry === childGroup.name} onPress={() => setIndustry(childGroup.name)} />
             {childGroup.children.map((child) => <FilterChip key={child} label={child} selected={industry === child} onPress={() => setIndustry(child)} />)}
-          </ScrollViewRow>
+          </View>
         )}
         {listAds.map((ad) => <AdRow key={ad.id} ad={ad} />)}
         {filtered.shown.length ? filtered.shown.map((item) => (
@@ -182,6 +182,7 @@ const styles = StyleSheet.create({
   lead: { color: '#4A5C76', fontSize: 14, lineHeight: 22 },
   input: { minHeight: 48, paddingHorizontal: 12, borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 10, backgroundColor: '#fff', color: AppColors.ink, fontSize: 15 },
   row: { gap: 8 },
+  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: 40, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 20, backgroundColor: '#fff' },
   chipOn: { borderColor: AppColors.blue, backgroundColor: AppColors.blue },
   chipText: { color: '#66758C', fontSize: 13, fontWeight: '700' },

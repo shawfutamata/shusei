@@ -1,13 +1,35 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { PropsWithChildren, useState } from 'react';
-import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, type RefreshControlProps, type TextInputProps } from 'react-native';
+import { createContext, PropsWithChildren, useRef, useState, type RefObject } from 'react';
+import { Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View, type RefreshControlProps, type TextInputProps } from 'react-native';
+import { useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import { serviceName } from '@/constants/brand';
 import { useBoard } from '@/lib/board-store';
+import { topSafeInset } from '@/lib/top-safe-inset';
 import mark from '@/assets/mark.png';
+
+export const ScreenScrollContext = createContext<RefObject<ScrollView | null> | null>(null);
+
+// 標準の SafeAreaView は Android ではただの View になる。edge-to-edge では
+// ヘッダーがステータスバーへ潜るので、inset を自分で足す。
+export function AppSafeArea({ children, style, edges }: PropsWithChildren<{ style?: object; edges?: readonly Edge[] }>) {
+  const insets = useSafeAreaInsets();
+  const wants = (edge: Edge) => !edges || edges.includes(edge);
+  const top = wants('top') ? topSafeInset(insets.top, Platform.OS, StatusBar.currentHeight) : 0;
+  return (
+    <View style={[style, {
+      paddingTop: top,
+      paddingBottom: wants('bottom') ? insets.bottom : 0,
+      paddingLeft: wants('left') ? insets.left : 0,
+      paddingRight: wants('right') ? insets.right : 0,
+    }]}>
+      {children}
+    </View>
+  );
+}
 
 export function AppHeader({ searchActive = false, searchBorderless = false }: { searchActive?: boolean; searchBorderless?: boolean }) {
   const { stats } = useBoard();
@@ -34,11 +56,14 @@ export function AppHeader({ searchActive = false, searchBorderless = false }: { 
 }
 
 export function Screen({ children, refreshControl, header = false, searchActive = false, searchBorderless = false, onScroll }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; searchActive?: boolean; searchBorderless?: boolean; onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => void }>) {
+  const scrollRef = useRef<ScrollView>(null);
   return (
-    <SafeAreaView style={styles.safe}>
-      {header && <AppHeader searchActive={searchActive} searchBorderless={searchBorderless} />}
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} refreshControl={refreshControl} onScroll={onScroll} scrollEventThrottle={16}>{children}</ScrollView>
-    </SafeAreaView>
+    <ScreenScrollContext.Provider value={scrollRef}>
+      <AppSafeArea style={styles.safe} edges={Platform.OS === 'android' ? ['top', 'left', 'right'] : undefined}>
+        {header && <AppHeader searchActive={searchActive} searchBorderless={searchBorderless} />}
+        <ScrollView ref={scrollRef} style={styles.scrollHost} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} refreshControl={refreshControl} onScroll={onScroll} scrollEventThrottle={16}>{children}</ScrollView>
+      </AppSafeArea>
+    </ScreenScrollContext.Provider>
   );
 }
 
@@ -105,7 +130,7 @@ export function ChoicePicker({ label, value, options, onChange }: { label: strin
         <Text style={styles.pickerValue}>{current}</Text>
       </Pressable>
       <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
-        <SafeAreaView style={styles.safe}>
+        <AppSafeArea style={styles.safe}>
           <BackBar title={label} onBack={() => setOpen(false)} />
           <ScrollView contentContainerStyle={styles.scroll}>
             {options.map((option) => (
@@ -114,7 +139,7 @@ export function ChoicePicker({ label, value, options, onChange }: { label: strin
               </Pressable>
             ))}
           </ScrollView>
-        </SafeAreaView>
+        </AppSafeArea>
       </Modal>
     </Field>
   );
@@ -129,7 +154,8 @@ export function Avatar({ path, name, size = 40 }: { path?: string; name: string;
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: AppColors.paper },
+  safe: { flex: 1, backgroundColor: '#FFFFFF' },
+  scrollHost: { flex: 1, backgroundColor: AppColors.paper },
   scroll: { padding: 16, paddingBottom: 36, gap: 14 },
   header: { minHeight: 60, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderBottomColor: AppColors.line, backgroundColor: '#fff' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -146,7 +172,7 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   eyebrow: { color: AppColors.blue, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
-  backBar: { minHeight: 48, marginLeft: -8, marginRight: -16, paddingRight: 16, flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: AppColors.line },
+  backBar: { minHeight: 48, marginTop: -16, marginLeft: -8, marginRight: -16, paddingRight: 16, flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: AppColors.line },
   backIconButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   backTitle: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
   empty: { padding: 22, gap: 6, alignItems: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: '#CBD5E1', borderRadius: 14, backgroundColor: '#fff' },

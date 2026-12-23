@@ -46,6 +46,12 @@ export function placementSlots(placement: string) {
   return adPlacements.find((item) => item.key === placement)?.slots ?? adPlacements[0].slots;
 }
 
+/** 残りと総枠数を同じ文で出す。タイトル横の小さな「10枠」だけだと空きが読めない。 */
+export function adSlotRemainLabel(remaining: number | undefined, total: number) {
+  if (remaining == null || remaining <= 0) return 'ただいま満枠です';
+  return `残り ${remaining}枠 / 全${total}枠`;
+}
+
 export function placementName(placement: string) {
   return adPlacements.find((item) => item.key === placement)?.name ?? adPlacements[0].name;
 }

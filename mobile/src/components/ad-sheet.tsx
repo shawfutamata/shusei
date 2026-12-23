@@ -7,6 +7,7 @@ import { AppColors } from '@/constants/app';
 import { getIndustryGroup, industryCatalog } from '@/constants/industries';
 import { adHistoryApi, adOfferApi, draftApi, type AdCalendarDay, type AdDay, type AdExtendPreview, type AdOfferInfo, type AdSlot } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
+import { adSlotRemainLabel } from '@/lib/ad-slot-remain';
 import { adTone, endedAdEditNote, formatDay, formatRange, placementName, shiftDate } from '@/lib/board-view';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 
@@ -489,7 +490,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                           <Pressable key={item.key} style={[styles.place, picked && styles.placeOn]} onPress={() => { setPlacement(item.key); const openDay = (info.calendars[item.key] ?? []).find((day) => day.remaining > 0); setStart(openDay?.date ?? ''); setEnd(openDay?.date ? shiftDate(openDay.date, days - 1) : ''); }} accessibilityRole="button" accessibilityState={{ selected: picked }}>
                             <PlacementDemo placement={item.key} />
                             <View style={{ flex: 1, gap: 3 }}>
-                              <Text style={styles.placeTitle}>{item.name}　<Text style={styles.placeSlots}>{item.slots}枠</Text></Text>
+                              <Text style={styles.placeTitle}>{item.name}</Text>
                               <Text style={styles.note}>{item.where}</Text>
                               <Text style={styles.note}>{item.detail}</Text>
                               <View style={[styles.fitBox, picked && styles.fitBoxOn]}>
@@ -497,7 +498,10 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                                 <Text style={styles.fit}>{item.fit}</Text>
                               </View>
                               <View style={[styles.remainBox, !first && styles.remainFullBox]}>
-                                <Text style={[styles.remain, !first && styles.remainFull]}>{!first ? 'ただいま満枠です' : `残り ${first.remaining}枠`}</Text>
+                                <Text style={[styles.remain, !first && styles.remainFull]}>{adSlotRemainLabel(first?.remaining, item.slots)}</Text>
+                                {!!first && <View style={styles.remainMeter} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                                  <View style={[styles.remainMeterFill, { width: `${Math.round((first.remaining / item.slots) * 100)}%` }]} />
+                                </View>}
                                 {!!first && <Text style={styles.remainNote}>{fromToday ? '今日から出せます' : `${formatDay(first.date)}から出せます`}</Text>}
                               </View>
                             </View>
@@ -813,15 +817,16 @@ const styles = StyleSheet.create({
   place: { padding: 13, flexDirection: 'row', alignItems: 'flex-start', gap: 13, borderWidth: 1, borderColor: '#D7E0ED', borderRadius: 14, backgroundColor: '#fff' },
   placeOn: { padding: 12, borderWidth: 2, borderColor: '#1478D6', backgroundColor: '#F4F9FF' },
   placeTitle: { color: '#22324A', fontSize: 14, fontWeight: '900' },
-  placeSlots: { overflow: 'hidden', paddingHorizontal: 7, borderRadius: 99, backgroundColor: '#1478D6', color: '#fff', fontSize: 10, fontWeight: '900' },
   fitBox: { marginTop: 4, padding: 8, gap: 2, borderRadius: 8, backgroundColor: '#EEF5FD' },
   fitBoxOn: { backgroundColor: '#fff' },
   fitLabel: { color: '#1478D6', fontSize: 10, fontWeight: '900' },
   fit: { color: '#22324A', fontSize: 11, fontWeight: '700' },
   remain: { color: '#0B4A9E', fontSize: 16, fontWeight: '900' },
-  remainBox: { marginTop: 6, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#EAF3FF' },
+  remainBox: { marginTop: 6, paddingVertical: 10, paddingHorizontal: 12, gap: 6, borderRadius: 10, backgroundColor: '#EAF3FF' },
   remainFullBox: { backgroundColor: '#FDECEC' },
-  remainNote: { marginTop: 2, color: '#315FA4', fontSize: 12, fontWeight: '700' },
+  remainMeter: { height: 6, overflow: 'hidden', borderRadius: 99, backgroundColor: '#D5E6F8' },
+  remainMeterFill: { height: '100%', borderRadius: 99, backgroundColor: '#1478D6' },
+  remainNote: { color: '#315FA4', fontSize: 12, fontWeight: '700' },
   remainFull: { color: '#B42318' },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   backBtn: { minHeight: 52, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: AppColors.line, borderRadius: 11, backgroundColor: '#fff' },

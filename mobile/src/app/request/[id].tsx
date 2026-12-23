@@ -2,8 +2,9 @@ import * as Clipboard from 'expo-clipboard';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Avatar, BackBar, PrimaryButton, Screen } from '@/components/chrome';
+import { ImageViewer } from '@/components/image-viewer';
 import { RemoteImage } from '@/components/remote-image';
 import { RequestFallbackCover } from '@/components/request-fallback-cover';
 import { RequestReportSheet } from '@/components/request-report-sheet';
@@ -23,6 +24,7 @@ export default function RequestDetailScreen() {
   const item = board.requests.find((request) => request.id === id);
   const [reporting, setReporting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [photo, setPhoto] = useState('');
   if (!item) return <Screen><BackBar title="案件" iconOnly /><Text style={styles.miss}>この案件は見つかりませんでした。一覧を開き直してください。</Text></Screen>;
   const current = item;
   const favorite = board.favoriteIds.includes(current.id);
@@ -53,8 +55,14 @@ export default function RequestDetailScreen() {
       {!current.sample && isOpenRequest(current) && <Pressable onPress={() => { Clipboard.setStringAsync(`${serviceUrl}/?request=${encodeURIComponent(current.id)}`).then(() => setCopied(true)); }}><Text style={styles.link}>{copied ? 'コピーしました' : '案件URLをコピー'}</Text></Pressable>}
       {!!current.description && <Text style={styles.body}>{current.description}</Text>}
       {current.imageUrls.length
-        ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.images}>{current.imageUrls.map((path) => <RemoteImage key={path} path={path} style={styles.image} alt="" />)}</ScrollView>
+        ? <View style={styles.images}>{current.imageUrls.map((path, index) => (
+          <Pressable key={path} onPress={() => setPhoto(path)} accessibilityRole="imagebutton" accessibilityLabel={`${current.title}の写真 ${index + 1}枚目を拡大`}>
+            <RemoteImage path={path} style={styles.image} alt="" />
+            <Text style={styles.photoHint}>タップで拡大</Text>
+          </Pressable>
+        ))}</View>
         : <RequestFallbackCover industryTags={current.industryTags} size="detail" />}
+      {!!photo && <ImageViewer path={photo} onClose={() => setPhoto('')} />}
       {!!current.videoUrl && <RequestVideo path={current.videoUrl} />}
       <View style={styles.facts}>
         <Fact label="予算" value={budgetText(item)} />
@@ -115,8 +123,9 @@ const styles = StyleSheet.create({
   heart: { color: '#EF4F72', fontWeight: '800' },
   title: { color: AppColors.ink, fontSize: 24, lineHeight: 32, fontWeight: '800' },
   body: { color: '#40506A', fontSize: 15, lineHeight: 24 },
-  images: { gap: 8 },
-  image: { width: 220, height: 146, borderRadius: 10, backgroundColor: '#E8EEF6' },
+  images: { gap: 10 },
+  image: { width: '100%', aspectRatio: 4 / 3, borderRadius: 12, backgroundColor: '#E8EEF6' },
+  photoHint: { marginTop: 6, color: AppColors.blueDark, fontSize: 13, fontWeight: '800' },
   video: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12, backgroundColor: '#111' },
   notice: { padding: 12, gap: 4, borderRadius: 12, backgroundColor: '#F4F8FF' },
   facts: { padding: 12, gap: 6, borderRadius: 12, backgroundColor: '#fff' },

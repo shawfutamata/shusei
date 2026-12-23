@@ -109,7 +109,7 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tile: { width: '48%', minHeight: 104, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#E0E6EF', borderRadius: 16, backgroundColor: '#fff' },
   tileIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: '#EEF5FF' },
-  badge: { position: 'absolute', top: -4, right: -6, minWidth: 19, height: 19, paddingHorizontal: 5, overflow: 'hidden', borderRadius: 10, backgroundColor: AppColors.accent, color: '#fff', fontSize: 10, fontWeight: '900', textAlign: 'center', lineHeight: 19 },
+  badge: { position: 'absolute', top: -4, right: -6, minWidth: 19, height: 19, paddingHorizontal: 5, overflow: 'hidden', borderRadius: 10, backgroundColor: AppColors.blue, color: '#fff', fontSize: 10, fontWeight: '900', textAlign: 'center', lineHeight: 19 },
   tileTitle: { color: AppColors.ink, fontSize: 12, fontWeight: '900', textAlign: 'center' },
   tileNote: { color: '#93A0B3', fontSize: 9, fontWeight: '700' },
   favHead: { gap: 2 },

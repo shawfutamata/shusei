@@ -127,7 +127,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="messages" listeners={{ tabPress: leave }} options={{
         title: 'メッセージ',
         tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined,
-        tabBarBadgeStyle: { backgroundColor: AppColors.accent, fontSize: 10 },
+        tabBarBadgeStyle: { backgroundColor: AppColors.blue, fontSize: 10 },
         tabBarIcon: ({ color }) => <MessageIcon color={adsOpen ? quiet : String(color)} />,
         tabBarLabel: ({ color }) => <TabLabel color={adsOpen ? quiet : color}>メッセージ</TabLabel>,
       }} />

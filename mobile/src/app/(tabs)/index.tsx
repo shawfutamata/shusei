@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
   tabOn: { backgroundColor: '#0F5FC4' },
   tabText: { color: '#3D5067', fontSize: 11, fontWeight: '700', textAlign: 'center' },
   tabTextOn: { color: '#fff' },
-  alert: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 15, backgroundColor: '#F4501E' },
+  alert: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 15, backgroundColor: AppColors.blue },
   alertMark: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.22)' },
   alertMarkText: { color: '#fff', fontSize: 18 },
   alertTitle: { color: '#fff', fontSize: 15, fontWeight: '900' },
