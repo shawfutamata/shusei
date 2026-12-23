@@ -20,6 +20,13 @@ export function loginWaveArtClipHeight({
   return Math.min(windowHeight, Math.max(heroHeight, waveBottom + 2));
 }
 
-export function loginWaveSheetCover(sheet: readonly number[]) {
-  return `M -2 ${sheet[0]} C 105 ${sheet[1]} 266 ${sheet[2]} 392 ${sheet[3]} V 860 H -2 Z`;
+// 白い本文との境界より上だけを塗る。全面の紺矩形をClipPathで抜く方式は、
+// Androidのreact-native-svgで切り抜きが外れると操作部まで紺になる。
+export function loginWaveSheetFill(sheet: readonly number[]) {
+  return `M -2 ${sheet[0]} C 105 ${sheet[1]} 266 ${sheet[2]} 392 ${sheet[3]} V -180 H -2 Z`;
+}
+
+export function loginWaveViewBoxHeight(drawHeight: number, windowHeight: number) {
+  if (windowHeight <= 0) return loginWaveViewBox.height;
+  return loginWaveViewBox.height * (drawHeight / windowHeight);
 }
