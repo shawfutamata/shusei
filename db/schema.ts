@@ -4,7 +4,7 @@ export const members = sqliteTable('members', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
   displayName: text('display_name').notNull(),
-  venue: text('venue').notNull().default('ひるのめぐろ会場'),
+  venue: text('venue').notNull().default(''),
   company: text('company').notNull().default(''),
   positionTitle: text('position_title').notNull().default(''),
   // バッヂは廃止。列だけ残っている（既存のDBと食い違わせないため）。読み書きしない。

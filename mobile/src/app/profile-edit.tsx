@@ -77,7 +77,6 @@ export default function ProfileEditScreen() {
       body.append('nameKana', form.nameKana.trim());
       body.append('company', form.company.trim());
       body.append('companyKana', form.companyKana.trim());
-      body.append('venue', form.venue);
       body.append('positionTitle', form.positionTitle.trim());
       body.append('businessArea', form.businessArea);
       body.append('industries', JSON.stringify(form.industries));

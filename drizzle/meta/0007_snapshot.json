@@ -570,7 +570,7 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": "'ひるのめぐろ会場'"
+          "default": "''"
         },
         "company": {
           "name": "company",

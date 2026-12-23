@@ -97,7 +97,7 @@ export type AdminMatchingSurvey = {
   candidates: AdminSurveyCandidate[];
 };
 
-/** アンケート回答と、同じ会場で業種が近い紹介候補。 */
+/** アンケート回答と、業種が近い紹介候補。会場では絞らない。 */
 export async function adminMatchingSurveys(limit = 200, readOnly = false): Promise<AdminMatchingSurvey[]> {
   if (!readOnly) await ensureDatabase();
   const surveys = await env.DB.prepare(`SELECT s.id, s.member_id AS memberId, s.title, s.details,
@@ -114,18 +114,17 @@ export async function adminMatchingSurveys(limit = 200, readOnly = false): Promi
     FROM survey_introductions WHERE survey_id IN (${surveys.results.map(() => '?').join(',')})`)
     .bind(...surveys.results.map((row) => row.id)).all<{ surveyId: string; memberId: string }>();
 
-  const venues = [...new Set(surveys.results.map((row) => row.venue))];
   const members = await env.DB.prepare(`SELECT id, display_name AS displayName, company,
       primary_industry AS primaryIndustry, industries_json AS industriesJson, venue FROM members
-    WHERE membership_status IN ('active','past_due') AND venue IN (${venues.map(() => '?').join(',')})`)
-    .bind(...venues).all<Omit<AdminSurveyCandidate, 'introduced'> & { industriesJson: string }>();
+    WHERE membership_status IN ('active','past_due')`)
+    .all<Omit<AdminSurveyCandidate, 'introduced'> & { industriesJson: string }>();
 
   return surveys.results.map(({ industryTagsJson, ...survey }) => {
     const industryTags = (() => { try { return JSON.parse(industryTagsJson) as string[]; } catch { return []; } })();
     const wantedGroups = new Set(industryTags.map((tag) => getIndustryGroup(tag)?.name ?? tag));
     const introducedIds = new Set(introduced.results.filter((row) => row.surveyId === survey.id).map((row) => row.memberId));
     const candidates = members.results
-      .filter((member) => member.venue === survey.venue && member.id !== survey.memberId)
+      .filter((member) => member.id !== survey.memberId)
       .map((member) => { const industries = (() => { try { const parsed: unknown = JSON.parse(member.industriesJson); return Array.isArray(parsed) && parsed.length ? parsed.filter((value): value is string => typeof value === 'string') : splitIndustryLabels(member.primaryIndustry); } catch { return splitIndustryLabels(member.primaryIndustry); } })();
         return { ...member, industries, introduced: introducedIds.has(member.id),
           score: industries.some((industry) => industryTags.includes(industry)) ? 2
@@ -141,17 +140,16 @@ export async function adminMatchingSurveys(limit = 200, readOnly = false): Promi
 
 export async function adminIntroduceSurveyMember(surveyId: string, memberId: string, note: string) {
   await ensureDatabase();
-  const pair = await env.DB.prepare(`SELECT s.member_id AS requesterId, s.status AS surveyStatus, requester.venue AS requesterVenue,
-      candidate.venue AS candidateVenue, candidate.membership_status AS candidateStatus
+  const pair = await env.DB.prepare(`SELECT s.member_id AS requesterId, s.status AS surveyStatus,
+      candidate.membership_status AS candidateStatus
     FROM matching_surveys s
     JOIN members requester ON requester.id = s.member_id
     JOIN members candidate ON candidate.id = ?
     WHERE s.id = ?`).bind(memberId, surveyId)
-    .first<{ requesterId: string; surveyStatus: string; requesterVenue: string; candidateVenue: string; candidateStatus: string }>();
+    .first<{ requesterId: string; surveyStatus: string; candidateStatus: string }>();
   if (!pair) throw new Error('回答または会員が見つかりません。');
   if (pair.surveyStatus === 'closed') throw new Error('終了した回答には紹介できません。');
   if (pair.requesterId === memberId) throw new Error('回答したご本人は紹介できません。');
-  if (pair.requesterVenue !== pair.candidateVenue) throw new Error('同じ会場の会員だけを紹介できます。');
   if (pair.candidateStatus !== 'active' && pair.candidateStatus !== 'past_due') throw new Error('利用中の会員だけを紹介できます。');
   const now = new Date().toISOString();
   await env.DB.batch([

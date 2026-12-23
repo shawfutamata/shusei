@@ -77,7 +77,7 @@ export default function RequestDetailScreen() {
         <View style={{ flex: 1 }}>
           <Text style={styles.name}>{current.authorName}</Text>
           <Text style={styles.meta}>{[current.authorPositionTitle, current.authorCompany].filter(Boolean).join('｜')}</Text>
-          <Text style={styles.meta}>{[current.authorBusinessArea, current.authorVenue].filter(Boolean).join('　')}</Text>
+          {!!current.authorBusinessArea && <Text style={styles.meta}>{current.authorBusinessArea}</Text>}
         </View>
       </View>
       {!!current.authorFacebookUrl && <Pressable onPress={() => Linking.openURL(current.authorFacebookUrl)}><Text style={styles.link}>Facebookを開く</Text></Pressable>}

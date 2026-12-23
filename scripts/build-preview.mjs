@@ -393,7 +393,7 @@ const html = `<title>TASUKI プレビュー</title>
       label.className = 'wide preview-venue-other';
       label.innerHTML = '会場名 <small>正式な会場名を入力</small>';
       const input = doc.createElement('input');
-      input.placeholder = '例：ひるのめぐろ会場';
+      input.placeholder = '正式な会場名';
       input.maxLength = 60;
       label.appendChild(input);
       picker.appendChild(label);

@@ -307,7 +307,7 @@ const statements = [
     email TEXT NOT NULL UNIQUE,
     display_name TEXT NOT NULL,
     name_kana TEXT NOT NULL DEFAULT '',
-    venue TEXT NOT NULL DEFAULT 'ひるのめぐろ会場',
+    venue TEXT NOT NULL DEFAULT '',
     company TEXT NOT NULL DEFAULT '',
     company_kana TEXT NOT NULL DEFAULT '',
     position_title TEXT NOT NULL DEFAULT '',
@@ -1237,8 +1237,8 @@ export async function startLocalDevSession(asMemberId = '') {
   }
   const id = 'local_seedy';
   const email = 'seedy@sites.test';
-  await env.DB.prepare(`INSERT INTO members (id, email, display_name, membership_status, activated_at, created_at)
-    VALUES (?, ?, ?, 'active', ?, ?)
+  await env.DB.prepare(`INSERT INTO members (id, email, display_name, venue, membership_status, activated_at, created_at)
+    VALUES (?, ?, ?, '', 'active', ?, ?)
     ON CONFLICT(id) DO UPDATE SET membership_status = 'active'`).bind(id, email, 'Seedy', now, now).run();
 
   return startSessionFor(id, now);
@@ -1549,9 +1549,9 @@ async function ensureReviewMemberReady(email: string) {
   if (!existing) {
     const taken = await env.DB.prepare('SELECT id FROM members WHERE id = ?').bind('store-review').first();
     const id = taken ? `store-review-${crypto.randomUUID()}` : 'store-review';
-    await env.DB.prepare(`INSERT INTO members (id, email, display_name, membership_status, membership_source,
+    await env.DB.prepare(`INSERT INTO members (id, email, display_name, venue, membership_status, membership_source,
       activated_at, invite_code, invited_by, created_at)
-      VALUES (?, ?, '審査用アカウント', 'active', 'direct_contract', ?, '', '', ?)`)
+      VALUES (?, ?, '審査用アカウント', '', 'active', 'direct_contract', ?, '', '', ?)`)
       .bind(id, email, now, now).run();
     await assignMemberNumber(id);
     return;
@@ -1616,8 +1616,8 @@ async function seedDemoData() {
 
   const now = new Date().toISOString();
   await env.DB.batch([
-    env.DB.prepare('INSERT OR IGNORE INTO members (id, email, display_name, venue, company, intro_count, deal_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind('sample-tanaka', 'tanaka@example.jp', '田中 美咲', 'ひるのめぐろ会場', '株式会社ミナト｜採用支援', 11, 4, now),
-    env.DB.prepare('INSERT OR IGNORE INTO members (id, email, display_name, venue, company, intro_count, deal_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind('sample-sato', 'sato@example.jp', '佐藤 健一', '渋谷会場', 'SATO HAIR｜美容室経営', 6, 2, now),
+    env.DB.prepare('INSERT OR IGNORE INTO members (id, email, display_name, venue, company, intro_count, deal_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind('sample-tanaka', 'tanaka@example.jp', '田中 美咲', '', '株式会社ミナト｜採用支援', 11, 4, now),
+    env.DB.prepare('INSERT OR IGNORE INTO members (id, email, display_name, venue, company, intro_count, deal_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind('sample-sato', 'sato@example.jp', '佐藤 健一', '', 'SATO HAIR｜美容室経営', 6, 2, now),
   ]);
 
   await env.DB.batch([
@@ -1743,7 +1743,7 @@ export async function getBoardData(user: SessionUser) {
     (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = members.id) AS inviteCount
     FROM members WHERE id = ?`).bind(user.userId).first<Omit<MemberStats, 'rank' | 'level' | 'nextRankAt' | 'avatarUrl' | 'notifyIndustries' | 'industries'> & { industriesJson: string; notifyIndustriesJson: string; avatarKey: string; avatarVersion: number }>();
 
-  const baseMember = member ?? { memberNo: 0, displayName: user.displayName, nameKana: '', venue: 'ひるのめぐろ会場', company: '', companyKana: '', positionTitle: '', businessArea: '', primaryIndustry: '', industriesJson: '[]', notifyIndustriesJson: '[]', annualRevenueBand: '', facebookUrl: '', companyPr: '', avatarKey: '', avatarVersion: 0, termsAgreedAt: '', introCount: 0, receivedIntroCount: 0, inviteCount: 0, dealCount: 0 };
+  const baseMember = member ?? { memberNo: 0, displayName: user.displayName, nameKana: '', venue: '', company: '', companyKana: '', positionTitle: '', businessArea: '', primaryIndustry: '', industriesJson: '[]', notifyIndustriesJson: '[]', annualRevenueBand: '', facebookUrl: '', companyPr: '', avatarKey: '', avatarVersion: 0, termsAgreedAt: '', introCount: 0, receivedIntroCount: 0, inviteCount: 0, dealCount: 0 };
   const { notifyIndustriesJson, industriesJson, ...memberFields } = baseMember;
   const plan = await getPlanSummary(user.userId);
   const stats = calculateRank({ ...memberFields, memberId: user.userId, industries: memberIndustryLabels(industriesJson, baseMember.primaryIndustry), notifyIndustries: parseStringArray(notifyIndustriesJson), avatarUrl: avatarUrl(user.userId, baseMember.avatarKey, baseMember.avatarVersion),
@@ -1785,11 +1785,14 @@ export async function setMemberRecommendationKeywords(memberId: string, keywords
   return Boolean(row);
 }
 
-export async function updateMemberProfile(user: SessionUser, input: { displayName: string; nameKana: string; company: string; companyKana: string; venue: string; positionTitle: string; businessArea: string; industries: string[]; notifyIndustries: string[]; annualRevenueBand: string; facebookUrl: string; companyPr: string; avatar?: { bytes: ArrayBuffer; contentType: string } }) {
+export async function updateMemberProfile(user: SessionUser, input: { displayName: string; nameKana: string; company: string; companyKana: string; venue?: string; positionTitle: string; businessArea: string; industries: string[]; notifyIndustries: string[]; annualRevenueBand: string; facebookUrl: string; companyPr: string; avatar?: { bytes: ArrayBuffer; contentType: string } }) {
   await upsertMember(user);
-  const existing = await env.DB.prepare('SELECT avatar_key AS avatarKey, avatar_version AS avatarVersion FROM members WHERE id = ?')
-    .bind(user.userId).first<{ avatarKey: string; avatarVersion: number }>();
+  const existing = await env.DB.prepare('SELECT avatar_key AS avatarKey, avatar_version AS avatarVersion, venue FROM members WHERE id = ?')
+    .bind(user.userId).first<{ avatarKey: string; avatarVersion: number; venue: string }>();
   if (!existing) throw new Error('会員情報が見つかりませんでした。');
+  // 会場は画面から外した。新しい画面は送らないので、すでに入っている値は残す。
+  // 古いアプリが会場を送ってきたときだけ、その値で上書きする。
+  const venue = input.venue ?? existing.venue ?? '';
   const avatarKey = input.avatar ? `member-photos/${user.userId}/update-${crypto.randomUUID()}` : existing.avatarKey;
   const avatarVersion = input.avatar ? newMediaVersion(existing.avatarVersion) : existing.avatarVersion;
   if (input.avatar) {
@@ -1806,7 +1809,7 @@ export async function updateMemberProfile(user: SessionUser, input: { displayNam
     business_area = ?, primary_industry = ?, industries_json = ?, notify_industries = ?, annual_revenue_band = ?,
     facebook_url = ?, company_pr = ?${avatarSet} WHERE id = ?${avatarGuard}`)
     .bind(input.displayName, input.nameKana,
-      input.company, input.companyKana, input.venue, input.positionTitle, input.businessArea,
+      input.company, input.companyKana, venue, input.positionTitle, input.businessArea,
       input.industries[0] ?? '', JSON.stringify(input.industries), JSON.stringify(input.notifyIndustries), input.annualRevenueBand,
       cleanFacebookUrl(input.facebookUrl), input.companyPr, ...(input.avatar ? [avatarKey, avatarVersion] : []), user.userId,
       ...(input.avatar ? [existing.avatarKey, existing.avatarVersion] : [])).run();
@@ -3580,7 +3583,7 @@ export async function searchMembers(viewerId: string, filter: { keyword?: string
       row,
       score: keyword ? scoreMemberKeyword({
         displayName: row.displayName, nameKana: row.nameKana, company: row.company, companyKana: row.companyKana,
-        positionTitle: row.positionTitle, venue: row.venue, businessArea: row.businessArea, primaryIndustry: row.primaryIndustry,
+        positionTitle: row.positionTitle, businessArea: row.businessArea, primaryIndustry: row.primaryIndustry,
         industries: memberIndustryLabels(row.industriesJson, row.primaryIndustry),
         notifyIndustries: parseStringArray(row.notifyIndustriesJson),
         companyPr: row.companyPr, recommendationKeywords: row.recommendationKeywords,
@@ -4854,8 +4857,8 @@ export async function registerEarlyAccessMember(rawEmail: string, displayName: s
 
   const now = new Date().toISOString();
   // 競り合って51人目が入らないよう、枠の数を条件に入れてから書く。
-  const result = await env.DB.prepare(`INSERT INTO members (id, email, display_name, membership_status, membership_source, activated_at, created_at)
-    SELECT ?, ?, ?, 'active', 'early_access', ?, ?
+  const result = await env.DB.prepare(`INSERT INTO members (id, email, display_name, venue, membership_status, membership_source, activated_at, created_at)
+    SELECT ?, ?, ?, '', 'active', 'early_access', ?, ?
     WHERE (SELECT COUNT(*) FROM members WHERE membership_source = 'early_access') < ?
       AND NOT EXISTS (SELECT 1 FROM members WHERE email = ?)`)
     .bind(`early-${crypto.randomUUID()}`, email, displayName.trim() || email.split('@')[0], now, now, EARLY_ACCESS_LIMIT, email)
@@ -4871,8 +4874,8 @@ export async function registerDirectMember(rawEmail: string, displayName: string
 
   const now = new Date().toISOString();
   const result = await env.DB.prepare(`INSERT INTO members
-    (id, email, display_name, membership_status, membership_source, activated_at, created_at)
-    SELECT ?, ?, ?, ?, 'lp_signup', ?, ?
+    (id, email, display_name, venue, membership_status, membership_source, activated_at, created_at)
+    SELECT ?, ?, ?, '', ?, 'lp_signup', ?, ?
     WHERE NOT EXISTS (SELECT 1 FROM members WHERE email = ?)`)
     .bind(`signup-${crypto.randomUUID()}`, email, displayName.trim() || email.split('@')[0], activate ? 'active' : 'invited', activate ? now : '', now, email)
     .run();
@@ -4893,8 +4896,8 @@ export async function registerInvitedMember(rawEmail: string, displayName: strin
   }
 
   const now = new Date().toISOString();
-  await env.DB.prepare(`INSERT INTO members (id, email, display_name, membership_status, invited_by, activated_at, created_at)
-    VALUES (?, ?, ?, 'active', ?, ?, ?)`)
+  await env.DB.prepare(`INSERT INTO members (id, email, display_name, venue, membership_status, invited_by, activated_at, created_at)
+    VALUES (?, ?, ?, '', 'active', ?, ?, ?)`)
     .bind(`invited-${crypto.randomUUID()}`, email, displayName.trim() || email.split('@')[0], inviter.id, now, now).run();
   return { alreadyMember: false, inviterName: inviter.displayName };
 }

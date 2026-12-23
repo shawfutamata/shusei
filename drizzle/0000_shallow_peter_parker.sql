@@ -18,7 +18,7 @@ CREATE TABLE `members` (
 	`id` text PRIMARY KEY NOT NULL,
 	`email` text NOT NULL,
 	`display_name` text NOT NULL,
-	`venue` text DEFAULT 'ひるのめぐろ会場' NOT NULL,
+	`venue` text DEFAULT '' NOT NULL,
 	`company` text DEFAULT '' NOT NULL,
 	`intro_count` integer DEFAULT 0 NOT NULL,
 	`deal_count` integer DEFAULT 0 NOT NULL,

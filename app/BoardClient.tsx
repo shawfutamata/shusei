@@ -1197,9 +1197,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     }
     setBusy(true);
     const body = new FormData();
-    // **会場の入力だけ画面から外してある。** 消したからといってすでに入っている
-    // 値を空で上書きしないよう、保存済みのものをそのまま送る。
-    body.set('company', profileCompany); body.set('venue', stats.venue); body.set('positionTitle', profilePosition);
+    // 会場は画面から外してある。送らないことで、保存済みの値を空で上書きしない。
+    body.set('company', profileCompany); body.set('positionTitle', profilePosition);
     body.set('displayName', profileName.trim()); body.set('nameKana', profileNameKana.trim());
     body.set('companyKana', profileCompanyKana.trim());
     body.set('businessArea', profileArea); body.set('industries', JSON.stringify(profileIndustries));
@@ -2298,7 +2297,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     const result = await response.json() as { error?: string }; setBusy(false);
     if (!response.ok) return showToast(result.error ?? '送信できませんでした。');
     form.reset(); setSurveyIndustries([]); await loadSurveys();
-    showToast('運営へ届きました。同じ会場の会員から候補を探します。');
+    showToast('運営へ届きました。ご希望に近い会員から候補を探します。');
   }
 
   async function closeSurvey(id: string) {
