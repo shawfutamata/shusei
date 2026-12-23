@@ -18,7 +18,7 @@ await build({
 const {
   adState, adTone, budgetText, canSendSelfOffer, filterBoard, matchingRecommendationKeyword,
   memberNoLabel, orderBannerAds, pickListAds, planLabel, profileDraftFromStats,
-  recommendBoard, workIntentFor, workIntentLabel,
+  recommendBoard, workIntentFor, workIntentLabel, workIntentOptions,
 } = await import(pathToFileURL(join(outdir, 'board-view.mjs')).href);
 
 const now = Date.parse('2026-12-17T03:00:00Z');
@@ -34,6 +34,8 @@ const filtered = filterBoard([offer, seek, mine, closed], { status: 'open', inte
 assert.deepEqual(filtered.shown.map((item) => item.id), ['offer', 'mine']);
 assert.equal(workIntentLabel('offer-work'), '仕事を出す');
 assert.equal(workIntentLabel(undefined), '仕事を探す');
+assert.equal(workIntentOptions['offer-work'].formLabel, '仕事を出す(発注する)');
+assert.equal(workIntentOptions['seek-work'].formLabel, '仕事を探す(受注する)');
 assert.equal(workIntentFor('project'), 'seek-work');
 
 const words = { collaboration: ['ホームページ'], customer: [] };

@@ -3224,3 +3224,8 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
   .modal-top { padding-top:10px; min-height:56px; }
   .modal.is-chat .modal-top { min-height:60px; }
 }
+/* 投稿フォームの区分は「仕事を出す(発注する)」まで書く。狭い画面でも
+   括弧の途中で折れず、ラジオと並んで1行に収まるようにする。 */
+.request-purpose label { min-width:0; }
+.request-purpose label span { min-width:0; }
+.request-purpose label b { display:block; line-height:1.35; white-space:nowrap; }
