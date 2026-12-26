@@ -12,7 +12,7 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   name: displayName,
   slug: appSlug,
   owner: expoOwner,
-  version: '1.0.0',
+  version: '1.0.1',
   orientation: 'portrait',
   // サーバーのアプリ戻り先（memberhub://auth）と揃える。変えるとGoogle/LINEログインが戻ってこなくなる。
   scheme: 'memberhub',

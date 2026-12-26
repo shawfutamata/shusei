@@ -313,7 +313,8 @@ const styles = StyleSheet.create({
   pickPlus: { color: AppColors.blue, fontWeight: '800', fontSize: 24, lineHeight: 28, textAlign: 'center', includeFontPadding: false },
   inputBox: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: 10, overflow: 'hidden',
     borderWidth: 1, borderColor: '#D5DCE7', borderRadius: 12, backgroundColor: '#F7F9FC' },
-  inputText: { color: AppColors.ink, fontSize: 15, lineHeight: COMPOSER_LINE_HEIGHT, textAlign: 'center', includeFontPadding: false },
+  // 入力とプレースホルダーは左から書く。中央揃えだと文字が真ん中から増えて読みにくい。
+  inputText: { color: AppColors.ink, fontSize: 15, lineHeight: COMPOSER_LINE_HEIGHT, textAlign: 'left', includeFontPadding: false },
   measureText: { position: 'absolute', left: 10, right: 10, top: 0, opacity: 0 },
   input: { padding: 0, margin: 0, borderWidth: 0, textAlignVertical: 'center' },
   send: { minWidth: 52, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: AppColors.blue },

@@ -33,5 +33,7 @@ assert.match(mobile, /さんとのやり取りです。[\s\S]*ほかの会員に
 assert.doesNotMatch(mobile, /BackBar title=\{direct \? `\$\{partner\}さんとのやり取り`/, 'アプリの大きな見出しは出さない');
 assert.match(mobile, /messageApi\.send/, '送信はそのまま残す');
 assert.match(mobile, /IMAGE_DAYS/, '画像の保存案内はそのまま残す');
+assert.match(mobile, /inputText: \{[^}]*textAlign: 'left'/, '入力欄の文字は左から書く');
+assert.doesNotMatch(mobile, /inputText: \{[^}]*textAlign: 'center'/, '入力欄を中央揃えにしない');
 
 console.log('PASS: やり取り画面の帯・紹介欄・既存機能の維持');
