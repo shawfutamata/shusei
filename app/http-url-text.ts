@@ -87,13 +87,40 @@ export function splitHttpUrls(text: string): HttpUrlPart[] {
 // Broken or unsafe labeled links remain literal text.
 export type AdDescriptionPart = { kind: 'text'; value: string } | { kind: 'url'; value: string; label: string };
 
+function isOfficialStoreUrl(os: string, url: string): boolean {
+  // Canonical HTTPS only; URL parser normalization must not conceal an
+  // unexpected hostname, explicit port, credentials, or path.
+  if (os === 'iPhone') {
+    return /^https:\/\/apps\.apple\.com\/[a-z]{2}\/app\/(?:[a-zA-Z0-9%-]+\/)?id[0-9]+(?:\?[a-zA-Z0-9%_.~=&-]+)?$/.test(url);
+  }
+  if (!/^https:\/\/play\.google\.com\/store\/apps\/details\?[a-zA-Z0-9%_.~=&-]+$/.test(url)) return false;
+  const id = new URL(url).searchParams.getAll('id');
+  return id.length === 1 && /^[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(id[0]);
+}
+
 export function splitAdDescriptionLinks(text: string): AdDescriptionPart[] {
   const parts: AdDescriptionPart[] = [];
   const appendPlain = (value: string) => {
     if (!value) return;
-    for (const part of splitHttpUrls(value)) {
-      parts.push(part.kind === 'url' ? { ...part, label: part.value } : part);
+    const appendUrls = (plainText: string) => {
+      if (!plainText) return;
+      for (const part of splitHttpUrls(plainText)) {
+        parts.push(part.kind === 'url' ? { ...part, label: part.value } : part);
+      }
+    };
+    // Recognize only explicit OS + arrow store pairs. Keep the original data
+    // plain, so previously distributed app builds do not expose Markdown.
+    const storePair = /^(iPhone|Android)をお持ちの方\r?\n→ (https:\/\/[^\s<>"'`\\]+)(?=\r?$)/gm;
+    let offset = 0;
+    for (const pair of value.matchAll(storePair)) {
+      const url = pair[2];
+      if (!isOfficialStoreUrl(pair[1], url)) continue;
+      const urlStart = pair.index + pair[0].length - url.length;
+      appendUrls(value.slice(offset, urlStart));
+      parts.push({ kind: 'url', value: url, label: 'アプリをダウンロード' });
+      offset = urlStart + url.length;
     }
+    appendUrls(value.slice(offset));
   };
   const marker = /\[([^\[\]\r\n]{1,200})\]\(/g;
   let cursor = 0;

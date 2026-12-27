@@ -92,3 +92,37 @@ test('185-character labeled store links show just the requested text and preserv
  assert.match(readFileSync('mobile/src/components/cards.tsx','utf8'),/adDescriptionPreview\(description\)/);
  assert.match(readFileSync('mobile/src/app/search.tsx','utf8'),/adDescriptionPreview\(ad.description\)/);
 });
+
+test('plain OS store pair is backwards-compatible in storage and label-only for new ad renderers',async()=>{
+ const plain='iPhoneをお持ちの方\n→ '+apple+'\n\nAndroidをお持ちの方\n→ '+android;
+ const display='iPhoneをお持ちの方\n→ アプリをダウンロード\n\nAndroidをお持ちの方\n→ アプリをダウンロード';
+ assert.ok(plain.length<=200);
+ const expected=[{kind:'url',value:apple,label:'アプリをダウンロード'},{kind:'url',value:android,label:'アプリをダウンロード'}];
+ for(const path of ['../app/http-url-text.ts','../mobile/src/lib/http-url-text.ts']){
+  const {splitAdDescriptionLinks:split,adDescriptionPreview:preview}=await import(path);
+  assert.equal(preview(plain),display);
+  assert.deepEqual(split(plain).filter(p=>p.kind==='url'),expected);
+  assert.equal(preview(copy),copy);
+  assert.equal(preview(plain.replaceAll('\n','\r\n')),display.replaceAll('\n','\r\n'));
+  for(const bad of [
+   'iPhoneをお持ちの方\n→ '+android,
+   'Androidをお持ちの方\n→ '+apple,
+   'iPhoneをお持ちの方\n→ https://apps.apple.com.evil.example/jp/app/id123',
+   'Androidをお持ちの方\n→ https://play.google.com@evil.example/store/apps/details?id=jp.test.app',
+   'Androidをお持ちの方\n→ https://play.google.com:444/store/apps/details?id=jp.test.app',
+   'Androidをお持ちの方\n→ https://play.google.com/store/apps/details?url=https://example.com',
+   'iPhoneをお持ちの方\n→ https://apps.apple.com/jp/app/not-an-id',
+   'iPhoneをお持ちの方\n→ '+apple+' その他文章',
+   'iPhoneをお持ちの方\n→ http://apps.apple.com/jp/app/id123',
+   '無関係\n→ '+apple,
+   'iPhoneをお持ちの方\n'+apple,
+  ]) assert.equal(preview(bad),bad,bad);
+ }
+ const r=await build({entryPoints:['app/LinkifiedText.tsx'],bundle:true,platform:'node',format:'cjs',packages:'external',jsx:'automatic',write:false});
+ const result={exports:{}};new Function('exports','module','require',r.outputFiles[0].text)(result.exports,result,require);
+ const html=renderToStaticMarkup(React.createElement(result.exports.AdLinkifiedText,{text:plain}));
+ assert.equal((html.match(/>アプリをダウンロード<\/a>/g)||[]).length,2);
+ assert.ok(html.includes('href="'+apple+'"'));assert.ok(html.includes('href="'+android.replaceAll('&','&amp;')+'"'));
+ assert.doesNotMatch(html,/>https:\/\//);
+ assert.match(renderToStaticMarkup(React.createElement(result.exports.default,{text:plain})),/>https:\/\//);
+});
