@@ -11,7 +11,7 @@ import { adApi, memberApi, type AdSlot } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
-import { isSafeHttpUrl, splitHttpUrls } from '@/lib/http-url-text';
+import { isSafeHttpUrl, splitAdDescriptionLinks } from '@/lib/http-url-text';
 import { campaignUntilLabel, orderBannerAds, recommendBoard } from '@/lib/board-view';
 import * as SecureStore from 'expo-secure-store';
 
@@ -255,11 +255,11 @@ function Shelf({ title, count, note, emptyTitle, emptyText, onMore, children }: 
 function LinkifiedAdDescription({ text }: { text: string }) {
   return (
     <Text style={styles.lead}>
-      {splitHttpUrls(text).map((part, index) => part.kind === 'url'
+      {splitAdDescriptionLinks(text).map((part, index) => part.kind === 'url'
         ? <Text key={`link-${index}`} style={styles.adDescriptionLink} accessibilityRole="link" onPress={() => {
             if (!isSafeHttpUrl(part.value)) return;
             void Linking.openURL(part.value).catch(() => Alert.alert('リンクを開けませんでした'));
-          }}>{part.value}</Text>
+          }}>{part.label}</Text>
         : part.value)}
     </Text>
   );

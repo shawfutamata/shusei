@@ -45,9 +45,9 @@ test('real Web create/edit AdFields renders dynamic 200, title30, separate URL20
  const css=readFileSync('app/globals.css','utf8');
  assert.match(css,/\.ad-banner-copy span\s*\{[^}]*-webkit-line-clamp:2/);
  assert.match(css,/\.ad-detail-body\s*\{[^}]*overflow-wrap:anywhere/);
- assert.match(web,/<p className="ad-detail-body"><LinkifiedText text=\{adDetail.description\} \/><\/p>/);
+ assert.match(web,/<p className="ad-detail-body"><AdLinkifiedText text=\{adDetail.description\} \/><\/p>/);
  const detail=readFileSync('mobile/src/app/(tabs)/index.tsx','utf8');
  assert.match(detail,/<LinkifiedAdDescription text=\{ad.description\} \/>/);
  const cards=readFileSync('mobile/src/components/cards.tsx','utf8');
- assert.match(cards,/numberOfLines=\{2\}>\{description\}/);
+ assert.match(cards,/numberOfLines=\{2\}>\{adDescriptionPreview\(description\)\}/);
 });

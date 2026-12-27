@@ -10,6 +10,7 @@ import { budgetBands } from '@/constants/budget-options';
 import { getIndustryGroup, industryCatalog } from '@/constants/industries';
 import { adApi, memberApi, type AdSlot, type MemberCard } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
+import { adDescriptionPreview } from '@/lib/http-url-text';
 import { matchesRequestKeyword, scoreRequestKeyword } from '@/lib/board-search';
 import { filterBoard, pickListAds, workIntentFor, workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
 
@@ -152,7 +153,7 @@ function AdRow({ ad }: { ad: AdSlot }) {
       <Pressable onPress={() => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); if (ad.linkUrl) Linking.openURL(ad.linkUrl).catch(() => undefined); }}>
         <Text style={styles.adTitle}>{ad.title}</Text>
         {!!ad.imageUrl && <RemoteImage path={ad.imageUrl} style={styles.adImage} alt="" />}
-        {!!ad.description && <Text style={styles.lead}>{ad.description}</Text>}
+        {!!ad.description && <Text style={styles.lead}>{adDescriptionPreview(ad.description)}</Text>}
         {!!ad.linkUrl && <Text style={styles.memberMeta}>{ad.linkUrl.replace(/^https?:\/\//, '')}</Text>}
       </Pressable>
       {!ad.mine && <Pressable style={styles.message} onPress={() => router.push({ pathname: '/offer', params: { adId: ad.id } })}><Text style={styles.messageText}>この広告にオファー</Text></Pressable>}

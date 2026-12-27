@@ -48,7 +48,8 @@ import BrandMark from './BrandMark';
 import { VIDEO_MAX_SECONDS, compressVideo } from './compress-video';
 import { detailImage, listThumbnail } from './resize-image';
 import AdAnalytics, { formatRange } from './AdAnalytics';
-import LinkifiedText from './LinkifiedText';
+import LinkifiedText, { AdLinkifiedText } from './LinkifiedText';
+import { adDescriptionPreview } from './http-url-text';
 import type { AdDay } from '@/db/data';
 
 import AdBanner from './AdBanner';
@@ -2565,7 +2566,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <div className="card-topline"><span className="kind ad-kind">PR</span><span className="card-top-actions"><span className="deadline">{ad.memberCompany || ad.memberName}</span></span></div>
             <h3>{ad.title}</h3>
             {ad.imageUrl && <img className="need-thumb" src={ad.imageUrl} alt="" loading="lazy" decoding="async" />}
-            {ad.description && <p className="need-body">{ad.description}</p>}
+            {ad.description && <p className="need-body">{adDescriptionPreview(ad.description)}</p>}
             {ad.linkUrl && <p className="ad-card-link">{ad.linkUrl.replace(/^https?:\/\//, '')}</p>}
             {/* カードを押すと広告主のページへ飛ぶ（出した人が買ったのはそこ）ので、
                 オファーは別のボタンにして、押し間違いで飛ばないよう伝播を止める。 */}
@@ -3484,7 +3485,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             </dd></div>
             <div><dt>掲載期間</dt><dd>{formatRange(adDetail.startDate, adDetail.endDate)}</dd></div>
           </dl>
-          {adDetail.description && <p className="ad-detail-body"><LinkifiedText text={adDetail.description} /></p>}
+          {adDetail.description && <p className="ad-detail-body"><AdLinkifiedText text={adDetail.description} /></p>}
           {/* 外部のサイトへ出るのは、押した人が選んだときだけにする。
               **掲示板の中の「プロフィール」とは別物**なので、行き先が
               外であることが分かる書き方にする。 */}
