@@ -3497,7 +3497,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             </dd></div>
             <div><dt>掲載期間</dt><dd>{formatRange(adDetail.startDate, adDetail.endDate)}</dd></div>
           </dl>
-          {adDetail.description && <p className="ad-detail-body">{adDetail.description}</p>}
+          {adDetail.description && <p className="ad-detail-body"><LinkifiedText text={adDetail.description} /></p>}
           {/* 外部のサイトへ出るのは、押した人が選んだときだけにする。
               **掲示板の中の「プロフィール」とは別物**なので、行き先が
               外であることが分かる書き方にする。 */}
@@ -3943,7 +3943,7 @@ function AdFields({ offer, draft, onChange, onImage, imageName, keepImage }: {
     <label><span>タイトル <small>{offer.titleMax}文字以内</small></span>
       <input value={draft.title} onChange={(event) => onChange({ ...draft, title: event.target.value })} maxLength={offer.titleMax} required placeholder="例：内装工事の職人を募集しています" /></label>
     <label><span>説明文 <small>{offer.descriptionMax}文字以内</small></span>
-      <input value={draft.description} onChange={(event) => onChange({ ...draft, description: event.target.value })} maxLength={offer.descriptionMax} placeholder="例：都内の店舗改装。継続的にお取引いただける方を募集" /></label>
+      <textarea value={draft.description} onChange={(event) => onChange({ ...draft, description: event.target.value })} maxLength={offer.descriptionMax} rows={4} placeholder="例：都内の店舗改装。継続的にお取引いただける方を募集" /></label>
     <label><span>リンク先 <small>任意・広告を押したときに開くページ</small></span>
       <input value={draft.linkUrl} onChange={(event) => onChange({ ...draft, linkUrl: event.target.value })} maxLength={200} inputMode="url" placeholder="https://example.com" /></label>
     <label className="ad-file"><span>画像 <small>任意・横長（3:2）を推奨</small></span>

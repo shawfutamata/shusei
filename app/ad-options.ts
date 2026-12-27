@@ -83,8 +83,8 @@ export const AD_DAYS_AHEAD = 60;
 /** タイトルの上限。バナーの見出しになるので短く。 */
 export const AD_TITLE_MAX = 30;
 
-/** 説明文の上限。バナーの2行目に入るので、こちらも短く。 */
-export const AD_DESCRIPTION_MAX = 60;
+/** 説明文の上限。バナーは2行の要約表示、広告詳細では全文を表示する。 */
+export const AD_DESCRIPTION_MAX = 200;
 
 /** 決済されないまま押さえている枠を解放するまでの時間（分）。 */
 export const AD_RESERVATION_MINUTES = 60;

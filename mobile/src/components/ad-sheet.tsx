@@ -383,7 +383,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                         <View style={styles.flow}>
                           {state.tone === 'past' && <Text style={styles.note}>{endedAdEditNote}</Text>}
                           <Field label={`タイトル（${info.titleMax}文字以内）`} value={title} onChangeText={setTitle} maxLength={info.titleMax} placeholder="例：内装工事の職人を募集しています" />
-                          <Field label={`説明文（${info.descriptionMax}文字以内）`} value={description} onChangeText={setDescription} maxLength={info.descriptionMax} placeholder="例：都内の店舗改装。継続的にお取引いただける方を募集" />
+                          <Field label={`説明文（${info.descriptionMax}文字以内）`} value={description} onChangeText={setDescription} maxLength={info.descriptionMax} multiline placeholder="例：都内の店舗改装。継続的にお取引いただける方を募集" />
                           <Field label="リンク先（任意・広告を押したときに開くページ）" value={linkUrl} onChangeText={setLinkUrl} placeholder="https://example.com" />
                           <Pressable style={styles.imagePick} onPress={() => pickImage(setImage)}>
                             <Text style={styles.imagePickText}>{image ? '画像を選び直す' : '画像を変更する'}</Text>
@@ -518,7 +518,7 @@ export function AdOfferSheet({ seed, onClose }: { seed: { title?: string; descri
                       <Text style={styles.stepTitle}>掲載内容</Text>
                       <Text style={styles.note}>タイトルのみでも掲載できます。画像を添えると目に留まりやすくなります。</Text>
                       <Field label={`タイトル（${info.titleMax}文字以内）`} value={title} onChangeText={setTitle} maxLength={info.titleMax} placeholder="例：内装工事の職人を募集しています" />
-                      <Field label={`説明文（${info.descriptionMax}文字以内）`} value={description} onChangeText={setDescription} maxLength={info.descriptionMax} placeholder="例：都内の店舗改装。継続的にお取引いただける方を募集" />
+                      <Field label={`説明文（${info.descriptionMax}文字以内）`} value={description} onChangeText={setDescription} maxLength={info.descriptionMax} multiline placeholder="例：都内の店舗改装。継続的にお取引いただける方を募集" />
                       <Field label="リンク先（任意・広告を押したときに開くページ）" value={linkUrl} onChangeText={setLinkUrl} placeholder="https://example.com" />
                       <Pressable style={styles.imagePick} onPress={() => pickImage(setImage)}>
                         <Text style={styles.imagePickText}>{image ? '画像を選び直す' : '画像を選択'}</Text>
@@ -617,11 +617,11 @@ function pillStyle(tone: string) {
   return styles.pillPast;
 }
 
-function Field({ label, value, onChangeText, maxLength, placeholder }: { label: string; value: string; onChangeText: (value: string) => void; maxLength?: number; placeholder?: string }) {
+function Field({ label, value, onChangeText, maxLength, multiline = false, placeholder }: { label: string; value: string; onChangeText: (value: string) => void; maxLength?: number; multiline?: boolean; placeholder?: string }) {
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput value={value} onChangeText={onChangeText} maxLength={maxLength} placeholder={placeholder} placeholderTextColor="#AAB4C2" style={styles.input} />
+      <TextInput value={value} onChangeText={onChangeText} maxLength={maxLength} placeholder={placeholder} placeholderTextColor="#AAB4C2" multiline={multiline} textAlignVertical={multiline ? "top" : "center"} style={[styles.input, multiline && styles.multilineInput]} />
     </View>
   );
 }
@@ -836,6 +836,7 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   field: { gap: 6 },
   fieldLabel: { color: '#34445D', fontSize: 12, fontWeight: '900' },
+  multilineInput: { minHeight: 112, paddingVertical: 12, lineHeight: 21 },
   input: { minHeight: 50, paddingHorizontal: 13, borderWidth: 1, borderColor: '#CFD8E6', borderRadius: 11, backgroundColor: '#fff', color: AppColors.ink, fontSize: 14, fontWeight: '700' },
   imagePick: { minHeight: 50, paddingHorizontal: 13, justifyContent: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: '#C9B3A8', borderRadius: 11, backgroundColor: '#FFFAF7' },
   imagePickText: { color: AppColors.accentInk, fontSize: 13, fontWeight: '800' },
