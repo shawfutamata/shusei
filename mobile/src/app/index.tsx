@@ -31,7 +31,7 @@ const lapsedReason: Record<string, string> = {
 };
 
 export default function SignInScreen() {
-  const { user, membership, loading, requestCode, verifyCode, completeSession } = useAuth();
+  const { user, membership, loading, restoreError, retryRestore, signOut, requestCode, verifyCode, completeSession } = useAuth();
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [emailOpen, setEmailOpen] = useState(false);
@@ -43,6 +43,14 @@ export default function SignInScreen() {
   const [covered, setCovered] = useState(false);
   const loginInProgress = useRef(false);
   const sessionReady = useRef(false);
+  const sessionCompletion = useRef<Promise<void> | null>(null);
+  const finishToken = useCallback(async (token: string) => {
+    if (sessionReady.current) return;
+    if (!sessionCompletion.current) {
+      sessionCompletion.current = completeSession(token).then(() => { sessionReady.current = true; }).finally(() => { sessionCompletion.current = null; });
+    }
+    await sessionCompletion.current;
+  }, [completeSession]);
   const [submittedHere, setSubmittedHere] = useState(false);
   const safeTop = useTopSafeInset();
   const reduced = useReducedLoginMotion();
@@ -70,10 +78,9 @@ export default function SignInScreen() {
       try {
         const result = await completePendingAppAuth(url);
         if (!active || !result || sessionReady.current) return;
-        sessionReady.current = true;
         setCovered(false);
         setSubmittedHere(true);
-        await completeSession(result.token);
+        await finishToken(result.token);
       } catch (error) {
         if (active && !sessionReady.current) setMessage(error instanceof Error ? error.message : '登録を完了できませんでした。');
       }
@@ -81,13 +88,14 @@ export default function SignInScreen() {
     Linking.getInitialURL().then((url) => { void takeReturn(url); }).catch(() => undefined);
     const subscription = Linking.addEventListener('url', ({ url }) => { void takeReturn(url); });
     return () => { active = false; subscription.remove(); };
-  }, [completeSession]);
+  }, [finishToken]);
 
   useEffect(() => {
     if (showCurtain) Keyboard.dismiss();
   }, [showCurtain]);
 
   if (loading) return <View style={styles.loading}><ActivityIndicator size="large" color={AppColors.blue} /></View>;
+  if (restoreError) return <SafeAreaView style={styles.safe}><View style={[styles.page, { justifyContent: 'center' }]}><BrandLockup /><Text style={styles.title}>ログイン状態を確認できません</Text><Text style={styles.lead}>通信環境を確認して、もう一度お試しください。ログイン情報は削除していません。</Text><Pressable style={styles.emailButton} accessibilityRole="button" onPress={retryRestore}><Text style={styles.emailButtonText}>もう一度確認する</Text></Pressable><Pressable style={styles.emailButton} accessibilityRole="button" onPress={() => { void signOut().catch(() => Alert.alert('ログアウトできませんでした', '端末のログイン情報を削除できませんでした。もう一度お試しください。')); }}><Text style={styles.emailButtonText}>ログアウトする</Text></Pressable></View></SafeAreaView>;
   if (user && membership && !membership.canUseApp) return <NoAccessScreen />;
   if (user && !showCurtain) return <Redirect href="/(tabs)" />;
 
@@ -100,8 +108,7 @@ export default function SignInScreen() {
     setMessage('');
     try {
       const result = await signInWithProvider(provider);
-      sessionReady.current = true;
-      await completeSession(result.token);
+      await finishToken(result.token);
     } catch (error) {
       if (!sessionReady.current) setMessage(error instanceof Error ? error.message : 'ログインできませんでした。');
     } finally {
@@ -123,8 +130,8 @@ export default function SignInScreen() {
       } else {
         setCovered(false);
         setSubmittedHere(true);
-        sessionReady.current = true;
         await verifyCode(email, code);
+        sessionReady.current = true;
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '処理できませんでした。');
@@ -143,8 +150,7 @@ export default function SignInScreen() {
     setMessage('');
     try {
       const result = await registerFromApp();
-      sessionReady.current = true;
-      await completeSession(result.token);
+      await finishToken(result.token);
     } catch (error) {
       if (!sessionReady.current) setMessage(error instanceof Error ? error.message : '登録を完了できませんでした。');
     } finally {

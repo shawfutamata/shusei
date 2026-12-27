@@ -2310,7 +2310,7 @@ export async function addIntroductionMessage(user: SessionUser, introductionId: 
   if (image) await putMessageImage('introduction_messages', id, user.userId, image);
   // 相手に知らせる。届かなくてもやり取りは残るので、失敗は握りつぶす。
   const preview = messagePreview(text, Boolean(image));
-  await sendIntroductionMessageNotice(access.partnerId, user.displayName, access.requestTitle).catch(() => undefined);
+  await sendIntroductionMessageNotice(access.partnerId).catch(() => undefined);
   await sendLineNotice(access.partnerId, 'message', `message:${id}`).catch(() => undefined);
   await sendMessageMail(access.partnerId, user.displayName, access.requestTitle, preview).catch(() => undefined);
   return listIntroductionMessages(user, introductionId);
@@ -2464,7 +2464,7 @@ async function addDirectMessage(user: SessionUser, partnerId: string, body: stri
     .bind(id, pairKey, user.userId, partnerId, text, image ? messageImageKey(id) : '', now).run();
   if (image) await putMessageImage('direct_messages', id, user.userId, image);
   const preview = messagePreview(text, Boolean(image));
-  await sendDirectMessageNotice(partnerId, user.displayName).catch(() => undefined);
+  await sendDirectMessageNotice(partnerId).catch(() => undefined);
   await sendLineNotice(partnerId, 'message', `message:${id}`).catch(() => undefined);
   await sendMessageMail(partnerId, user.displayName, '', preview).catch(() => undefined);
   return listDirectMessages(user, partnerId);
@@ -2484,7 +2484,7 @@ async function addAdIntroductionMessage(user: SessionUser, adIntroductionId: str
   if (image) await putMessageImage('ad_introduction_messages', id, user.userId, image);
   // 相手に知らせる。届かなくてもやり取りは残るので、失敗は握りつぶす。
   const preview = messagePreview(text, Boolean(image));
-  await sendIntroductionMessageNotice(access.partnerId, user.displayName, access.requestTitle).catch(() => undefined);
+  await sendIntroductionMessageNotice(access.partnerId).catch(() => undefined);
   await sendLineNotice(access.partnerId, 'message', `message:${id}`).catch(() => undefined);
   await sendMessageMail(access.partnerId, user.displayName, access.requestTitle, preview).catch(() => undefined);
   return listAdIntroductionMessages(user, id);
@@ -2846,7 +2846,7 @@ async function sendOfferDigestMail(email: string, count: number) {
 }
 
 /** じかのやり取りが届いたことを知らせる。案件名が無いので、そこだけ文が違う。 */
-async function sendDirectMessageNotice(partnerId: string, senderName: string) {
+async function sendDirectMessageNotice(partnerId: string) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
   const rows = await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE member_id = ?')
     .bind(partnerId).all<{ endpoint: string; p256dh: string; auth: string }>();
@@ -2856,9 +2856,9 @@ async function sendDirectMessageNotice(partnerId: string, senderName: string) {
     };
     const payload = await buildPushPayload({
       data: {
-        title: `${senderName}さんからメッセージが届きました`,
-        body: 'メッセージを開いてご確認ください',
-        url: '/?intro=1',
+        title: 'TASUKI',
+        body: 'アプリを開いてご確認ください',
+        url: '/',
       },
     }, subscription, { subject: 'mailto:' + (env.VAPID_SUBJECT || 'support@example.com'), publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY });
     const response = await fetch(subscription.endpoint, { ...payload, body: new Uint8Array(payload.body) });
@@ -2868,7 +2868,7 @@ async function sendDirectMessageNotice(partnerId: string, senderName: string) {
   }));
 }
 
-async function sendIntroductionMessageNotice(partnerId: string, senderName: string, requestTitle: string) {
+async function sendIntroductionMessageNotice(partnerId: string) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
   const rows = await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE member_id = ?')
     .bind(partnerId).all<{ endpoint: string; p256dh: string; auth: string }>();
@@ -2878,10 +2878,10 @@ async function sendIntroductionMessageNotice(partnerId: string, senderName: stri
     };
     const payload = await buildPushPayload({
       data: {
-        title: `${senderName}さんからメッセージが届きました`,
-        body: `「${requestTitle}」のオファーについて`,
-        url: '/?intro=1',
-        tag: 'introduction-message',
+        title: 'TASUKI',
+        body: 'アプリを開いてご確認ください',
+        url: '/',
+        tag: 'tasuki-notification',
       },
       options: { ttl: 86400, urgency: 'normal' },
     }, subscription, {
@@ -2912,10 +2912,10 @@ async function sendMatchingPushNotifications(authorId: string, request: { id: st
     };
     const payload = await buildPushPayload({
       data: {
-        title: '関連する案件が投稿されました',
-        body: request.title,
-        url: `/?request=${encodeURIComponent(request.id)}`,
-        tag: `request-${request.id}`,
+        title: 'TASUKI',
+        body: 'アプリを開いてご確認ください',
+        url: '/',
+        tag: 'tasuki-notification',
       },
       options: { ttl: 86400, urgency: 'normal' },
     }, subscription, {
@@ -2994,11 +2994,11 @@ async function sendMatchingRequestMails(authorId: string, request: {
 async function sendMatchingMobileNotifications(authorId: string, request: { id: string; title: string; industryTags: string[] }) {
   if (!request.industryTags.length) return;
   const now = new Date().toISOString();
-  const subscriptions = await env.DB.prepare(`SELECT p.token, m.notify_industries AS notifyIndustriesJson
+  const subscriptions = await env.DB.prepare(`SELECT p.token, p.member_id AS memberId, p.updated_at AS updatedAt, m.notify_industries AS notifyIndustriesJson
     FROM mobile_push_tokens p JOIN members m ON m.id = p.member_id
     WHERE p.member_id != ? AND (m.membership_status = 'active'
       OR (m.membership_status = 'past_due' AND m.membership_period_end > ?))`)
-    .bind(authorId, now).all<{ token: string; notifyIndustriesJson: string }>();
+    .bind(authorId, now).all<{ token: string; memberId: string; updatedAt: string; notifyIndustriesJson: string }>();
   const targets = subscriptions.results.filter((subscription) => {
     const wanted = parseStringArray(subscription.notifyIndustriesJson);
     return wanted.some((industry) => notifyIndustryMatches(industry, [request.title, ...request.industryTags]));
@@ -3010,16 +3010,15 @@ async function sendMatchingMobileNotifications(authorId: string, request: { id: 
     body: JSON.stringify(targets.map(({ token }) => ({
       to: token,
       sound: 'default',
-      title: '関連する案件が投稿されました',
-      body: request.title,
-      data: { requestId: request.id, path: '/requests' },
+      title: 'TASUKI',
+      body: 'アプリを開いてご確認ください',
     }))),
   });
   if (!response.ok) throw new Error('端末通知を送信できませんでした。');
   const payload = await response.json().catch(() => null) as { data?: Array<{ status?: string; details?: { error?: string } }> } | null;
-  const invalidTokens = targets.filter((_, index) => payload?.data?.[index]?.details?.error === 'DeviceNotRegistered').map(({ token }) => token);
+  const invalidTokens = targets.filter((_, index) => payload?.data?.[index]?.details?.error === 'DeviceNotRegistered').map(({ token, memberId, updatedAt }) => ({ token, memberId, updatedAt }));
   if (invalidTokens.length) {
-    await env.DB.batch(invalidTokens.map((token) => env.DB.prepare('DELETE FROM mobile_push_tokens WHERE token = ?').bind(token)));
+    await env.DB.batch(invalidTokens.map(({ token, memberId, updatedAt }) => env.DB.prepare('DELETE FROM mobile_push_tokens WHERE token = ? AND member_id = ? AND updated_at = ?').bind(token, memberId, updatedAt)));
   }
 }
 

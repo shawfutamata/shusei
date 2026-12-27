@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
+import { SessionHttpError } from './session-actions';
 const tokenKey = 'member-hub-session-token';
 export const apiBaseUrl = String(Constants.expoConfig?.extra?.apiBaseUrl || '').replace(/\/$/, '');
 export async function getSessionToken() { return SecureStore.getItemAsync(tokenKey); }
@@ -16,20 +17,28 @@ export async function apiImageSource(path: string): Promise<ApiImageSource | nul
 }
 export async function saveSessionToken(token: string) { await SecureStore.setItemAsync(tokenKey, token, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }); }
 export async function clearSessionToken() { await SecureStore.deleteItemAsync(tokenKey); }
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
   const token = await getSessionToken();
-  const response = await fetch(`${apiBaseUrl}${path}`, { ...init, headers: { accept: 'application/json', ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...init.headers } });
-  const data = await response.json().catch(() => ({})) as T & { error?: string };
-  if (!response.ok) throw new Error(data.error || '通信に失敗しました。');
-  return data;
+  const controller = timeoutMs && !init.signal ? new AbortController() : null;
+  const timeout = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const response = await fetch(`${apiBaseUrl}${path}`, { ...init, ...(controller ? { signal: controller.signal } : {}), headers: { accept: 'application/json', ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...init.headers } });
+    const data = await response.json().catch(() => ({})) as T & { error?: string };
+    if (!response.ok) throw new SessionHttpError(data?.error || '通信に失敗しました。', response.status);
+    return data;
+  } finally { if (timeout !== null) clearTimeout(timeout); }
 }
 export const authApi = {
   requestCode: (email: string) => apiFetch<{ ok: true }>('/api/mobile/auth/request-code', { method: 'POST', body: JSON.stringify({ email }) }),
   verifyCode: (email: string, code: string) => apiFetch<{ token: string; expiresAt: string; user: AppUser }>('/api/mobile/auth/verify-code', { method: 'POST', body: JSON.stringify({ email, code }) }),
   exchangeOAuth: (code: string, state: string) => apiFetch<{ token: string; expiresAt: string; user: AppUser }>('/api/mobile/auth/oauth-exchange', { method: 'POST', body: JSON.stringify({ code, state }) }),
   lineConfig: () => apiFetch<{ login?: boolean; signup?: boolean }>('/api/auth/line/config'),
-  session: () => apiFetch<{ user: AppUser; membership: MembershipAccess }>('/api/mobile/auth/session'),
-  logout: () => apiFetch<{ ok: true }>('/api/mobile/auth/session', { method: 'DELETE' }),
+  session: async () => {
+    const result = await apiFetch<{ user: AppUser; membership: MembershipAccess }>('/api/mobile/auth/session', {}, 10000);
+    if (!result?.user?.userId || typeof result.membership?.canUseApp !== 'boolean') throw new Error('ログイン状態を確認できませんでした。');
+    return result;
+  },
+  logout: () => apiFetch<{ ok: true }>('/api/mobile/auth/session', { method: 'DELETE' }, 3000),
   deleteAccount: () => apiFetch<{ done: boolean; pending: boolean; status: string; message: string }>('/api/mobile/account', { method: 'DELETE' }),
 };
 export type AdSlot = {
@@ -44,8 +53,8 @@ export const adApi = {
 };
 
 export const pushApi = {
-  save: (token: string, platform: string) => apiFetch<{ ok: true }>('/api/mobile/push', { method: 'POST', body: JSON.stringify({ token, platform }) }),
-  remove: (token: string) => apiFetch<{ ok: true }>('/api/mobile/push', { method: 'DELETE', body: JSON.stringify({ token }) }),
+  save: (token: string, platform: string, ownerId: string) => apiFetch<{ ok: true }>('/api/mobile/push', { method: 'POST', body: JSON.stringify({ token, platform, ownerId }) }, 10000),
+  remove: (token: string, ownerId: string) => apiFetch<{ ok: true }>('/api/mobile/push', { method: 'DELETE', body: JSON.stringify({ token, ownerId }) }, 3000),
 };
 export type AppUser = { userId: string; email: string; displayName: string; fullName: string | null };
 export type MembershipAccess = { status: 'invited' | 'active' | 'past_due' | 'canceled'; source: 'direct_contract' | 'organization_contract'; currentPeriodEnd: string | null; organizationId: string | null; canUseApp: boolean };
