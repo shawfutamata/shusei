@@ -12,7 +12,7 @@ import { apiBaseUrl, lineApi, type LineStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
 import { planLabel } from '@/lib/board-view';
-import { hasRegisteredPushToken, registerForPushNotifications, unregisterPushNotifications } from '@/lib/notifications';
+import { hasRegisteredPushToken, hasPendingPushRemoval, retryPendingPushRemoval, registerForPushNotifications, unregisterPushNotifications } from '@/lib/notifications';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
@@ -37,26 +37,34 @@ export default function SettingsScreen() {
   const [lineOpen, setLineOpen] = useState(false);
   const [notifications, setNotifications] = useState<boolean | null>(null);
   const [pushReadError, setPushReadError] = useState(false);
+  const [pushPending, setPushPending] = useState(false);
   const [busy, setBusy] = useState<'push' | 'logout' | 'delete' | null>(null);
 
   useEffect(() => {
     if (loading || !user || membership?.canUseApp === false) return;
     let active = true;
-    hasRegisteredPushToken().then((enabled) => { if (active) setNotifications(enabled); })
+    retryPendingPushRemoval(user.userId).catch(() => undefined).then(async () => {
+      const [enabled, pending] = await Promise.all([hasRegisteredPushToken(user.userId), hasPendingPushRemoval(user.userId)]);
+      if (active) { setNotifications(enabled); setPushPending(pending); }
+    })
       .catch(() => { if (active) setPushReadError(true); });
     lineApi.load().then((value) => { if (active) setLine(value); }).catch(() => { if (active) setLine('error'); });
     return () => { active = false; };
   }, [loading, membership?.canUseApp, user]);
 
   async function toggleNotifications(enabled: boolean) {
+    if (!user) return;
     setBusy('push');
     try {
-      if (enabled) await registerForPushNotifications();
-      else await unregisterPushNotifications();
+      if (enabled) await registerForPushNotifications(user.userId);
+      else await unregisterPushNotifications(user.userId);
       setNotifications(enabled);
     } catch (error) {
       Alert.alert('通知を設定できません', error instanceof Error ? error.message : '端末設定を確認してください。');
-    } finally { setBusy(null); }
+    } finally {
+      try { setNotifications(await hasRegisteredPushToken(user.userId)); setPushPending(await hasPendingPushRemoval(user.userId)); } catch { setPushReadError(true); }
+      setBusy(null);
+    }
   }
 
   async function handleSignOut() {
@@ -114,8 +122,9 @@ export default function SettingsScreen() {
           <View style={styles.mark}><Ionicons name="notifications-outline" size={20} color={AppColors.blueDark} /></View>
           <View style={styles.copy}>
             <Text style={styles.title}>関連する案件の通知</Text>
-            <Text style={styles.lead}>{pushReadError ? '端末の通知設定を読み込めませんでした。' : 'プロフィールで選んだ業種の新着だけ知らせます。'}</Text>
+            <Text style={styles.lead}>{pushReadError ? '端末の通知設定を読み込めませんでした。' : pushPending ? '通知の解除を再試行してください。端末設定でも通知を停止できます。' : 'プロフィールで選んだ業種の新着だけ知らせます。'}</Text>
           </View>
+          {pushPending && <Pressable accessibilityRole="button" disabled={busy !== null} onPress={() => { void toggleNotifications(false); }}><Text style={styles.lead}>解除を再試行</Text></Pressable>}
           <Switch value={notifications === true} onValueChange={toggleNotifications} disabled={notifications === null || busy !== null} accessibilityLabel="関連する案件の通知" />
         </View>
         {(board.preferences?.available || board.preferences?.enabled || board.preferenceError) ? (
