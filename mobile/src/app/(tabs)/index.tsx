@@ -12,6 +12,7 @@ import { adApi, apiBaseUrl, memberApi, type AdSlot } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
+import { isSafeHttpUrl, splitHttpUrls } from '@/lib/http-url-text';
 import { campaignUntilLabel, orderBannerAds, recommendBoard } from '@/lib/board-view';
 import * as SecureStore from 'expo-secure-store';
 
@@ -256,6 +257,19 @@ function Shelf({ title, count, note, emptyTitle, emptyText, onMore, children }: 
   );
 }
 
+function LinkifiedAdDescription({ text }: { text: string }) {
+  return (
+    <Text style={styles.lead}>
+      {splitHttpUrls(text).map((part, index) => part.kind === 'url'
+        ? <Text key={`link-${index}`} style={styles.adDescriptionLink} accessibilityRole="link" onPress={() => {
+            if (!isSafeHttpUrl(part.value)) return;
+            void Linking.openURL(part.value).catch(() => Alert.alert('リンクを開けませんでした'));
+          }}>{part.value}</Text>
+        : part.value)}
+    </Text>
+  );
+}
+
 function AdDetail({ ad, onClose }: { ad: AdSlot; onClose: () => void }) {
   const company = ad.memberCompany || ad.memberName;
   const site = ad.linkUrl?.trim();
@@ -265,7 +279,7 @@ function AdDetail({ ad, onClose }: { ad: AdSlot; onClose: () => void }) {
       {!!ad.imageUrl && <RemoteImage path={ad.imageUrl} style={styles.detailImage} contentFit="contain" alt={`${ad.title || company}の広告画像`} />}
       <Text style={styles.sectionTitle}>{ad.title || 'こんな人を探しています'}</Text>
       <Text style={styles.note}>掲載期間　{ad.startDate.replace(/-/g, '/')} 〜 {ad.endDate.replace(/-/g, '/')}</Text>
-      {!!ad.description && <Text style={styles.lead}>{ad.description}</Text>}
+      {!!ad.description && <LinkifiedAdDescription text={ad.description} />}
       <Pressable style={styles.detailAction} accessibilityRole="link" onPress={() => { onClose(); router.push({ pathname: '/member/[id]', params: { id: ad.memberId } }); }}><Text style={styles.more}>{ad.memberName}・プロフィールを見る ›</Text></Pressable>
       {!!site && /^https?:\/\//i.test(site) && <Pressable style={styles.detailAction} accessibilityRole="link" onPress={() => void Linking.openURL(site).catch(() => Alert.alert('広告主のサイトを開けませんでした'))}><Text style={styles.more}>広告主のサイトを開く</Text><Text style={styles.note}>{site.replace(/^https?:\/\//i, '')}</Text></Pressable>}
       {ad.mine ? <Text style={styles.note}>ご自身の広告です。</Text> : <PrimaryButton label="この広告にオファー" onPress={() => { onClose(); router.push({ pathname: '/offer', params: { adId: ad.id } }); }} />}
@@ -296,6 +310,7 @@ const styles = StyleSheet.create({
   shelf: { gap: 8 },
   sectionHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 },
   sectionTitle: { color: '#1C2B45', fontSize: 21, fontWeight: '900' },
+  adDescriptionLink: { color: AppColors.blue, textDecorationLine: 'underline', fontWeight: '800' },
   kicker: { marginTop: 2, color: '#8A97AA', fontSize: 11, fontWeight: '800' },
   more: { color: '#1478D6', fontSize: 13, fontWeight: '900' },
   count: { color: '#8A97AA', fontSize: 13, fontWeight: '800' },

@@ -355,9 +355,10 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 .ad-fields label { display:grid; gap:6px; }
 .ad-fields label>span { color:#34445d; font-size:11px; font-weight:900; }
 .ad-fields label>span small { margin-left:6px; color:#8b98ac; font-size:10px; font-weight:700; }
-.ad-fields input { width:100%; min-height:50px; padding:0 13px; border:1px solid #cfd8e6; border-radius:11px; background:#fff; color:var(--ink); font-size:14px; font-weight:700; outline:none; }
-.ad-fields input::placeholder { color:#aab4c2; font-weight:600; }
-.ad-fields input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+.ad-fields input,.ad-fields textarea { width:100%; min-height:50px; padding:0 13px; border:1px solid #cfd8e6; border-radius:11px; background:#fff; color:var(--ink); font-size:14px; font-weight:700; outline:none; }
+.ad-fields input::placeholder,.ad-fields textarea::placeholder { color:#aab4c2; font-weight:600; }
+.ad-fields input:focus,.ad-fields textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+.ad-fields textarea { min-height:112px; padding:12px 13px; line-height:1.6; resize:vertical; }
 .ad-file { position:relative; }
 .ad-file input[type=file] { position:absolute; inset:auto 0 0; width:100%; height:50px; opacity:0; }
 .ad-file i { min-height:50px; padding:0 13px; display:flex; align-items:center; overflow:hidden; border:1px dashed #c9b3a8; border-radius:11px; background:#fffaf7; color:var(--accent-ink); font-size:13px; font-style:normal; font-weight:800; text-overflow:ellipsis; white-space:nowrap; }
@@ -535,6 +536,7 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 .need-thumb { width:100%; height:150px; margin:11px 0 0; display:block; object-fit:cover; border-radius:12px; background:#eef2f8; }
 .need-photo { width:100%; height:auto; margin:11px 0 0; display:block; object-fit:contain; border-radius:14px; background:#eef2f8; }
 .need-detail a.need-body-link { color:var(--blue); font-weight:800; text-decoration:underline; overflow-wrap:anywhere; }
+.ad-detail-body a.need-body-link { color:var(--blue); font-weight:800; text-decoration:underline; overflow-wrap:anywhere; }
 .need-photo-open { width:100%; margin:11px 0 0; padding:0; border:0; background:transparent; text-align:left; cursor:pointer; }
 .need-photo-open .need-photo { margin:0; }
 .need-photo-open span { display:block; margin-top:6px; color:#0f5fc4; font-size:13px; font-weight:800; }
