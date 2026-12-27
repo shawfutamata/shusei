@@ -81,3 +81,52 @@ export function splitHttpUrls(text: string): HttpUrlPart[] {
   if (last < text.length) parts.push({ kind: 'text', value: text.slice(last) });
   return parts.length ? parts : [{ kind: 'text', value: text }];
 }
+
+// Ads support a deliberately small Markdown link subset [label](http(s)://...).
+// No HTML interpretation; plain HTTP(S) URLs retain their existing behavior.
+// Broken or unsafe labeled links remain literal text.
+export type AdDescriptionPart = { kind: 'text'; value: string } | { kind: 'url'; value: string; label: string };
+
+export function splitAdDescriptionLinks(text: string): AdDescriptionPart[] {
+  const parts: AdDescriptionPart[] = [];
+  const appendPlain = (value: string) => {
+    if (!value) return;
+    for (const part of splitHttpUrls(value)) {
+      parts.push(part.kind === 'url' ? { ...part, label: part.value } : part);
+    }
+  };
+  const marker = /\[([^\[\]\r\n]{1,200})\]\(/g;
+  let cursor = 0;
+  let match = marker.exec(text);
+  while (match) {
+    const start = marker.lastIndex;
+    let end = start;
+    let depth = 1;
+    for (; end < text.length; end += 1) {
+      const ch = text[end];
+      if (ch === '\r' || ch === '\n') break;
+      if (ch === '(') depth += 1;
+      if (ch === ')' && --depth === 0) break;
+    }
+    if (depth === 0) {
+      appendPlain(text.slice(cursor, match.index));
+      const url = text.slice(start, end);
+      const label = match[1];
+      if (label.trim() && !/[\s<>"'\x60\\]/.test(url) && isSafeHttpUrl(url)) {
+        parts.push({ kind: 'url', value: url, label });
+      } else {
+        parts.push({ kind: 'text', value: text.slice(match.index, end + 1) });
+      }
+      cursor = end + 1;
+      marker.lastIndex = cursor;
+    }
+    match = marker.exec(text);
+  }
+  appendPlain(text.slice(cursor));
+  return parts.length ? parts : [{ kind: 'text', value: text }];
+}
+
+/** Plain display for ad previews/cards; never put interactive links inside their click targets. */
+export function adDescriptionPreview(text: string): string {
+  return splitAdDescriptionLinks(text).map(part => part.kind === 'url' ? part.label : part.value).join('');
+}

@@ -9,6 +9,7 @@ import { serviceName } from '@/constants/brand';
 import type { BoardRequest } from '@/lib/api';
 import { budgetText, isNewPost, isOpenRequest, workIntentFor, workIntentOptions } from '@/lib/board-view';
 import { listingCardStatusLabel } from '@/lib/listing-deadline';
+import { adDescriptionPreview } from '@/lib/http-url-text';
 
 function isLocalImage(url: string) {
   return /^(file|content|ph|assets-library|blob):/i.test(url);
@@ -32,7 +33,7 @@ export function AdBannerView({ title, description, imageUrl, by, radius = 16 }: 
       <View style={styles.bannerTag}><Text style={styles.bannerTagText}>PR</Text><Text style={styles.bannerBy} numberOfLines={1}>{by}</Text></View>
       <View style={styles.bannerCopy}>
         <Text style={styles.bannerTitle} numberOfLines={3}>{title || 'こんな人を探しています'}</Text>
-        {!!description && <Text style={styles.bannerText} numberOfLines={2}>{description}</Text>}
+        {!!description && <Text style={styles.bannerText} numberOfLines={2}>{adDescriptionPreview(description)}</Text>}
       </View>
     </View>
   );
