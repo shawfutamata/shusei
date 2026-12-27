@@ -68,15 +68,6 @@ function budgetText(need: { budgetBand: string; budgetLabel: string }) {
   return band || need.budgetLabel || '応相談';
 }
 
-/**
- * 出稿された広告が無いときに出す、自前のバナー。
- *
- * **行き先は名前で持つ。** 以前は「何枚目か」で分けていたので、1枚足すたびに
- * 全部の行き先がずれた。
- */
-const topBanners = [
-  { src: '/banners/top-ad.webp', alt: 'この枠に広告を出稿できます。広告出稿のご案内', to: 'ads', sample: false },
-] as const;
 const adSeenStorageKey = 'tasuki-ad-seen-v1';
 
 /**
@@ -2185,12 +2176,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const slides = useMemo(() => {
     const fits = (ad: AdSlot) => Boolean(ad.industry) && myIndustryGroups.has(ad.industry);
     const ordered = [...(mounted ? shuffle(bannerAds) : bannerAds)].sort((a, b) => Number(fits(b)) - Number(fits(a)));
-    return [
-      ...ordered.map((ad) => ({ src: ad.imageUrl, alt: `${ad.memberName}さんの広告「${ad.title}」`, ad, to: '', sample: false })),
-      ...topBanners.map((banner) => ({ ...banner, ad: null as AdSlot | null })),
-    ];
+    return ordered.map((ad) => ({ alt: `${ad.memberName}さんの広告「${ad.title}」`, ad }));
   }, [bannerAds, myIndustryGroups, mounted]);
-  const slide = slides[Math.min(carouselIndex, slides.length - 1)];
+  const activeCarouselIndex = slides.length ? Math.min(carouselIndex, slides.length - 1) : 0;
+  const slide = slides[activeCarouselIndex];
   const bannerSwipe = useBannerSwipe((direction) => {
     if (slides.length < 2) return;
     // ドットで選んだときと同じく、自分で選んだバナーは読み終わるまで止めておく。
@@ -2203,7 +2192,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   // ホームを見ているあいだだけ動かす。自分で送った人は、そこで止める。
   useEffect(() => {
     if (activeTab !== 'home' || slides.length < 2 || carouselPaused || bannerSwipe.interacting) return;
-    const timer = window.setInterval(() => setCarouselIndex((index) => (index + 1) % slides.length), AD_ROTATE_MS);
+    const timer = window.setInterval(() => setCarouselIndex((index) => (Math.min(index, slides.length - 1) + 1) % slides.length), AD_ROTATE_MS);
     return () => window.clearInterval(timer);
   }, [activeTab, slides.length, carouselPaused, bannerSwipe.interacting]);
 
@@ -2261,9 +2250,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       setModal('adDetail');
       return;
     }
-    // いま自前で出しているのは広告のご案内と、その出稿イメージだけ。
-    // どれを押しても行き先は広告の申し込み。
-    openAdSettings();
+
   }
 
   async function submitFeedback(event: FormEvent<HTMLFormElement>) {
@@ -2415,14 +2402,14 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <i aria-hidden="true">{newOffers.length === 1 ? '見る' : `${newOffers.length}件`}</i>
         </button>}
 
-        <section className="hero-carousel" aria-label={`${serviceName}の使い方`}>
+        {slide && <section className="hero-carousel" aria-label={`${serviceName}の広告`}>
           <div className="hero-swipe-area" {...bannerSwipe.handlers}>
-          <button key={carouselIndex} className={`hero-image-slide${slide?.ad ? ' is-ad' : ''}${slide?.sample ? ' is-sample' : ''}`} onClick={openCurrentBanner} aria-label={`${slide?.alt ?? ''}を開く`}>{slide?.sample && <span className="sample-flag">サンプル</span>}{slide?.ad
-            ? <AdBanner ad={{ title: slide.ad.title, description: slide.ad.description, imageUrl: slide.ad.imageUrl, by: slide.ad.memberCompany || slide.ad.memberName }} />
-            : <img src={slide?.src} alt={slide?.alt ?? ''} draggable={false} />}</button>
+          <button key={slide.ad.id} className="hero-image-slide is-ad" onClick={openCurrentBanner} aria-label={`${slide.alt}を開く`}>
+            <AdBanner ad={{ title: slide.ad.title, description: slide.ad.description, imageUrl: slide.ad.imageUrl, by: slide.ad.memberCompany || slide.ad.memberName }} />
+          </button>
           </div>
-          {slides.length > 1 && <div className="carousel-dots" aria-label="バナーを切り替える">{slides.map((entry, index) => <button key={index} aria-label={`${index + 1}枚目${entry.ad ? '（広告）' : ''}`} className={`${carouselIndex === index ? 'active' : ''}${entry.ad ? ' is-ad' : ''}`} onClick={() => { setCarouselPaused(true); setCarouselIndex(index); }} />)}</div>}
-        </section>
+          {slides.length > 1 && <div className="carousel-dots" aria-label="バナーを切り替える">{slides.map((entry, index) => <button key={entry.ad.id} aria-label={`${index + 1}枚目（広告）`} className={`${activeCarouselIndex === index ? 'active' : ''} is-ad`} onClick={() => { setCarouselPaused(true); setCarouselIndex(index); }} />)}</div>}
+        </section>}
 
         {adsFree && <button className="ad-entry-open home-ad-campaign" type="button" onClick={openAdSettings}>
           <span><b>広告掲載は完全無料（0円）</b><small>{campaignUntilLabel()}まで。カード登録・お支払い不要</small></span><i aria-hidden="true">›</i>
