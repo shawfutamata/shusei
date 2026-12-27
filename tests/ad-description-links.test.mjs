@@ -23,8 +23,8 @@ test('both official URLs, punctuation, plain text, unsafe schemes, and linebreak
 });
 test('actual Web LinkifiedText renders two independent safe hyperlinks and escapes text; banner stays plain',async()=>{
  const r=await build({entryPoints:['app/LinkifiedText.tsx'],bundle:true,platform:'node',format:'cjs',packages:'external',jsx:'automatic',write:false});
- const module={exports:{}};new Function('exports','module','require',r.outputFiles[0].text)(module.exports,module,require);
- const html=renderToStaticMarkup(React.createElement(module.exports.default,{text:copy+'\njavascript:alert(1) data:text/html,<script>x</script>'}));
+ const moduleResult={exports:{}};new Function('exports','module','require',r.outputFiles[0].text)(moduleResult.exports,moduleResult,require);
+ const html=renderToStaticMarkup(React.createElement(moduleResult.exports.default,{text:copy+'\njavascript:alert(1) data:text/html,<script>x</script>'}));
  assert.equal((html.match(/<a\b/g)||[]).length,2);assert.ok(html.includes('href="'+apple+'"'));assert.ok(html.includes('href="'+android.replaceAll('&','&amp;')+'"'));
  assert.equal((html.match(/target="_blank"/g)||[]).length,2);assert.equal((html.match(/rel="noopener noreferrer"/g)||[]).length,2);
  assert.ok(!html.includes('<script>'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(html.includes('\n'));
