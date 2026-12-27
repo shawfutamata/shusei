@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -8,7 +7,7 @@ import { Avatar, EmptyState, PrimaryButton, Screen } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
 import { RequestCard } from '@/components/request-card';
 import { AppColors } from '@/constants/app';
-import { adApi, apiBaseUrl, memberApi, type AdSlot } from '@/lib/api';
+import { adApi, memberApi, type AdSlot } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
 import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
@@ -78,7 +77,7 @@ export default function HomeScreen() {
             <Text style={styles.alertGo}>{offers.length === 1 ? '見る' : `${offers.length}件`}</Text>
           </Pressable>
         )}
-        <BannerCarousel ads={banners} showPromo={campaign} onAd={(ad) => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); setDetail(ad); }} onPromo={() => openAdSheet()} />
+        <BannerCarousel ads={banners} onAd={(ad) => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); setDetail(ad); }} />
         {campaign && (
           <Pressable style={styles.freeCta} onPress={() => openAdSheet()}>
             <View style={{ flex: 1 }}>
@@ -165,10 +164,11 @@ function openRequest(board: { rememberView: (id: string) => Promise<void> }, id:
   router.push({ pathname: '/request/[id]', params: { id } });
 }
 
-function BannerCarousel({ ads, showPromo, onAd, onPromo }: { ads: AdSlot[]; showPromo: boolean; onAd: (ad: AdSlot) => void; onPromo: () => void }) {
+function BannerCarousel({ ads, onAd }: { ads: AdSlot[]; onAd: (ad: AdSlot) => void }) {
   const { width } = useWindowDimensions();
-  const slides = ads.length + Number(showPromo);
+  const slides = ads.length;
   const [index, setIndex] = useState(0);
+  const activeIndex = slides ? Math.min(index, slides - 1) : 0;
   const bannerWidth = width - 32;
   const scroller = useRef<ScrollView>(null);
   const paused = useRef(false);
@@ -177,7 +177,7 @@ function BannerCarousel({ ads, showPromo, onAd, onPromo }: { ads: AdSlot[]; show
     const timer = setInterval(() => {
       if (paused.current) return;
       setIndex((current) => {
-        const next = (current + 1) % slides;
+        const next = (Math.min(current, slides - 1) + 1) % slides;
         scroller.current?.scrollTo({ x: next * bannerWidth, animated: true });
         return next;
       });
@@ -185,7 +185,13 @@ function BannerCarousel({ ads, showPromo, onAd, onPromo }: { ads: AdSlot[]; show
     return () => clearInterval(timer);
   }, [bannerWidth, slides]);
   useEffect(() => {
-    const ad = ads[index % Math.max(slides, 1)];
+    if (index === activeIndex) return;
+    scroller.current?.scrollTo({ x: activeIndex * bannerWidth, animated: false });
+    const reset = setTimeout(() => setIndex(activeIndex), 0);
+    return () => clearTimeout(reset);
+  }, [activeIndex, bannerWidth, index]);
+  useEffect(() => {
+    const ad = ads[activeIndex];
     if (!ad) return;
     const today = new Date().toISOString().slice(0, 10);
     SecureStore.getItemAsync('tasuki-ad-seen-v1').then((raw) => {
@@ -196,13 +202,8 @@ function BannerCarousel({ ads, showPromo, onAd, onPromo }: { ads: AdSlot[]; show
       SecureStore.setItemAsync('tasuki-ad-seen-v1', JSON.stringify({ date: today, ids: [...ids, ad.id] })).catch(() => undefined);
       adApi.track({ views: [ad.id] }).catch(() => undefined);
     }).catch(() => undefined);
-  }, [ads, index, slides]);
+  }, [ads, activeIndex]);
   if (!slides) return null;
-  const activeIndex = index % slides;
-  const pages = [
-    ...ads.map((ad) => ({ key: ad.id, ad })),
-    ...(showPromo ? [{ key: 'promo', ad: null as AdSlot | null }] : []),
-  ];
   return (
     <View>
       <ScrollView
@@ -219,17 +220,11 @@ function BannerCarousel({ ads, showPromo, onAd, onPromo }: { ads: AdSlot[]; show
           paused.current = false;
         }}
       >
-        {pages.map((page) => (
-          <View key={page.key} style={{ width: bannerWidth }}>
-            {!page.ad ? (
-              <Pressable onPress={onPromo} accessibilityLabel="この枠に広告を出稿できます">
-                <Image source={{ uri: `${apiBaseUrl}/banners/top-ad.webp` }} style={[styles.promo, { width: bannerWidth }]} contentFit="cover" alt="ここに広告を出稿できます" />
-              </Pressable>
-            ) : (
-              <Pressable accessibilityRole="button" accessibilityLabel={`広告の詳細：${page.ad.title || page.ad.memberCompany || page.ad.memberName}`} onPress={() => onAd(page.ad!)} style={{ width: bannerWidth }}>
-                <AdBannerView title={page.ad.title} description={page.ad.description} imageUrl={page.ad.imageUrl} by={page.ad.memberCompany || page.ad.memberName} />
-              </Pressable>
-            )}
+        {ads.map((ad) => (
+          <View key={ad.id} style={{ width: bannerWidth }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`広告の詳細：${ad.title || ad.memberCompany || ad.memberName}`} onPress={() => onAd(ad)} style={{ width: bannerWidth }}>
+              <AdBannerView title={ad.title} description={ad.description} imageUrl={ad.imageUrl} by={ad.memberCompany || ad.memberName} />
+            </Pressable>
           </View>
         ))}
       </ScrollView>
@@ -299,7 +294,6 @@ const styles = StyleSheet.create({
   alertTitle: { color: '#fff', fontSize: 15, fontWeight: '900' },
   alertText: { color: 'rgba(255,255,255,0.9)', fontSize: 11, fontWeight: '700' },
   alertGo: { paddingHorizontal: 10, paddingVertical: 5, overflow: 'hidden', borderRadius: 99, backgroundColor: 'rgba(255,255,255,0.2)', color: '#fff', fontSize: 11, fontWeight: '900' },
-  promo: { aspectRatio: 3 / 2, borderRadius: 16, backgroundColor: '#E8EEF6' },
   dots: { height: 27, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7 },
   dot: { width: 7, height: 7, borderRadius: 7, backgroundColor: '#C8D2E1' },
   dotOn: { width: 23, backgroundColor: AppColors.accent },
