@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -53,8 +54,8 @@ export default function SocialDetailScreen() {
       {post.status==='published'&&<SocialReactions post={post} onChange={load}/>}
       {post.status==='published'&&<View style={s.row}>
         <Pressable style={s.option} disabled={busy} onPress={()=>void act({action:'like',id:post.id,liked:!post.liked})}><Text style={s.link}>{post.liked?'♥':'♡'} いいね {post.likeCount}</Text></Pressable>
-        {canSharePost(post)&&<Pressable style={s.option} onPress={()=>void share()}><Text style={s.link}>SNSで共有</Text></Pressable>}
         {!post.canEdit&&<Pressable style={s.option} onPress={()=>{setReportComment(undefined);setReport(!report);}}><Text style={s.link}>報告する</Text></Pressable>}
+        {canSharePost(post)&&<Pressable accessibilityRole="button" accessibilityLabel="記事を共有" style={{marginLeft:'auto',width:44,height:44,alignItems:'center',justifyContent:'center'}} onPress={()=>void share()}><Ionicons name="share-outline" color={C.blueDark} size={23}/></Pressable>}
       </View>}
       {post.canEdit&&<View style={s.row}><Pressable style={s.option} onPress={()=>router.push({pathname:'/social-edit',params:{id:post.id}})}><Text style={s.link}>編集する</Text></Pressable><Pressable style={s.option} disabled={busy} onPress={()=>Alert.alert('記事を削除しますか？','元に戻せません。',[{text:'キャンセル',style:'cancel'},{text:'削除する',style:'destructive',onPress:()=>void act({action:'delete',id:post.id},()=>router.replace('/(tabs)/feed'))}])}><Text style={{color:C.accentInk}}>削除する</Text></Pressable></View>}
       {post.status==='published'&&<SocialReplies post={post} onChange={load}/>}

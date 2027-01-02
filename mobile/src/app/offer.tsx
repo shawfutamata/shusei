@@ -5,7 +5,7 @@ import { BackBar, PrimaryButton, Screen, TextField } from '@/components/chrome';
 import { AppColors } from '@/constants/app';
 import { introductionApi } from '@/lib/api';
 import { useBoard } from '@/lib/board-store';
-import { canSendSelfOffer } from '@/lib/board-view';
+import { membershipFeatures } from '@/lib/membership-plan';
 
 export default function OfferScreen() {
   const { requestId, adId } = useLocalSearchParams<{ requestId?: string; adId?: string }>();
@@ -20,7 +20,7 @@ export default function OfferScreen() {
   const [fitReason, setFitReason] = useState('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const selfAllowed = canSendSelfOffer(board.stats?.plan ?? 'free', Boolean(board.stats?.campaignPlan));
+  const selfAllowed=membershipFeatures({level:board.stats?.level??1,paid:board.stats?.paid??false}).canSelfOffer;
 
   async function send() {
     if (kind === 'self' && !selfAllowed) return;
@@ -56,9 +56,9 @@ export default function OfferScreen() {
       </Pressable>
       <Pressable style={[styles.kind, kind === 'self' && styles.kindOn]} onPress={() => { setKind('self'); if (!personName && board.stats) { setPersonName(board.stats.displayName); setPersonCompany(board.stats.company); } }}>
         <Text style={styles.kindTitle}>自社で請け負う</Text>
-        <Text style={styles.kindText}>仕事を受ける話です。スタンダードの会員が送れます。</Text>
+        <Text style={styles.kindText}>仕事を受ける話です。有料会員向けの機能です。</Text>
       </Pressable>
-      {kind === 'self' && !selfAllowed ? <Text style={styles.locked}>自社で請け負うオファーは、スタンダードの会員向けです。知り合いの紹介はこのまま送れます。</Text> : <>
+      {kind === 'self' && !selfAllowed ? <Text style={styles.locked}>自社で請け負うオファーは、有料会員向けの機能です。知り合いの紹介はこのまま送れます。</Text> : <>
         <TextField label={kind === 'self' ? 'ご担当者名' : 'お名前'} value={personName} onChangeText={setPersonName} />
         <TextField label="会社・屋号" value={personCompany} onChangeText={setPersonCompany} />
         {kind === 'referral' && <TextField label="あなたとの関係" value={relationship} onChangeText={setRelationship} placeholder="例：取引先、友人" />}

@@ -63,7 +63,7 @@ export default function LandingPage({ error = '', pending = false }: { error?: s
 
         <article className={`${styles.story} ${styles.seek}`}><FeatureIcon kind="search"/><span className={styles.smallLabel}>探す・頼む</span><h3>こんな人、<br/>いませんか？</h3><p>案件や困りごとを投稿。<br/>会員のつながりに、相談してみよう。</p><span className={styles.sample}>たとえば：店舗の内装を相談したい</span></article>
         <article className={`${styles.story} ${styles.give}`}><FeatureIcon kind="people"/><span className={styles.smallLabel}>紹介する</span><h3>その人なら、<br/>知っています。</h3><p>仲間の得意を、必要としている人へ。<br/>知り合いを紹介するオファーは無料です。</p></article>
-        <article className={`${styles.story} ${styles.offer}`}><FeatureIcon kind="message"/><span className={styles.smallLabel}>商売につなぐ</span><h3>その仕事、<br/>力になれます。</h3><p>自社で請け負うオファーも。<br/>スタンダードなら、自分の商売にも活用できます。</p><span className={styles.smallLabel}>STANDARD</span></article>
+        <article className={`${styles.story} ${styles.offer}`}><FeatureIcon kind="message"/><span className={styles.smallLabel}>商売につなぐ</span><h3>その仕事、<br/>力になれます。</h3><p>自社で請け負うオファーも。<br/>有料会員なら、自分の商売にも活用できます。</p><span className={styles.smallLabel}>STANDARD</span></article>
       </div>
 
     </section>
@@ -77,11 +77,11 @@ export default function LandingPage({ error = '', pending = false }: { error?: s
       ].map(([title, body], i) => <li key={title}><span>0{i + 1}</span><div><h3>{title}</h3><p>{body}</p></div></li>)}</ol><a href="#start" className={styles.primary}>無料でアカウント登録 <span aria-hidden="true">↗</span></a></div></div>
     </section>
     <section className={styles.plans} id="plans" aria-labelledby="plans-title">
-      <div className={styles.sectionTop}><span>03 / MEMBERSHIP</span><span>紹介は無料。もっと使うならスタンダード。</span></div>
+      <div className={styles.sectionTop}><span>03 / MEMBERSHIP</span><span>紹介は無料。もっと使うなら有料会員。</span></div>
       <div className={styles.planHeading}><h2 id="plans-title">あなたのペースで、<br/>商売を広げよう。</h2></div>
       {activeCampaign && <div className={styles.campaign}><b>{freeCampaign.name}</b><p><strong>{campaignUntilLabel()}まで、全機能と広告掲載料が完全無料。</strong><br/>お申し込みもお支払いも不要です。終了後に自動で有料契約へ切り替わることはありません。以下は通常料金です。</p></div>}
       <div className={styles.planCards}>
-        <article className={styles.planCard}><span className={styles.smallLabel}>FREE</span><h3>まずは、つながる。</h3><div className={styles.price}>0<span>円</span></div><p>無料プラン</p><ul><li>掲示板の閲覧・会員検索</li><li>知り合いを紹介するオファー</li><li>案件の投稿は何件でも</li><li>メッセージは月3人まで新しく送れる</li></ul><p className={styles.planNote}>通常、届いたオファーの内容確認・返信と、自社で請け負うオファーにはスタンダードが必要です。お返事と、すでにやり取りしている方へのメッセージは、いつでもお送りいただけます。</p><a href="#start" className={styles.secondary}>無料で始める ↗</a></article>
+        <article className={styles.planCard}><span className={styles.smallLabel}>FREE</span><h3>まずは、つながる。</h3><div className={styles.price}>0<span>円</span></div><p>無料プラン</p><ul><li>掲示板の閲覧・会員検索</li><li>知り合いを紹介するオファー</li><li>案件の投稿は何件でも</li><li>メッセージは月3人まで新しく送れる</li></ul><p className={styles.planNote}>通常、届いたオファーの内容確認・返信と、自社で請け負うオファーには有料会員が必要です。お返事と、すでにやり取りしている方へのメッセージは、いつでもお送りいただけます。</p><a href="#start" className={styles.secondary}>無料で始める ↗</a></article>
         <article className={`${styles.planCard} ${styles.standard}`}><span className={styles.smallLabel}>STANDARD</span><h3>もっと、商売につなぐ。</h3><div className={styles.price}>{planCatalog.standard.monthlyYen.toLocaleString('ja-JP')}<span>円 / 月</span></div><p>年払い {yearlyYen('standard').toLocaleString('ja-JP')}円 / 年 <b className={styles.discount}>{YEARLY_DISCOUNT * 100}%OFF</b></p><ul><li>無料プランの機能すべて</li><li>案件の投稿は何件でも</li><li>届いたオファーの内容確認・返信</li><li>自社で請け負うオファー</li><li>メッセージは何人にでも送れる</li></ul><a href="#start" className={styles.primary}>{activeCampaign ? '無料で試す' : 'アカウント登録'} ↗</a></article>
       </div>
       <div className={styles.ads} id="advertising"><div><span className={styles.smallLabel}>LET YOUR BUSINESS BE SEEN</span><h3>あなたの商売を、<br/>会員に届ける広告枠。</h3><p>{activeCampaign ? <>{campaignUntilLabel()}まで、広告掲載料も無料。<br/>最短{AD_MIN_DAYS}日〜最長{AD_MAX_DAYS}日で掲載できます。</> : <>掲載日数に応じた日割り料金。<br/>最短{AD_MIN_DAYS}日〜最長{AD_MAX_DAYS}日で掲載できます。</>}</p></div><div className={styles.adPrices}><div><span>バナー広告 · {placementSlots('banner')}枠</span><b>{activeCampaign ? 0 : AD_DAILY_YEN.banner}円<small> / 日</small></b></div><div><span>掲示板上位 · {placementSlots('list')}枠</span><b>{activeCampaign ? 0 : AD_DAILY_YEN.list}円<small> / 日</small></b></div><p>{activeCampaign ? `${freeCampaign.name}期間中の料金です。出稿条件・空き枠はログイン後にご確認ください。` : '出稿条件・空き枠は、ログイン後の広告申込画面でご確認ください。'}</p></div></div>

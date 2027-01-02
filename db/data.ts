@@ -20,6 +20,7 @@ import { UNLIMITED, bonusPlan, campaignPlan, can, contractedPlan, currentPlan, e
 import { adGacha, consolationPrize, drawPrize, gachaOpen, gachaSeason, giftExpiryFrom, jstDate, jstMonth, previousDay } from '@/app/gacha';
 import { AD_DAYS_AHEAD_ALL, AD_MAX_DAYS_ALL, EXTEND_DAYS, MAX_LEVEL, canExtendRequest, canPostVideo, descriptionLimit, levelFor, notifyIndustryLimit, photoLimit, rankName, rankThresholds } from '@/app/rank-perks';
 import { isAdminEmail, isReviewLoginEmail, reviewLoginConfigured } from '@/app/admin-emails';
+import { membershipBenefitLevel, LEGACY_BENEFIT_CUTOFF } from '@/app/membership-perks';
 import { effectivePlanState, isPlanOverridden } from '@/app/effective-plan';
 import { freeCampaign } from '@/app/campaign';
 import { isIndustry, matchesIndustry, splitIndustryLabels } from '@/app/industry-options';
@@ -1768,18 +1769,19 @@ export async function getBoardData(user: SessionUser) {
     -- 招待リンク（＝招待コード）から登録したときにだけ入る。
     -- いまの利用状態では絞らない。あとで運営が誰かを止めたときに、
     -- 招待した人のランクまで下がってしまうため（ランクは下がらない決まり）。
-    (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = members.id) AS inviteCount
-    FROM members WHERE id = ?`).bind(user.userId).first<Omit<MemberStats, 'rank' | 'level' | 'nextRankAt' | 'avatarUrl' | 'notifyIndustries' | 'industries'> & { industriesJson: string; notifyIndustriesJson: string; avatarKey: string; avatarVersion: number }>();
+    (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = members.id) AS inviteCount,
+    (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = members.id AND julianday(inv.created_at) <= julianday(?)) AS legacyInviteCount
+    FROM members WHERE id = ?`).bind(LEGACY_BENEFIT_CUTOFF,user.userId).first<Omit<MemberStats, 'rank' | 'level' | 'nextRankAt' | 'avatarUrl' | 'notifyIndustries' | 'industries'> & { industriesJson: string; notifyIndustriesJson: string; avatarKey: string; avatarVersion: number; legacyInviteCount:number }>();
 
-  const baseMember = member ?? { memberNo: 0, displayName: user.displayName, nameKana: '', venue: '', company: '', companyKana: '', positionTitle: '', businessArea: '', primaryIndustry: '', industriesJson: '[]', notifyIndustriesJson: '[]', annualRevenueBand: '', facebookUrl: '', companyPr: '', avatarKey: '', avatarVersion: 0, termsAgreedAt: '', introCount: 0, receivedIntroCount: 0, inviteCount: 0, dealCount: 0 };
-  const { notifyIndustriesJson, industriesJson, ...memberFields } = baseMember;
+  const baseMember = member ?? { memberNo: 0, displayName: user.displayName, nameKana: '', venue: '', company: '', companyKana: '', positionTitle: '', businessArea: '', primaryIndustry: '', industriesJson: '[]', notifyIndustriesJson: '[]', annualRevenueBand: '', facebookUrl: '', companyPr: '', avatarKey: '', avatarVersion: 0, termsAgreedAt: '', introCount: 0, receivedIntroCount: 0, inviteCount: 0, legacyInviteCount:0, dealCount: 0 };
+  const { notifyIndustriesJson, industriesJson, legacyInviteCount, ...memberFields } = baseMember;
   const plan = await getPlanSummary(user.userId);
   const stats = calculateRank({ ...memberFields, memberId: user.userId, industries: memberIndustryLabels(industriesJson, baseMember.primaryIndustry), notifyIndustries: parseStringArray(notifyIndustriesJson), avatarUrl: avatarUrl(user.userId, baseMember.avatarKey, baseMember.avatarVersion),
     plan: plan.activePlan, paid: plan.paid, planPeriodEnd: plan.planPeriodEnd, adminPlan: plan.adminPlan,
     campaignPlan: plan.campaign, campaignUntil: plan.campaignUntil,
     contractedPlan: plan.contracted, bonusPlan: plan.bonus, bonusPeriodEnd: plan.bonusPeriodEnd ?? '',
     requestsThisMonth: plan.requestsThisMonth, requestLimit: plan.requestLimit,
-  }, isAdminEmail(user.email));
+  }, isAdminEmail(user.email),Number(legacyInviteCount??0));
   const blockedIds = await (await import('./moderation')).blockedMemberIds(user.userId);
   const requests = requestsResult.results.filter((row) => !blockedIds.has(row.authorId)).map(({ authorId, authorAvatarKey, authorAvatarVersion, industryTagsJson, keywordsJson, imageVersion, imageCount, videoVersion, ...request }) => ({
     ...request,
@@ -1869,7 +1871,7 @@ export async function createRequest(user: SessionUser, input: { category: string
   const createdAt = new Date().toISOString();
   // 縮小は投稿する人の端末で済ませてある。サーバーでは変換しない（Workersの計算時間は従量）。
   // 何枚まで付けられるかはランクで決まる。画面ではなく、ここで切り詰める。
-  const { level } = await getMemberRank(user.userId);
+  const level = await getMemberBenefitLevel(user.userId);
   const images = (input.images ?? []).slice(0, photoLimit(level));
   let imageVersion = 0;
   if (images.length) {
@@ -1973,12 +1975,12 @@ export async function updateRequest(user: SessionUser, id: string, input: {
   await upsertMember(user);
   const blocked = (await import('@/app/request-policy')).objectionableContentMessage(`${input.title}\n${input.description}`);
   if (blocked) throw new Error(blocked);
-  const own = await env.DB.prepare('SELECT image_count AS imageCount, image_version AS imageVersion, keywords AS keywordsJson FROM requests WHERE id = ? AND author_id = ?')
-    .bind(id, user.userId).first<{ imageCount: number; imageVersion: number; keywordsJson: string }>();
+  const own = await env.DB.prepare('SELECT image_count AS imageCount, image_version AS imageVersion, keywords AS keywordsJson, description AS existingDescription FROM requests WHERE id = ? AND author_id = ?')
+    .bind(id, user.userId).first<{ imageCount: number; imageVersion: number; keywordsJson: string;existingDescription:string }>();
   if (!own) throw new Error('この案件は編集できません。');
   const keywords = input.keywords ?? parseStringArray(own.keywordsJson);
 
-  const { level } = await getMemberRank(user.userId);
+  const level = await getMemberBenefitLevel(user.userId);
   const images = (input.images ?? []).slice(0, photoLimit(level));
   const immutable = Boolean(images.length) && await mediaRefsInstalled();
   const version = immutable ? newMediaVersion(own.imageVersion) : Date.now();
@@ -2005,7 +2007,7 @@ export async function updateRequest(user: SessionUser, id: string, input: {
   const updated = env.DB.prepare(`UPDATE requests SET category = CASE WHEN ? IS NULL THEN ? ELSE category END, work_intent = COALESCE(?, work_intent), title = ?, description = ?,
     budget_label = ?, budget_band = ?, area = ?, industry_tags = ?, keywords = ?, deadline = ?, status = ?${images.length ? ', image_version = ?, image_count = ?' : ''}
     WHERE id = ? AND author_id = ?${immutable ? ' AND image_version = ?' : ''}`)
-    .bind(input.intent ?? null, input.category, input.intent ?? null, input.title, input.description.slice(0, descriptionLimit(level)),
+    .bind(input.intent ?? null, input.category, input.intent ?? null, input.title, input.description.slice(0, Math.max(descriptionLimit(level),own.existingDescription.length)),
       input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), JSON.stringify(keywords),
       recruitmentDeadline(input.deadline),
       input.status === 'closed' ? 'closed' : 'open', ...(images.length ? [version, images.length] : []), id, user.userId,
@@ -3082,11 +3084,12 @@ function parseStringArray(value: string) {
 }
 
 /** ランクは**招待して参加した仲間の人数**で決まる。オファーの件数では上がらない。 */
-function calculateRank(member: Omit<MemberStats, 'rank' | 'level' | 'nextRankAt'>, master = false): MemberStats {
-  // 運営のアカウントは招待人数に関係なく最上位。特典の判定はすべて level を
-  // 見ているので、ここを差し替えるだけで写真の枚数も予算の絞り込みも開く。
-  const level = master ? MAX_LEVEL : levelFor(member.inviteCount);
-  return { ...member, rank: rankName(level), level, nextRankAt: rankThresholds[level] ?? member.inviteCount };
+function calculateRank(member: Omit<MemberStats, 'rank' | 'level' | 'nextRankAt'>, master = false, legacyInviteCount=0): MemberStats {
+  // Old clients use `level` as the feature gate. Keep the wire contract while the new UI
+  // reads the actual billing plan and never presents the legacy rank as a membership status.
+  const legacyLevel=master?MAX_LEVEL:levelFor(legacyInviteCount);
+  const level=membershipBenefitLevel(member.plan,legacyInviteCount,master);
+  return { ...member, rank:rankName(legacyLevel), level, nextRankAt:rankThresholds[legacyLevel]??member.inviteCount };
 }
 
 // --- ランクの特典 ここから ----------------------------------------------------
@@ -3096,8 +3099,8 @@ function calculateRank(member: Omit<MemberStats, 'rank' | 'level' | 'nextRankAt'
 /** 募集の期限を延ばす。1件につき1回まで。GOLD以上の特典。 */
 export async function extendRequest(memberId: string, requestId: string) {
   await ensureDatabase();
-  const { level } = await getMemberRank(memberId);
-  if (!canExtendRequest(level)) throw new Error('募集の延長は GOLD 以上の特典です。');
+  const level = await getMemberBenefitLevel(memberId);
+  if (!canExtendRequest(level)) throw new Error('募集の延長は有料会員特典です。');
 
   const row = await env.DB.prepare('SELECT deadline, extended_at AS extendedAt FROM requests WHERE id = ? AND author_id = ?')
     .bind(requestId, memberId).first<{ deadline: string; extendedAt: string }>();
@@ -3120,7 +3123,7 @@ export async function extendRequest(memberId: string, requestId: string) {
 
 /** おすすめに出したい業種を、いくつまで選べるか。ランクで増える。 */
 export async function notifyIndustryCap(memberId: string) {
-  const { level } = await getMemberRank(memberId);
+  const level = await getMemberBenefitLevel(memberId);
   return notifyIndustryLimit(level);
 }
 // --- ランクの特典 ここまで ----------------------------------------------------
@@ -3607,11 +3610,11 @@ export async function searchMembers(viewerId: string, filter: { keyword?: string
     m.primary_industry AS primaryIndustry, m.industries_json AS industriesJson, m.notify_industries AS notifyIndustriesJson,
     m.company_pr AS companyPr, m.recommendation_keywords AS recommendationKeywords,
     m.avatar_key AS avatarKey, m.avatar_version AS avatarVersion, m.email,
-    (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = m.id) AS inviteCount,
+    (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = m.id AND julianday(inv.created_at)<=julianday(?)) AS inviteCount,
     (SELECT COUNT(*) FROM requests r WHERE r.author_id = m.id AND r.status = 'open' AND r.deadline >= ?) AS openRequests
     FROM members m WHERE ${where.join(' AND ')}
     ORDER BY openRequests DESC, m.created_at DESC LIMIT ${keyword ? 5000 : 200}`)
-    .bind(today, ...binds)
+    .bind(LEGACY_BENEFIT_CUTOFF,today, ...binds)
     .all<{ id: string; displayName: string; nameKana: string; company: string; companyKana: string; positionTitle: string;
       venue: string; businessArea: string; primaryIndustry: string; industriesJson: string; notifyIndustriesJson: string;
       companyPr: string; recommendationKeywords: string; avatarKey: string; avatarVersion: number;
@@ -3757,10 +3760,19 @@ export async function getMemberRank(memberId: string) {
   await ensureDatabase();
   // 数え方は getMemberStats と揃える。登録が済んだ人はそのまま数える。
   const row = await env.DB.prepare(`SELECT m.email,
-    (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = m.id) AS inviteCount
+    (SELECT COUNT(*) FROM members inv WHERE inv.invited_by = m.id AND julianday(inv.created_at)<=julianday(?)) AS inviteCount
     FROM members m WHERE m.id = ?`)
-    .bind(memberId).first<{ email: string; inviteCount: number }>();
+    .bind(LEGACY_BENEFIT_CUTOFF,memberId).first<{ email: string; inviteCount: number }>();
   return memberRank(row?.email ?? '', Number(row?.inviteCount ?? 0));
+}
+
+/** Private entitlement gate. Legacy benefits are frozen at the approved transition cutoff. */
+export async function getMemberBenefitLevel(memberId:string) {
+  await ensureDatabase();
+  const row=await env.DB.prepare(`SELECT m.email,
+    (SELECT COUNT(*) FROM members inv WHERE inv.invited_by=m.id AND julianday(inv.created_at)<=julianday(?)) AS legacyInviteCount
+    FROM members m WHERE m.id=?`).bind(LEGACY_BENEFIT_CUTOFF,memberId).first<{email:string;legacyInviteCount:number}>();
+  return membershipBenefitLevel(currentPlan(await getPlanState(memberId)),Number(row?.legacyInviteCount??0),isAdminEmail(row?.email??''));
 }
 
 // --- 広告のガチャ（1日1回）-----------------------------------------------------
@@ -4702,14 +4714,14 @@ export async function countRequestsThisMonth(memberId: string) {
 export async function getPlanSummary(memberId: string): Promise<PlanSummary> {
   const state = await getPlanState(memberId);
   const requestsThisMonth = await countRequestsThisMonth(memberId);
-  const row = await env.DB.prepare('SELECT plan_source AS source, email FROM members WHERE id = ?')
-    .bind(memberId).first<{ source: string; email: string }>();
+  const row = await env.DB.prepare('SELECT plan_source AS source, email, plan AS storedPlan, plan_period_end AS storedPlanEnd FROM members WHERE id = ?')
+    .bind(memberId).first<{ source: string; email: string; storedPlan:string; storedPlanEnd:string }>();
   const cap = limits(state);
   return {
     ...state, activePlan: currentPlan(state), paid: isPaid(state), source: row?.source ?? '',
     adminPlan: isPlanOverridden(row?.email ?? ''),
     campaign: campaignPlan(state) !== 'free', campaignUntil: state.campaignPeriodEnd ?? '',
-    contracted: contractedPlan(state), bonus: bonusPlan(state),
+    contracted: contractedPlan({plan:toPlan(row?.storedPlan),planPeriodEnd:row?.storedPlanEnd??''}), bonus: bonusPlan(state),
     requestsThisMonth, requestLimit: cap.requestsPerMonth, requestsLeft: remainingRequests(state, requestsThisMonth),
   };
 }

@@ -7,7 +7,6 @@ import { MobileIndustryPicker } from '@/components/mobile-industry-picker';
 import { requestAreaOptions } from '@/constants/areas';
 import { AppColors } from '@/constants/app';
 import { budgetBands } from '@/constants/budget-options';
-import { rankNames } from '@/constants/rank-perks';
 import { boardApi, draftApi, requestApi } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
@@ -158,14 +157,14 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
         <DatePicker visible={dateOpen} value={draft.deadline} onClose={() => setDateOpen(false)} onPick={(deadline) => { patch({ deadline }); setDateOpen(false); }} />
         {!!requestId && <ChoicePicker label="募集状況" value={draft.status} onChange={(status) => patch({ status: status === 'closed' ? 'closed' : 'open' })} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集を終了する' }]} />}
         <Field label="写真を付ける（任意）">
-          <Text style={styles.hint}>{photoLimit > 1 ? `${rankNames[level - 1] ?? ''}は${photoLimit}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります。'}{'\n'}横長（3:2）を推奨します。</Text>
-          <View style={styles.photos}>{photos.map((photo, index) => <View key={photo.full}><Image source={{ uri: photo.thumb }} style={styles.photo} alt="" /><Pressable onPress={() => setPhotos((current) => current.filter((_, at) => at !== index))}><Text style={styles.remove}>削除</Text></Pressable></View>)}{photos.length < photoLimit && <Pressable style={styles.add} onPress={addPhoto}><Text style={styles.addText}>{photos.length ? 'もう1枚' : '写真を選ぶ'}</Text></Pressable>}{Array.from({ length: Math.max(0, PHOTO_LIMIT_TOP - photoLimit) }, (_, index) => <View key={`locked-${index}`} style={styles.locked}><Text style={styles.addText}>＋</Text><Text style={styles.hint}>{rankNames[2]}から</Text></View>)}</View>
+          <Text style={styles.hint}>{photoLimit > 1 ? `写真は${photoLimit}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります。'}{'\n'}横長（3:2）を推奨します。</Text>
+          <View style={styles.photos}>{photos.map((photo, index) => <View key={photo.full}><Image source={{ uri: photo.thumb }} style={styles.photo} alt="" /><Pressable onPress={() => setPhotos((current) => current.filter((_, at) => at !== index))}><Text style={styles.remove}>削除</Text></Pressable></View>)}{photos.length < photoLimit && <Pressable style={styles.add} onPress={addPhoto}><Text style={styles.addText}>{photos.length ? 'もう1枚' : '写真を選ぶ'}</Text></Pressable>}{Array.from({ length: Math.max(0, PHOTO_LIMIT_TOP - photoLimit) }, (_, index) => <View key={`locked-${index}`} style={styles.locked}><Text style={styles.addText}>＋</Text><Text style={styles.hint}>有料会員向け</Text></View>)}</View>
         </Field>
         <Field label="動画を付ける（任意）">
           {videoOk ? (
             video ? <View><Text style={styles.hint}>動画を選びました</Text><Pressable onPress={() => setVideo('')}><Text style={styles.remove}>動画を外す</Text></Pressable></View>
               : <Pressable style={styles.add} onPress={async () => { const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'] }); if (!picked.canceled && picked.assets[0]) setVideo(picked.assets[0].uri); }}><Text style={styles.addText}>動画を選ぶ</Text></Pressable>
-          ) : <View style={styles.locked}><Text style={styles.addText}>＋</Text><Text style={styles.hint}>{rankNames[2]}から</Text></View>}
+          ) : <View style={styles.locked}><Text style={styles.addText}>＋</Text><Text style={styles.hint}>有料会員向け</Text></View>}
         </Field>
         {includeAd && <Field label="広告としても出しますか">
           <Text style={styles.hint}>投稿のあとに、広告の掲載内容を設定できます。</Text>

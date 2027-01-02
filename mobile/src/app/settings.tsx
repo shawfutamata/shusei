@@ -12,7 +12,7 @@ import { apiBaseUrl, lineApi, type LineStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
 import { followNoticeApi, type FollowInbox } from '@/lib/follow-notifications';
-import { planLabel } from '@/lib/board-view';
+import { contractedMembershipLabel } from '@/lib/membership-plan';
 import { hasRegisteredPushToken, hasPendingPushRemoval, retryPendingPushRemoval, registerForPushNotifications, unregisterPushNotifications } from '@/lib/notifications';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
@@ -121,7 +121,7 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>会員情報</Text>
         <SettingsRow title="プロフィールを編集" icon="color-palette-outline" onPress={()=>router.push('/profile-design')}/>
         <SettingsRow title="基本情報を編集" icon="person-outline" onPress={() => router.push('/profile-edit')} />
-        <SettingsRow title="プラン" description={board.stats ? planLabel(board.stats.plan, board.stats.campaignPlan) : undefined} icon="ribbon-outline" onPress={() => router.push('/plan')} />
+        <SettingsRow title="会員プラン・特典" description={board.stats ? contractedMembershipLabel(board.stats) : undefined} icon="ribbon-outline" onPress={() => router.push('/plan')} />
         <SettingsRow title="仲間を招待する" icon="people-outline" onPress={() => router.push('/invite')} />
       </View>
       <View style={styles.section}>

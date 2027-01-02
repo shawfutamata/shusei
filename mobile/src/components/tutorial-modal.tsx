@@ -9,7 +9,7 @@ const steps = [
   { icon: 'search-outline', title: '案件を探す・人を探す', body: '画面右上の虫眼鏡アイコンを押します。仕事を探すか、人を探すかを選び、キーワードや業種で絞り込みます。' },
   { icon: 'add-circle-outline', title: '案件を投稿する', body: '下の「案件を投稿」から「仕事を探す」または「仕事を出す」を選びます。仕事の内容や相談したいことを書いて投稿しましょう。' },
   { icon: 'chatbubbles-outline', title: 'オファーとメッセージ', body: '気になる案件にはオファーを送れます。届いた返事や、やり取りの続きは、下の「メッセージ」で確認できます。' },
-  { icon: 'person-outline', title: 'マイページとランクの特典', body: 'マイページでプロフィールや通知を設定できます。招待した仲間が参加するとランクが上がります。ランクを押すと、使える特典を確認できます。' },
+  { icon: 'person-outline', title: 'プロフィールと設定', body: 'プロフィールの設定から通知や会員プラン・特典を確認できます。仲間への招待リンクもここから利用できます。' },
 ] as const;
 
 export function TutorialModal({ onClose }: { onClose: () => void }) {

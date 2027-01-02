@@ -253,7 +253,7 @@ function MessageSwipeRow({ thread, pinned, pinEnabled, busy, onClaim, onClosed, 
                 <Text style={styles.name} numberOfLines={1}>{thread.partnerName}{thread.partnerCompany ? `　${thread.partnerCompany}` : ''}</Text>
               </View>
               {thread.kind!=='dm'&&<Text style={styles.subject} numberOfLines={1}>{thread.kind==='ad'?'広告':'案件'}：{thread.title}</Text>}
-              <Text style={[styles.body,thread.unread>0&&styles.unreadText]} numberOfLines={1}>{thread.locked ? 'スタンダードの会員向けの内容です' : thread.lastBody}</Text>
+              <Text style={[styles.body,thread.unread>0&&styles.unreadText]} numberOfLines={1}>{thread.locked ? '有料会員向けの内容です' : thread.lastBody}</Text>
             </Pressable>
             <View style={styles.side}>
               <Text style={styles.when}>{shortDate(thread.lastAt)}</Text>

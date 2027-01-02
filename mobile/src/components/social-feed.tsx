@@ -76,11 +76,11 @@ export function SocialList({ scope = 'all', authorId, q = '',compact=false }: { 
     void load();
     return () => { ++generation.current; };
   }, [load]));
-  return <View style={{ gap: compact?8:12 }}>
+  return <View style={{ gap: compact?8:0,backgroundColor:compact?undefined:'#fff' }}>
     {items.map((post,index) => {
       const date=socialDate(post.createdAt);
       const showDate=(scope==='all' || scope==='following') && !!date.key && (index===0 || socialDate(items[index-1].createdAt).key!==date.key);
-      return <Fragment key={post.id}>{showDate&&<Text accessibilityRole="header" style={s.dateHeading}>{date.heading}</Text>}{compact?<CompactProfileBlog key={post.imageUrl} post={post}/>:<SocialCard post={post} onChange={() => load()} />}</Fragment>;
+      return <Fragment key={post.id}>{!compact&&index>0&&<View style={s.postDivider}/ >}{showDate&&<Text accessibilityRole="header" style={s.dateHeading}>{date.heading}</Text>}{compact?<CompactProfileBlog key={post.imageUrl} post={post}/>:<SocialCard post={post} onChange={() => load()} />}</Fragment>;
     })}
     {loading && <Text style={s.meta}>読み込んでいます…</Text>}
     {!!error && <EmptyState title="記事を読み込めませんでした" text={error} action={<PrimaryButton label="再試行" onPress={() => void load()} />} />}
@@ -94,7 +94,8 @@ const s = StyleSheet.create({
   profileBlogThumb:{width:81,aspectRatio:3/2,borderRadius:8,backgroundColor:'#e8eff5',justifyContent:'center',alignItems:'center',overflow:'hidden'},
   profileBlogTitle:{fontSize:14,fontWeight:'800',color:C.ink},
   dateHeading: { color:C.muted,fontSize:14,fontWeight:'800',marginTop:4 },
-  card: { borderRadius: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, padding: 14, gap: 10 },
+  postDivider:{height:StyleSheet.hairlineWidth,backgroundColor:C.line},
+  card: { padding: 14, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   name: { color: C.ink, fontSize: 15, fontWeight: '800' },
   title: { fontSize: 19, color: C.ink, fontWeight: '800', marginBottom: 6 },

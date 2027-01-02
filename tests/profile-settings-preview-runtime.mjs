@@ -26,6 +26,8 @@ try {
   await db.prepare(`INSERT INTO social_posts(id,author_id,title,body,visibility,status,created_at,updated_at) VALUES('11111111-1111-4111-8111-111111111111','other','新しい仕事の取り組み','架空企業の活動ブログです。','members','published',?,?),('22222222-2222-4222-8222-222222222222','other','一般公開の活動ブログ','誰でも読める架空の記事です。','public','published',?,?)`).bind(now,now,now,now).run();
   await db.prepare(`INSERT INTO social_features(id,title,subtitle,post_ids,enabled,sort_order) VALUES ('fixture-feature','地域の企業活動','特集見本','["11111111-1111-4111-8111-111111111111"]',1,1),('fixture-feature-two','新しい取り組み','特集見本2','["22222222-2222-4222-8222-222222222222"]',1,2),('fixture-feature-three','経営者のつながり','特集見本3','["11111111-1111-4111-8111-111111111111"]',1,3)`).run();
   await db.prepare("UPDATE social_features SET category='業界特集',body='架空の特集記事本文',member_ids='[\"other\"]',published_at=? WHERE id='fixture-feature'").bind(now).run();
+  await db.prepare("UPDATE members SET company='株式会社ExampleJam',position_title='代表取締役',facebook_url='https://www.facebook.com/fixture-profile' WHERE id='owner'").run();
+  await db.prepare("UPDATE members SET company='株式会社テスト企画',position_title='代表',facebook_url='https://www.facebook.com/fixture-profile' WHERE id='other'").run();
   // 任意でプレゼン用の架空画像を使う。指定がなければテキストのみのfixtureで実行できる。
   if(process.env.SOCIAL_FIXTURE_IMAGE){
     const imageId='33333333-3333-4333-8333-333333333333';
@@ -93,7 +95,7 @@ try {
       console.log('compact profile top and avatar gap',gap);
     };
 
-    await db.prepare("UPDATE members SET company_pr='地域の事業者同士のつながりを大切にしています。新しいプロジェクトにも挑戦中です。' WHERE id='owner'").run();
+    await db.prepare("UPDATE members SET company_pr='地域の事業者同士のつながりを大切にしています。新しいプロジェクトにも挑戦中です。',facebook_url='https://www.facebook.com/fixture-profile' WHERE id='owner'").run();
     await db.prepare("UPDATE members SET company_pr='これからも皆さまと新しい仕事を作っていきたいです。' WHERE id='other'").run();
     const hydrating=page.waitForResponse(r=>r.url().endsWith('/api/recommendation-keywords'));
     await page.goto(base+'/?tab=mypage',{waitUntil:'domcontentloaded'});await hydrating;
@@ -109,17 +111,19 @@ try {
     await page.locator('.nav-messages').click();await page.getByRole('heading',{name:'メッセージ',exact:true}).waitFor();await assertNav('メッセージ');if(output)await page.screenshot({path:resolve(output,width+'-nav-messages.png')});
     await page.locator('.nav-mypage').click();
     await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
-    await page.getByText('ステータスカード・自分のみ').waitFor();
-    assert.equal(await page.locator('.member-social-profile .member-rank').count(),1);
-    const statusGeometry=await page.locator('.own-profile-status').evaluate(el=>{
-      const s=el.getBoundingClientRect(),a=el.previousElementSibling.getBoundingClientRect(),b=el.nextElementSibling.getBoundingClientRect();
-      return {width:s.width,profileWidth:a.width,blogWidth:b.width,left:s.left-a.left,top:s.top-a.bottom,bottom:b.top-s.bottom,cardWidth:el.querySelector(".own-profile-status-card").clientWidth,cardHeight:el.querySelector(".own-profile-status-card").clientHeight};
-    });
-    assert.ok(Math.abs(statusGeometry.width-statusGeometry.profileWidth)<1&&Math.abs(statusGeometry.width-statusGeometry.blogWidth)<1&&statusGeometry.cardWidth>=100&&statusGeometry.cardHeight>=62&&Math.abs(statusGeometry.left)<1&&statusGeometry.top>=12&&statusGeometry.top<=16&&statusGeometry.bottom>=12&&statusGeometry.bottom<=16,JSON.stringify(statusGeometry));
-    console.log('full width status with rank thumbnail',statusGeometry);
+    await page.locator('.member-plan-badge').getByText('無料会員').waitFor();assert.equal(await page.locator('.own-profile-status,.own-rank-progress,.member-rank').count(),0);
     assert.equal(await page.getByRole('button',{name:/プロフィールを編集/}).count(),0);
     assert.equal(await page.locator('.bottom-nav small').count(),0);assert.equal(await page.locator('.nav-mypage').getAttribute('aria-label'),'プロフィール');
     await assertCompactProfile();await assertNav('プロフィール');if(output)await page.screenshot({path:resolve(output,width+'-nav-profile.png')});
+    const assertFacebookProfile=async(who)=>{
+      const profile=page.locator('.member-social-profile'),link=profile.locator('a.profile-facebook-icon');await link.waitFor();assert.equal(await link.getAttribute('href'),'https://www.facebook.com/fixture-profile');assert.equal(await link.getAttribute('target'),'_blank');assert.ok((await link.getAttribute('rel')).includes('noopener'));assert.equal(await profile.locator('a.facebook-link').count(),1);
+      const layout=await profile.evaluate(el=>{const name=el.querySelector('.member-identity-top b'),company=el.querySelector('.member-company-name'),fb=el.querySelector('.profile-facebook-icon'),gear=el.querySelector('.profile-own-settings'),c=company.getBoundingClientRect(),n=name.getBoundingClientRect(),f=fb.getBoundingClientRect(),g=gear?.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(company);return {company:company.textContent,oneLine:range.getClientRects().length===1,belowName:c.top>=n.bottom,positionHidden:!el.querySelector('.member-position-title'),facebookWidth:f.width,facebookHeight:f.height,fbBeforeGear:!g||f.right<=g.left,fbFits:f.left>=n.right&&f.right<=el.getBoundingClientRect().right,companyFits:company.scrollWidth<=company.clientWidth+1}});assert.equal(layout.company,who==='self'?'株式会社ExampleJam':'株式会社テスト企画');assert.ok(layout.oneLine&&layout.belowName&&layout.positionHidden&&layout.facebookWidth===44&&layout.facebookHeight===44&&layout.fbBeforeGear&&layout.fbFits&&layout.companyFits,JSON.stringify(layout));console.log('Facebook profile identity layout',width,who,layout);
+      if(output)await profile.locator('.member-social-card').screenshot({path:resolve(output,width+'-facebook-company-'+who+'.png')});
+      const business=profile.locator('.profile-business-card');await business.waitFor();assert.equal(await profile.locator('.member-social-card .profile-business-card').count(),0);await business.getByText('業種',{exact:true}).waitFor();assert.equal(await business.getByText('役職',{exact:true}).count(),1);if(output){await business.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-business-card-'+who+'.png')})}await business.getByRole('button',{name:'事業情報・その他'}).click();const businessDialog=page.getByRole('dialog',{name:'事業情報・その他'});await businessDialog.waitFor();assert.equal(await businessDialog.getByRole('button',{name:'この会員をブロック'}).count(),who==='self'?0:1);assert.equal(await businessDialog.getByRole('button',{name:'この会員に異議申し立て'}).count(),who==='self'?0:1);if(output)await page.screenshot({path:resolve(output,width+'-business-modal-'+who+'.png')});await page.keyboard.press('Escape');await businessDialog.waitFor({state:'hidden'});
+
+      const long=await profile.locator('.member-company-name').evaluate(el=>{const old=el.textContent;el.textContent='株式会社非常に長い架空企業名テスト連携事業開発推進ユニット';const fit=el.scrollWidth<=el.clientWidth+1;el.textContent=old;return fit});assert.ok(long,'long company wraps without clipping');
+    };
+    await assertFacebookProfile('self');
     const assertThumb=async(title,otherTitle)=>{
       const row=page.getByRole('button',{name:new RegExp(title)}).first();await row.waitFor();
       await row.locator('img').waitFor({state:'visible'});await row.locator('img').evaluate(img=>img.decode());
@@ -144,7 +148,7 @@ try {
     await page.getByRole('group',{name:'企業プロフィールの表示'}).getByRole('button',{name:'ブログ',exact:true}).click();await page.locator('.app-shell').evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));
 
     if(output){await page.screenshot({path:resolve(output,width+'-profile-self-design.png')});await selfThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-self-blog-thumbs.png')});}
-    await page.locator('.own-profile-status').click();await page.getByRole('heading',{name:'ランクの特典',exact:true}).waitFor();await page.locator('.modal-back').click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
+    await page.locator('.profile-own-settings').click();await page.getByRole('button',{name:/会員プラン・特典/}).click();await page.getByRole('heading',{name:'会員プラン・特典'}).waitFor();assert.equal(await page.getByRole('columnheader',{name:/^無料会員/}).count(),1);assert.equal(await page.getByRole('columnheader',{name:/^有料会員/}).count(),1);assert.ok(await page.getByText('広告掲載に会員区分による割引はありません。',{exact:false}).isVisible());if(output){await page.screenshot({path:resolve(output,width+'-membership-plan.png')});await page.getByRole('table').screenshot({path:resolve(output,width+'-membership-comparison.png')});}await page.locator('.nav-mypage').click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
     await page.locator('.profile-own-settings').click();
     await page.getByRole('button',{name:/プロフィールを編集/}).waitFor();
     await page.getByRole('button',{name:/^通知/}).waitFor();
@@ -158,9 +162,9 @@ try {
     await page.getByRole('button',{name:/架空担当者/}).click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
     assert.equal(await page.getByText('ステータスカード・自分のみ').count(),0);
     assert.equal(await page.locator('.profile-own-settings').count(),0);assert.equal(await page.locator('.own-profile-tools').count(),0);assert.equal(await page.locator('.member-social-profile').getByRole('button',{name:'メッセージ',exact:true}).count(),1);
-    assert.equal(await page.locator('.member-social-profile .member-rank').count(),0);
+    assert.equal(await page.locator('.member-social-profile .member-rank,.member-social-profile .member-plan-badge').count(),0);
     assert.equal(await page.locator('.member-social-profile').getByText(/ステータスカード|招待 [0-9]+人|オファー/).count(),0);
-    await assertCompactProfile();const otherThumb=await assertThumb('一般公開の活動ブログ','新しい仕事の取り組み');if(output){await page.screenshot({path:resolve(output,width+'-profile-other-design.png')});await otherThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-blog-thumbs.png')});}
-    await page.getByRole('button',{name:'仕事の依頼',exact:true}).click();await assertThumb('Web開発で一緒に働く人を探しています','イベント運営のご相談');if(output){await page.locator('.member-requests').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-requests.png')});}console.log('PASS own/other profile design and settings');await browser.close();browser=undefined;
+    await assertCompactProfile();await assertFacebookProfile('other');const otherThumb=await assertThumb('一般公開の活動ブログ','新しい仕事の取り組み');if(output){await page.screenshot({path:resolve(output,width+'-profile-other-design.png')});await otherThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-blog-thumbs.png')});}
+    await page.getByRole('button',{name:'仕事の依頼',exact:true}).click();await assertThumb('Web開発で一緒に働く人を探しています','イベント運営のご相談');if(output){await page.locator('.member-requests').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-requests.png')});}await db.prepare("UPDATE members SET facebook_url='' WHERE id='owner'").run();await page.locator('.nav-mypage').click();await page.locator('.own-profile-page .member-social-card').waitFor();await page.locator('.own-profile-page a.profile-facebook-icon').waitFor({state:'hidden'});if(width===390){await db.prepare("UPDATE members SET plan='standard',plan_period_end='2099-12-31' WHERE id='owner'").run();await page.reload();await page.locator('.nav-mypage').click();await page.locator('.member-plan-badge').getByText('有料会員',{exact:true}).waitFor();if(output)await page.screenshot({path:resolve(output,width+'-membership-paid-profile.png')});await page.locator('.profile-own-settings').click();await page.getByRole('button',{name:/会員プラン・特典/}).click();await page.getByRole('columnheader',{name:/^有料会員/}).waitFor();if(output)await page.screenshot({path:resolve(output,width+'-membership-paid-plan.png')});await db.prepare("UPDATE members SET plan='free',plan_period_end='' WHERE id='owner'").run();}console.log('PASS own/other profile design and settings');await browser.close();browser=undefined;
   }
 }finally{await browser?.close();await mf.dispose();}

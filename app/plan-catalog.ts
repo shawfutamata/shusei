@@ -7,8 +7,8 @@ import { UNLIMITED, planLimits, type BillingCycle, type Plan } from './entitleme
 export const YEARLY_DISCOUNT = 0.2;
 
 export const planCatalog: Record<Plan, { name: string; monthlyYen: number; summary: string }> = {
-  free: { name: '無料', monthlyYen: 0, summary: '案件の投稿は何件でも' },
-  standard: { name: 'スタンダード', monthlyYen: 1200, summary: '案件の投稿は何件でも' },
+  free: { name: '無料会員', monthlyYen: 0, summary: '案件の投稿は何件でも' },
+  standard: { name: '有料会員', monthlyYen: 1200, summary: '案件の投稿は何件でも' },
 };
 
 /** 年払いの総額。月額×12から割引を引く。 */
@@ -62,12 +62,10 @@ export function adDailyYen(placement: string) {
 /**
  * その枠を日数ぶん買ったときの税込総額。**請求はこの値だけを使う。**
  *
- * ランクの割引（PLATINUM 10% / DIAMOND 30%）はここで引く。重ねない。
- * 端数は1円未満を切り捨てる（会員に有利な側）。
+ * 会員区分では割り引かない。既存無料キャンペーン・券は適用日数を呼び出し側で別計算する。
  */
-export function adSlotTotalYen(placement: string, days: number, discountRate = 0) {
-  const gross = adDailyYen(placement) * days;
-  return Math.floor(gross * (1 - discountRate));
+export function adSlotTotalYen(placement: string, days: number, _legacyDiscountRate = 0) {
+  return adDailyYen(placement) * days;
 }
 
 export function adDailyPrice(placement: string) {

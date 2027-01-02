@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server';
 import { getMobileBearerToken, requireActiveMember } from '@/app/app-auth';
 import { adsFreeNow, freeCampaign } from '@/app/campaign';
 import { adSlotTotalYen } from '@/app/plan-catalog';
-import { AD_MAX_DAYS_ALL, adDiscountRate } from '@/app/rank-perks';
+import { AD_MAX_DAYS_ALL } from '@/app/rank-perks';
 import { placementName } from '@/app/ad-options';
 import { adSlotConfigured, stripeClient } from '@/app/stripe';
 import {
-  extendAdSlot, getMemberRank, getStripeLink, previewAdExtend,
+  extendAdSlot, getStripeLink, previewAdExtend,
   releaseAdExtend, saveAdSlotSession, saveStripeCustomer, shiftDate,
 } from '@/db/data';
 
@@ -62,8 +62,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ error: `延長できるのは1日から${preview.extraDaysMax}日までです。` }, { status: 409 });
   }
 
-  const { level } = await getMemberRank(gate.user.userId);
-  const chargeYen = adsFree ? 0 : adSlotTotalYen(preview.placement, extraDays, adDiscountRate(level));
+  const chargeYen = adsFree ? 0 : adSlotTotalYen(preview.placement, extraDays);
   const free = chargeYen <= 0;
 
   if (free) {

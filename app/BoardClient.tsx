@@ -16,7 +16,6 @@ import RecommendationSettingsDialog from './RecommendationSettingsDialog';
 import ReferralConsultationDisclosure from './ReferralConsultationDisclosure';
 import { emptyRecommendationKeywords, matchingRecommendationKeyword, type RecommendationKeywords } from './recommendation-keywords';
 import { HomeBoardTabs, isHomeBoardTab, panelProps, type HomeBoardTab } from './HomeBoardTabs';
-import ReferralBenefits from './ReferralBenefits';
 import Cropper, { type Area } from 'react-easy-crop';
 import type { AdSlot, BoardRequest, MatchingSurvey, MemberCard, MemberProfile, MemberStats, MessageThread, RecommendedMember, ReferralSummary } from '@/db/data';
 import ReceivedIntroductions from './ReceivedIntroductions';
@@ -36,7 +35,6 @@ import { adsFreeNow, campaignRunning, campaignUntilLabel, freeCampaign } from '.
 import { gachaDateLabel } from './gacha';
 import type { GachaView } from './gacha-view';
 import { adDailyPrice, adTotalPrice, newChatLimit, planCatalog, planPerMonthNote, planPostLimit, planPrice } from './plan-catalog';
-import RankCrest, { CrownMark } from './RankCrest';
 import LegalLinks from './LegalLinks';
 import Tutorial from './Tutorial';
 import { entryPrompt } from './entry-prompt';
@@ -44,10 +42,10 @@ import HomeScreenInstallGuide, { canOfferHomeScreenGuide } from './HomeScreenIns
 import { takeSignupHomeInstallMarker } from './signup-home-install';
 import { OfferIcon, PostsIcon } from './MyPageIcons';
 import type { BillingRecord } from './stripe';
-import PerkIcon from './PerkIcon';
 import { AD_MIN_DAYS, AD_ROTATE_MS, DEFAULT_PLACEMENT, adPlacements, adSlotRemainLabel, placementName, placementSlots } from './ad-options';
-import { EXTEND_DAYS, PHOTO_LIMIT_TOP, canExtendRequest, canFilterByBudget, canPostVideo, descriptionLimit, notifyIndustryLimit, photoLimit, rankNames, rankPerks, rankThresholds } from './rank-perks';
-import { memberNoLabel, serviceName } from './brand';
+import { EXTEND_DAYS, PHOTO_LIMIT_TOP, canExtendRequest, canFilterByBudget, canPostVideo, descriptionLimit, notifyIndustryLimit, photoLimit } from './rank-perks';
+import { serviceName } from './brand';
+import { membershipLabel, membershipBenefitLevel } from './membership-perks';
 import BrandMark from './BrandMark';
 import { VIDEO_MAX_SECONDS, compressVideo } from './compress-video';
 import { detailImage, listThumbnail } from './resize-image';
@@ -467,7 +465,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [cropping, setCropping] = useState(false);
   /** 選んだ写真が端末で読めるか確かめているあいだ。大きい写真だと少し待つ。 */
   const [photoChecking, setPhotoChecking] = useState(false);
-  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'perks' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | 'keywordSettings' | null>(initialRequest ? 'detail' : initialMemberId ? 'member' : initialPost ? 'request' : null);
+  const [modal, setModal] = useState<'request' | 'intro' | 'detail' | 'report' | 'thread' | 'responses' | 'ads' | 'categories' | 'upgrade' | 'adDetail' | 'member' | 'gacha' | 'welcomePost' | 'welcomeConsult' | 'keywordSettings' | null>(initialRequest ? 'detail' : initialMemberId ? 'member' : initialPost ? 'request' : null);
   /**
    * オファーの種類。**知り合いの紹介は無料、自社で請け負う（受注）は有料。**
    * 画面はここで出し分けるだけで、実際に止めているのは `createIntroduction()`。
@@ -570,10 +568,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
   const [openStats, setOpenStats] = useState('');
   const [adStats, setAdStats] = useState<{ slot: AdSlot; days: AdDay[] } | null>(null);
-  const [openPerk, setOpenPerk] = useState('');
-  const perksFromProfile = useRef(false);
   // 比較用の選択だけを変え、会員自身のランクや利用権限には触れない。
-  const [previewRankLevel, setPreviewRankLevel] = useState(initialStats.level);
 
   /**
    * ログアウト。**会員側にも入口が無かった。**
@@ -677,10 +672,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     const pool = statusMatched.filter((item) => matchesRequestKeyword(item, requestKeyword));
     return category === 'all' ? pool.length : pool.filter((item) => workIntentFor(item.workIntent) === category).length;
   };
-  const rankStart = rankThresholds[Math.max(0, stats.level - 1)] ?? 0;
-  const rankProgress = stats.level >= rankThresholds.length ? 100 : Math.max(0, Math.min(100, ((stats.inviteCount - rankStart) / Math.max(1, stats.nextRankAt - rankStart)) * 100));
   /** 次のランクまで、あと何人を招待すればよいか。 */
-  const invitesToNextRank = Math.max(0, stats.nextRankAt - stats.inviteCount);
   // 初回ロードのTOPだけで案内する。画面内の移動や戻る操作では繰り返さない。
   // 登録後の案内を優先し、使い方ガイドとは重ねない（ガイドはマイページから開ける）。
   useEffect(() => {
@@ -1046,7 +1038,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const canExtend = (need: BoardRequest) => canExtendRequest(stats.level) && !need.extendedAt && !isUnlimitedListingDeadline(need.deadline);
 
   function ownerToolsNote(need: BoardRequest) {
-    if (!canExtendRequest(stats.level)) return `募集の延長は GOLD から使えます。あと${Math.max(0, rankThresholds[1] - stats.inviteCount)}人の仲間をご招待いただくと GOLD です。`;
+    if (!canExtendRequest(stats.level)) return `募集の延長は有料会員特典です。設定の会員プラン・特典で確認できます。`;
     if (isPinned(need)) return 'いま一覧のいちばん上に出ています。';
     return '延長は1件につき1回までです。一覧の上位に出すのは、広告メニューからお申し込みいただけます。';
   }
@@ -2386,15 +2378,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     openSocial({kind:action==='blog'?'editor':action==='findblog'?'search':'mine'});
   }
 
-  function renderMemberProfile(profile:MemberProfile|null,loading:boolean,tab:'overview'|'blog',setTab:(value:'overview'|'blog')=>void,asModal:boolean){
-    return loading || !profile ? <p className="member-loading">読み込んでいます…</p> : <div className="member-page member-social-profile" style={{'--profile-accent':themeColor(profile.design?.theme??defaultProfileDesign.theme)} as CSSProperties}><ProfileDesignBackdrop design={profile.design}/><section className="member-social-card"><div className="member-head"><Avatar src={profile.avatarUrl} name={profile.displayName} className="member-avatar" /><div><b>{profile.displayName}</b><small>{[profile.positionTitle, profile.company].filter(Boolean).join('・') || '会社名なし'}</small>{profile.id===stats.memberId&&<span className={`member-rank rank-${profile.level}`}>{profile.rank}</span>}</div>{profile.id===stats.memberId&&<button className="profile-own-settings" type="button" aria-label="設定" onClick={()=>goTab('settings')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"/></svg></button>}</div>
+  function renderMemberProfile(profile:MemberProfile|null,loading:boolean,tab:'overview'|'blog',setTab:(value:'overview'|'blog')=>void){
+    return loading || !profile ? <p className="member-loading">読み込んでいます…</p> : <div className="member-page member-social-profile" style={{'--profile-accent':themeColor(profile.design?.theme??defaultProfileDesign.theme)} as CSSProperties}><ProfileDesignBackdrop design={profile.design}/><section className="member-social-card"><div className="member-head"><Avatar src={profile.avatarUrl} name={profile.displayName} className="member-avatar" /><div className="member-head-identity"><div className="member-identity-top"><b>{profile.displayName}</b><div className="member-head-actions">{!!profile.facebookUrl&&<FacebookLink url={profile.facebookUrl} name={profile.displayName} iconOnly/>}{profile.id===stats.memberId&&<button className="profile-own-settings" type="button" aria-label="設定" onClick={()=>goTab('settings')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"/></svg></button>}</div></div><small className="member-company-name">{profile.company||'会社名なし'}</small>{profile.id===stats.memberId&&<span className="member-plan-badge">{membershipLabel(stats.contractedPlan,stats.adminPlan)}</span>}</div></div>
           {/* 本人が書いたものをそのまま出す。改行も残す（段落で書く人がいる）。 */}
           {!!profile.companyPr && <p className="member-pr">{profile.companyPr}</p>}
           <div className="member-social-counts"><div><b>{profile.followingCount??0}</b><small>フォロー中</small></div><div><b>{profile.followerCount??0}</b><small>フォロワー</small></div><div><b>{profile.postCount??0}</b><small>投稿</small></div></div>
           <div className="member-social-actions">{profile.id===stats.memberId ? null:<><SocialFollowButton key={`${profile.id}-${profile.following}`} authorId={profile.id} memberId={stats.memberId} initialFollowing={profile.following} onChange={()=>{const id=profile.id;void fetch('/api/members/'+encodeURIComponent(id),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(p=>{if(p)setMemberProfile(current=>current?.id===id?p as MemberProfile:current)}).catch(()=>undefined)}}/><button type="button" className="member-message" onClick={()=>messageMember(profile)}>メッセージ</button></>}</div>
-          <details className="member-extra"><summary>事業情報・その他</summary><dl className="member-facts"><div><dt>業種</dt><dd>{profile.industries.join('・')||'未設定'}</dd></div><div><dt>活動エリア</dt><dd>{profile.businessArea||'指定なし'}</dd></div></dl>          {profile.id !== stats.memberId && <MemberSafetyActions memberId={profile.id} memberName={profile.displayName} onBlocked={() => { setModal(null); setMemberProfile(null); showToast('ブロックしました。この方の案件とメッセージは表示されません。'); void refreshBoard(); }} />}
-          {!!profile.facebookUrl && <FacebookLink url={profile.facebookUrl} name={profile.displayName} />}
-          </details></section>{profile.id===stats.memberId&&<button type="button" className="own-profile-status" onClick={()=>{perksFromProfile.current=asModal;setPreviewRankLevel(stats.level);setOpenPerk('');setModal('perks')}}><span className={`own-profile-status-card rank-${stats.rank.toLowerCase()}`} aria-hidden="true"><span className="status-card-brand"><CrownMark />{serviceName}</span><RankCrest rank={stats.rank} /><strong>{stats.rank}</strong><span className="status-card-member">MEMBER</span></span><div className="own-profile-status-copy"><small>ステータスカード・自分のみ</small><b>{stats.rank}</b><span>レベル {stats.level}　招待 {stats.inviteCount}人{stats.memberNo>0&&<>　{memberNoLabel(stats.memberNo)}</>}</span></div><i>›</i></button>}{profile.id===stats.memberId&&<section className="own-profile-tools" aria-label="自分だけのメニュー"><div className="own-tools-heading"><b>会員メニュー</b><small>自分だけに表示</small></div><div className="own-rank-progress"><span>{stats.level>=rankThresholds.length?'最高ランクに到達':`あと${invitesToNextRank}人の招待でランクアップ`}</span><span>参加 {stats.inviteCount}人</span><span className="rank-next-track"><i style={{width:`${rankProgress}%`}}/></span></div><div className="own-tools-grid">{mypageTiles.map(tile=><button key={tile.key} type="button" onClick={tile.go}><span className="own-tools-icon">{tile.icon}{tile.badge>0&&<i>{tile.badge>99?'99+':tile.badge}</i>}</span><b>{tile.key==='blogs'?'ブログ管理':tile.label}</b></button>)}<button type="button" className="nav-ads" onClick={openAdSettings}><span className="own-tools-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M6 9h12M6 13h8"/></svg></span><b>広告管理</b></button><button type="button" onClick={()=>setModal('keywordSettings')}><span className="own-tools-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></span><b>探す目的</b></button><button type="button" onClick={()=>goTab('invite')}><span className="own-tools-icon"><PersonIcon/></span><b>仲間を招待</b></button></div>{dashboardHref&&<a className="own-admin-link" href={dashboardHref}>管理ダッシュボード <i>›</i></a>}<details className="own-favorites"><summary>お気に入りした案件 <small>{favoriteRequests.length}件</small></summary><HomeShelf title="お気に入りした案件" count={favoriteRequests.length} emptyTitle="気になる案件を保存できます" emptyText="カードのハートを押すと、ここにまとまります。" onMore={()=>showSearch()}>{favoriteRequests.map(need=><HomeRequestCard key={need.id} need={need} favorite onOpen={()=>openNeed(need)} onFavorite={()=>toggleFavorite(need)}/>)}</HomeShelf></details></section>}<section className="member-social-content"><div className="post-kinds" role="group" aria-label="企業プロフィールの表示"><button type="button" className={tab==='blog'?'selected':''} aria-pressed={tab==='blog'} onClick={()=>setTab('blog')}>ブログ</button><button type="button" className={tab==='overview'?'selected':''} aria-pressed={tab==='overview'} onClick={()=>setTab('overview')}>仕事の依頼</button></div>
+          </section><MemberBusinessCard key={profile.id} profile={profile} mine={profile.id===stats.memberId} onBlocked={()=>{setModal(null);setMemberProfile(null);showToast('ブロックしました。この方の案件とメッセージは表示されません。');void refreshBoard()}}/>{profile.id===stats.memberId&&<section className="own-profile-tools" aria-label="自分だけのメニュー"><div className="own-tools-heading"><b>会員メニュー</b><small>自分だけに表示</small></div><div className="own-tools-grid">{mypageTiles.map(tile=><button key={tile.key} type="button" onClick={tile.go}><span className="own-tools-icon">{tile.icon}{tile.badge>0&&<i>{tile.badge>99?'99+':tile.badge}</i>}</span><b>{tile.key==='blogs'?'ブログ管理':tile.label}</b></button>)}<button type="button" className="nav-ads" onClick={openAdSettings}><span className="own-tools-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M6 9h12M6 13h8"/></svg></span><b>広告管理</b></button><button type="button" onClick={()=>setModal('keywordSettings')}><span className="own-tools-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></span><b>探す目的</b></button><button type="button" onClick={()=>goTab('invite')}><span className="own-tools-icon"><PersonIcon/></span><b>仲間を招待</b></button></div>{dashboardHref&&<a className="own-admin-link" href={dashboardHref}>管理ダッシュボード <i>›</i></a>}<details className="own-favorites"><summary>お気に入りした案件 <small>{favoriteRequests.length}件</small></summary><HomeShelf title="お気に入りした案件" count={favoriteRequests.length} emptyTitle="気になる案件を保存できます" emptyText="カードのハートを押すと、ここにまとまります。" onMore={()=>showSearch()}>{favoriteRequests.map(need=><HomeRequestCard key={need.id} need={need} favorite onOpen={()=>openNeed(need)} onFavorite={()=>toggleFavorite(need)}/>)}</HomeShelf></details></section>}<section className="member-social-content"><div className="post-kinds" role="group" aria-label="企業プロフィールの表示"><button type="button" className={tab==='blog'?'selected':''} aria-pressed={tab==='blog'} onClick={()=>setTab('blog')}>ブログ</button><button type="button" className={tab==='overview'?'selected':''} aria-pressed={tab==='overview'} onClick={()=>setTab('overview')}>仕事の依頼</button></div>
           {tab==='blog'?<MemberBlogPanel key={profile.id} authorId={profile.id} onOpen={id=>{setMemberProfile(null);openSocial({kind:'detail',id})}}/>:<section className="member-requests">
             <h3>仕事の依頼<span>{profile.requests.length}件</span></h3>
             {!profile.requests.length
@@ -2559,7 +2549,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                   </span>
                   <span className="member-card-side">
                     {/* 紋章は細かい絵なので、この大きさでは読めない。名前で出す。 */}
-                    <i className={`member-rank rank-${member.rank.toLowerCase()}`}>{member.rank}</i>
+
                     {member.openRequests > 0 && <em>案件 {member.openRequests}件</em>}
                   </span>
                 </button>
@@ -2602,7 +2592,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             </optgroup>)}
           </select></label>
           <label><span>業種</span><select value={getIndustryGroup(industryFilter)?.name ?? 'all'} onChange={(event) => setIndustryFilter(event.target.value)}><option value="all">すべての業種</option>{industryGroups.map((group) => <option value={group.name} key={group.name}>{group.name}</option>)}</select></label>
-          <label className={canFilterByBudget(stats.level) ? '' : 'is-locked'}><span>案件の予算 {!canFilterByBudget(stats.level) && <em>{rankNames[2]}から</em>}</span><select value={budgetFilter} disabled={!canFilterByBudget(stats.level)} onChange={(event) => setBudgetFilter(event.target.value)}><option value="all">すべての予算</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+          <label className={canFilterByBudget(stats.level) ? '' : 'is-locked'}><span>案件の予算 {!canFilterByBudget(stats.level) && <em>有料会員特典</em>}</span><select value={budgetFilter} disabled={!canFilterByBudget(stats.level)} onChange={(event) => setBudgetFilter(event.target.value)}><option value="all">すべての予算</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
           </div>
         </details>
         <div className="card-list">
@@ -2669,14 +2659,14 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             }}
             onHide={() => setHidingThread(thread)}
             onMenu={() => setMessageMenu(thread)} />)}</ul>{!threads.some(t=>(!messageUnreadOnly||t.unread>0)&&[t.partnerName,t.partnerCompany,t.title,t.locked?'':t.lastBody].join(' ').toLocaleLowerCase().includes(messageSearch.trim().toLocaleLowerCase()))&&<p className="messages-loading">該当するメッセージはありません。</p>}</>}
-      </section> : activeTab === 'mypage' ? <section className="own-profile-page" aria-label="自分のプロフィール">{ownProfileError&&!ownProfile?<div className="profile-page"><p>{ownProfileError}</p><button type="button" onClick={()=>setOwnProfileRetry(n=>n+1)}>再読み込み</button></div>:renderMemberProfile(ownProfile,!ownProfile,ownProfileTab,setOwnProfileTab,false)}<LegalLinks/></section> : activeTab === 'settings' ? <section className="profile-page" aria-labelledby="settings-title">
+      </section> : activeTab === 'mypage' ? <section className="own-profile-page" aria-label="自分のプロフィール">{ownProfileError&&!ownProfile?<div className="profile-page"><p>{ownProfileError}</p><button type="button" onClick={()=>setOwnProfileRetry(n=>n+1)}>再読み込み</button></div>:renderMemberProfile(ownProfile,!ownProfile,ownProfileTab,setOwnProfileTab)}<LegalLinks/></section> : activeTab === 'settings' ? <section className="profile-page" aria-labelledby="settings-title">
         <button type="button" className="page-back" onClick={showOwnProfile} aria-label="戻る">‹</button>
         <h1 id="settings-title" className="page-back-title">設定</h1>
         <section className="settings-section"><h2>会員情報</h2>
 
           <button type="button" className="settings-row" onClick={() => goTab('profile-design')}><b>プロフィールを編集</b><i>›</i></button>
           <button type="button" className="settings-row" onClick={() => goTab('profile')}><b>基本情報を編集</b><i>›</i></button>
-          <button type="button" className="settings-row" onClick={() => goTab('plan')}><span><b>プラン</b><small>{planName(stats)}</small></span><i>›</i></button>
+          <button type="button" className="settings-row" onClick={() => goTab('plan')}><span><b>会員プラン・特典</b><small>{planName(stats)}</small></span><i>›</i></button>
           <button type="button" className="settings-row" onClick={() => goTab('invite')}><b>仲間を招待する</b><i>›</i></button>
           <button type="button" className="settings-row" onClick={() => goTab('receipts')}><b>支払い履歴</b><i>›</i></button>
         </section>
@@ -2706,16 +2696,16 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         <ReceivedIntroductions onUpgrade={() => goTab('plan')} />
       </section> : activeTab === 'plan' ? <section className="profile-page" aria-labelledby="plan-title">
         <button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button>
-        <header className="profile-page-heading"><p>PLAN</p><h1 id="plan-title">プラン</h1><span>今のプランと、切り替え・お支払いの手続きです。</span></header>
+        <header className="profile-page-heading"><p>PLAN</p><h1 id="plan-title">会員プラン・特典</h1><span>今のプランと、切り替え・お支払いの手続きです。</span></header>
         {/* キャンペーン中は、いちばん先に「いま無料であること」と「いつまでか」を
             出す。あとから知ると不意打ちになるので、終わりの日は必ず添える。 */}
         {stats.campaignPlan && <section className="plan-campaign">
           <p className="plan-campaign-tag">{freeCampaign.name}</p>
-          <h2>スタンダードが無料</h2>
+          <h2>有料会員特典が無料</h2>
           <p className="plan-campaign-until">{campaignUntilLabel(stats.campaignUntil)}まで</p>
-          <p className="plan-campaign-note">お申し込みもお支払いも要りません。終わる前にご案内します。</p>
+          <p className="plan-campaign-note">お申し込みもお支払いも要りません。終了後も自動で課金されません。</p>
         </section>}
-        <details className={`plan-card is-${stats.plan}`}>
+        <details open className={`plan-card is-${stats.contractedPlan}`}>
           <summary>
             <span className="plan-now"><small>プラン</small><b>{planName(stats)}</b></span>
             <span className="plan-usage">今月の投稿 {stats.requestsThisMonth}{stats.requestLimit === UNLIMITED ? '' : ` / ${stats.requestLimit}`}件</span>
@@ -2730,7 +2720,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
               <button className={planCycle === 'year' ? 'active' : ''} onClick={() => setPlanCycle('year')}>年払い <em>20%OFF</em></button>
             </div>}
             <ul className="plan-list">
-              {plans.map((plan) => <li key={plan} className={`plan-${plan}${plan === stats.plan ? ' current' : ''}`}>
+              {plans.map((plan) => <li key={plan} className={`plan-${plan}${plan === stats.contractedPlan ? ' current' : ''}`}>
                 <p className="plan-list-head"><b>{planCatalog[plan].name}</b>{plan === stats.contractedPlan && <em>契約中</em>}{plan !== stats.contractedPlan && plan === stats.bonusPlan && <em className="bonus">招待特典</em>}
                   {/* キャンペーン中は、もとの金額に線を引いて「いまは無料」と出す。
                       金額を消してしまうと、終わったあとの値段が分からないまま
@@ -2754,14 +2744,14 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                       : <p className="plan-not-ready">読み込んでいます…</p>)}
               </li>)}
             </ul>
-            <PlanTable current={stats.plan} />
-            {stats.adminPlan && <p className="plan-until">運営のアカウントとして、お支払いなしでスタンダードの機能をお使いいただけます。設定は Cloudflare の ADMIN_EMAILS です。</p>}
-            {stats.campaignPlan && !stats.adminPlan && <p className="plan-until">{freeCampaign.name}のため、{campaignUntilLabel(stats.campaignUntil)}まではお申し込みなしでスタンダードをお使いいただけます。{stats.contractedPlan !== 'free' && 'すでにご契約いただいている方は、そのままご契約が続きます（解約はいつでもできます）。'}</p>}
+            <PlanTable current={stats.contractedPlan} /><p className="plan-note">広告掲載に会員区分による割引はありません。無料キャンペーン・利用可能なクーポンは別途適用します。</p>{stats.plan==='free'&&stats.level>1&&<p className="plan-until">従前の機能特典が適用されています。</p>}
+            {stats.adminPlan && <p className="plan-until">運営のアカウントとして、お支払いなしで有料会員特典の機能をお使いいただけます。</p>}
+            {stats.campaignPlan && !stats.adminPlan && <p className="plan-until">{freeCampaign.name}のため、{campaignUntilLabel(stats.campaignUntil)}まではお申し込みなしで有料会員特典をお使いいただけます。{stats.contractedPlan !== 'free' && 'すでにご契約いただいている方は、そのままご契約が続きます（解約はいつでもできます）。'}</p>}
             {referral?.billing?.hasCustomer && !stats.adminPlan && <p className="plan-manage-note">お支払いカードの変更・領収書のダウンロード・解約は、<a href="/support#billing">サポートの「解約・お支払いの変更」</a>からお手続きいただけます。</p>}
             {/* 招待の無料月は止めてある（db/data.ts の REFERRAL_FREE_MONTHS）。
                 戻したときにここも一緒に戻るよう、文言は消さずに分岐で残す。 */}
             {referral?.freeMonths
-              ? <p className="plan-note">仲間を1人招待してご利用が{referral.qualifyDays}日続くと、{stats.contractedPlan === 'free' ? <><b>自動でスタンダードが1ヶ月使えるようになります</b>（お手続きは要りません）</> : <><b>次回の請求から1ヶ月分自動で引かれます</b></>}。{stats.campaignPlan ? 'いまたまった分は、キャンペーンが終わったあとにそのまま使えます。' : referral.billing?.ready ? '有料プランへのお申し込みは、上のボタンからいつでもどうぞ。解約もいつでもできます。' : ''}</p>
+              ? <p className="plan-note">仲間を1人招待してご利用が{referral.qualifyDays}日続くと、{stats.contractedPlan === 'free' ? <><b>自動で有料会員特典が1ヶ月使えるようになります</b>（お手続きは要りません）</> : <><b>次回の請求から1ヶ月分自動で引かれます</b></>}。{stats.campaignPlan ? 'いまたまった分は、キャンペーンが終わったあとにそのまま使えます。' : referral.billing?.ready ? '有料プランへのお申し込みは、上のボタンからいつでもどうぞ。解約もいつでもできます。' : ''}</p>
               : !stats.campaignPlan && referral?.billing?.ready
                 ? <p className="plan-note">有料プランへのお申し込みは、上のボタンからいつでもどうぞ。解約もいつでもできます。</p>
                 : null}
@@ -2770,11 +2760,11 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
       </section> : activeTab === 'invite' ? <section className="profile-page" aria-labelledby="invite-title">
         <button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button>
-        <header className="profile-page-heading"><p>INVITE</p><h1 id="invite-title">仲間を招待する</h1><span>あなたの招待リンク（または招待コード）から入会した方の人数で<b>ランクが上がります</b>。ランクが上がると、案件に付けられる写真や動画、掲示板の絞り込みが増えます。</span></header>
+        <header className="profile-page-heading"><p>INVITE</p><h1 id="invite-title">仲間を招待する</h1><span>招待リンクを使って仕事仲間とのつながりを広げましょう。</span></header>
         {referral && <section className="invite-card" aria-label="仲間を招待する">
           <div className="invite-heading"><p>INVITE</p><h2>仲間を招待する</h2><span>{referral.freeMonths
-            ? <>あなたの招待リンクから入会して{referral.qualifyDays}日続いた方1人につき、{stats.contractedPlan !== 'free' ? '会費が1ヶ月無料になります' : 'スタンダードが1ヶ月使えます'}（合計{referral.capTotal}ヶ月まで）。</>
-            : <>あなたの招待リンクから入会した方の人数で、あなたのランクが上がります。</>}</span></div>
+            ? <>あなたの招待リンクから入会して{referral.qualifyDays}日続いた方1人につき、{stats.contractedPlan !== 'free' ? '会費が1ヶ月無料になります' : '有料会員特典が1ヶ月使えます'}（合計{referral.capTotal}ヶ月まで）。</>
+            : <>招待リンクから入会した方の人数を確認できます。</>}</span></div>
           <button className="invite-link" onClick={copyInviteLink}><span>{referral.url.replace(/^https?:\/\//, '')}</span><i>{inviteCopied ? 'コピーしました' : 'リンクをコピー'}</i></button>
           {/* コードは招待リンクを識別するためにも表示する。
               登録前のコード入力欄はなくなったので、相手にはリンクを案内する。 */}
@@ -2785,7 +2775,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <div><dt>利用中</dt><dd>{referral.activeCount}<small>人</small></dd></div>
             {referral.freeMonths
               ? <div><dt>{stats.contractedPlan !== 'free' ? '無料になった月' : '有料になった月'}</dt><dd>{referral.earnedMonths}<small>ヶ月</small></dd></div>
-              : <div><dt>いまのランク</dt><dd>{stats.rank}</dd></div>}
+              : null}
           </dl>
           <ul className="invite-note">
             {referral.waitingCount > 0 && <li><b>{referral.waitingCount}人</b><span>いまご利用を停止しています</span></li>}
@@ -2795,11 +2785,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           </ul>
           <p className="invite-terms">{referral.freeMonths
             ? 'この特典は、予告なく内容の変更または終了をすることがあります。すでに確定した分は、そのままご利用いただけます。'
-            : 'ランクの特典は、予告なく内容の変更または終了をすることがあります。'}</p>
+            : '招待人数は実際に入会した方を集計しています。'}</p>
         </section>}
-
-        <ReferralBenefits level={stats.level} invitedCount={stats.inviteCount}
-          onDetails={() => { perksFromProfile.current=false; setPreviewRankLevel(Math.min(stats.level + 1, rankNames.length)); setOpenPerk(''); setModal('perks'); }} />
 
       </section> : activeTab === 'receipts' ? <section className="profile-page" aria-labelledby="receipts-title">
         <button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button>
@@ -3065,7 +3052,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </section>}
       </RecommendationSettingsDialog>}
 
-      {modal === 'request' && !canPostRequest && !editingRequest && <Modal title="今月分の投稿は完了しています" lead={`${planCatalog[stats.plan].name}プランで投稿できる案件は月${stats.requestLimit}件までです。`} onClose={() => setModal(null)}><div className="quota-block"><p>来月になるとまた投稿できます。今すぐ続けて投稿したい場合は、設定のプラン欄からスタンダードへお切り替えください。何件でも投稿できるようになります。</p>{referral?.freeMonths && <p>仲間を1人招待して{referral.qualifyDays}日続けてご利用いただくと、スタンダードを1ヶ月お試しいただけます。プロフィールの「仲間を招待」から招待リンクをお送りください。</p>}<button className="submit-button" onClick={() => { setModal(null); showMyPage(); }}>プロフィールを開く</button></div></Modal>}
+      {modal === 'request' && !canPostRequest && !editingRequest && <Modal title="今月分の投稿は完了しています" lead={`${planCatalog[stats.plan].name}プランで投稿できる案件は月${stats.requestLimit}件までです。`} onClose={() => setModal(null)}><div className="quota-block"><p>来月になるとまた投稿できます。今すぐ続けて投稿したい場合は、設定のプラン欄から有料会員特典へお切り替えください。何件でも投稿できるようになります。</p>{referral?.freeMonths && <p>仲間を1人招待して{referral.qualifyDays}日続けてご利用いただくと、有料会員特典を1ヶ月お試しいただけます。プロフィールの「仲間を招待」から招待リンクをお送りください。</p>}<button className="submit-button" onClick={() => { setModal(null); showMyPage(); }}>プロフィールを開く</button></div></Modal>}
 
       {modal === 'request' && (canPostRequest || editingRequest) && <Modal title={editingRequest ? '案件を編集' : 'こんな人を探しています'} lead={editingRequest ? '直したいところを書き替えて、保存してください。' : 'ひとことで大丈夫です。「〇〇できる方いませんか」だけでも出せます。'} onClose={closeRequestModal}><form className="form" key={editingRequest?.id ?? `new-${requestDraftId || meetingDraft}`} onSubmit={submitRequest}><fieldset className="request-purpose" style={{ padding: 12, borderRadius: 12, minWidth: 0 }}><legend>投稿の種類</legend>{categoryGuide.map((item) => <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', minHeight: 44 }}><input type="radio" name="intent" required value={item.key} defaultChecked={editingRequest ? workIntentFor(editingRequest.workIntent) === item.key : String(requestDraftPayload?.intent ?? '') === item.key} style={{ width: 18, height: 18, minHeight: 18, flex: '0 0 auto', margin: 0 }} /><span><b>{item.formLabel}</b><small style={{display: 'block'}}>{item.summary}</small></span></label>)}</fieldset><label>タイトル<input name="title" required maxLength={90} placeholder="例：採用に強い動画制作会社" defaultValue={editingRequest?.title ?? String(requestDraftPayload?.title ?? meetingDraft).slice(0,90)} /></label><p className="request-policy-note"><b>投稿ルール</b>{requestPostingRule}</p>{/* **ここから下は任意。** 良い投稿の条件ではあるが、投稿がある条件では
           ない。予算も期限もまだ決まっていないから探しているので、決めさせない。
@@ -3074,15 +3061,15 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <b>詳しく書く</b><small>業種・予算・期限・写真　どれも任意です</small><i>{requestDetail ? '閉じる' : '開く'}</i>
         </button>
         <div className="request-detail" hidden={!requestDetail}>
-        <label>詳しい内容 <small>任意</small>{descriptionLimit(stats.level) > 600 && <small className="req">上限なし</small>}<textarea name="description" maxLength={descriptionLimit(stats.level)} rows={4} placeholder="どんな課題があり、どんな人をオファーしてほしいか" defaultValue={editingRequest?.description ?? String(requestDraftPayload?.description ?? meetingDraft)} /></label><IndustryPicker legend="関連する業種" note="任意・3個まで。選ぶとその業種の会員にお知らせが届きます" description="大分類を切り替えると、別のジャンルからも選べます。選んだ業種は切り替えても残ります。" selected={requestIndustries} activeGroup={requestIndustryGroup} onGroupChange={setRequestIndustryGroup} onToggle={(industry) => toggleIndustry(industry, requestIndustries, setRequestIndustries, 3)} /><RequestKeywordField selected={requestKeywords} draft={requestKeywordDraft} error={requestKeywordError} onDraft={(value) => { setRequestKeywordDraft(value); setRequestKeywordError(''); }} onAdd={(value) => { const result = addRequestKeywords(requestKeywords, value ?? requestKeywordDraft); setRequestKeywords(result.next); setRequestKeywordError(result.error); if (!result.error) setRequestKeywordDraft(''); }} onRemove={(value) => setRequestKeywords((current) => current.filter((item) => item !== value))} /><label>予算 <small>任意・選ばないと「応相談」</small><select name="budgetBand" defaultValue={editingRequest?.budgetBand ?? String(requestDraftPayload?.budgetBand ?? '')}><option value="">選ばない（応相談）</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>予算のくわしい書き方 <small>任意</small><input name="budgetLabel" maxLength={60} placeholder="例：月額20〜40万円／初回は50万円まで" defaultValue={editingRequest?.budgetLabel ?? String(requestDraftPayload?.budgetLabel ?? '')} /></label><label>希望エリア <small>任意</small><select name="area" defaultValue={editingRequest?.area ?? String(requestDraftPayload?.area ?? '')}><option value="">指定しない</option>{requestAreaOptions.map((area) => <option value={area} key={area}>{area}</option>)}</select></label><label>募集期限 <small>任意・決めないと期限なし。期限を過ぎても投稿は残り、募集終了になります</small><input name="deadline" type="date" min="2026-08-27" defaultValue={editingRequest && !isUnlimitedListingDeadline(editingRequest.deadline) ? editingRequest.deadline : (typeof requestDraftPayload?.deadline === 'string' && !isUnlimitedListingDeadline(requestDraftPayload.deadline) ? requestDraftPayload.deadline : '')} /></label>{editingRequest && <label>募集状況<select name="status" defaultValue={editingRequest.status}><option value="open">募集中</option><option value="closed">募集を終了する</option></select></label>}{/* 写真と動画の枠は、**使えない人にも見せておく**。隠してしまうと
+        <label>詳しい内容 <small>任意</small>{descriptionLimit(stats.level) > 600 && <small className="req">最大20,000文字</small>}<textarea name="description" maxLength={Math.max(descriptionLimit(stats.level),editingRequest?.description.length??0)} rows={4} placeholder="どんな課題があり、どんな人をオファーしてほしいか" defaultValue={editingRequest?.description ?? String(requestDraftPayload?.description ?? meetingDraft)} /></label><IndustryPicker legend="関連する業種" note="任意・3個まで。選ぶとその業種の会員にお知らせが届きます" description="大分類を切り替えると、別のジャンルからも選べます。選んだ業種は切り替えても残ります。" selected={requestIndustries} activeGroup={requestIndustryGroup} onGroupChange={setRequestIndustryGroup} onToggle={(industry) => toggleIndustry(industry, requestIndustries, setRequestIndustries, 3)} /><RequestKeywordField selected={requestKeywords} draft={requestKeywordDraft} error={requestKeywordError} onDraft={(value) => { setRequestKeywordDraft(value); setRequestKeywordError(''); }} onAdd={(value) => { const result = addRequestKeywords(requestKeywords, value ?? requestKeywordDraft); setRequestKeywords(result.next); setRequestKeywordError(result.error); if (!result.error) setRequestKeywordDraft(''); }} onRemove={(value) => setRequestKeywords((current) => current.filter((item) => item !== value))} /><label>予算 <small>任意・選ばないと「応相談」</small><select name="budgetBand" defaultValue={editingRequest?.budgetBand ?? String(requestDraftPayload?.budgetBand ?? '')}><option value="">選ばない（応相談）</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>予算のくわしい書き方 <small>任意</small><input name="budgetLabel" maxLength={60} placeholder="例：月額20〜40万円／初回は50万円まで" defaultValue={editingRequest?.budgetLabel ?? String(requestDraftPayload?.budgetLabel ?? '')} /></label><label>希望エリア <small>任意</small><select name="area" defaultValue={editingRequest?.area ?? String(requestDraftPayload?.area ?? '')}><option value="">指定しない</option>{requestAreaOptions.map((area) => <option value={area} key={area}>{area}</option>)}</select></label><label>募集期限 <small>任意・決めないと期限なし。期限を過ぎても投稿は残り、募集終了になります</small><input name="deadline" type="date" min="2026-08-27" defaultValue={editingRequest && !isUnlimitedListingDeadline(editingRequest.deadline) ? editingRequest.deadline : (typeof requestDraftPayload?.deadline === 'string' && !isUnlimitedListingDeadline(requestDraftPayload.deadline) ? requestDraftPayload.deadline : '')} /></label>{editingRequest && <label>募集状況<select name="status" defaultValue={editingRequest.status}><option value="open">募集中</option><option value="closed">募集を終了する</option></select></label>}{/* 写真と動画の枠は、**使えない人にも見せておく**。隠してしまうと
           「そんな機能がある」ことに気づかないので、上のランクへ上がる理由が
           伝わらない。掲示板の絞り込みと同じで、鍵の札を出して押せなくする。 */}
-        <div className="request-photos"><p><b>写真を付ける <em>任意</em></b><small>{photoLimit(stats.level) > 1 ? `${stats.rank}は${photoLimit(stats.level)}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります'}<br />
+        <div className="request-photos"><p><b>写真を付ける <em>任意</em></b><small>{photoLimit(stats.level) > 1 ? `写真は${photoLimit(stats.level)}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります'}<br />
             {/* 一覧のサムネイルは 3:2 の枠。**同じ形なら、切れも余白も出ない。** */}
-            横長（3:2）を推奨します。1200×800ピクセルなどが、一覧にそのまま収まります。</small></p><div className="request-photo-grid">{requestPhotoPreviews.map((preview, index) => <span key={preview} className="request-photo-item"><img src={preview} alt={`添付する写真 ${index + 1}枚目`} /><button type="button" onClick={() => removeRequestPhoto(index)} aria-label={`${index + 1}枚目を削除`}>×</button></span>)}{requestPhotos.length < photoLimit(stats.level) && <label className="request-photo-add"><input name="photo" type="file" accept="image/*" multiple={photoLimit(stats.level) > 1} onChange={chooseRequestPhoto} /><b>＋</b><small>{requestPhotos.length ? 'もう1枚' : '写真を選ぶ'}</small></label>}{photoLimit(stats.level) < PHOTO_LIMIT_TOP && Array.from({ length: PHOTO_LIMIT_TOP - photoLimit(stats.level) }, (_, index) => <span className="request-photo-add is-locked" key={`locked-${index}`} aria-hidden="true"><b>＋</b><small>{rankNames[2]}から</small></span>)}</div>{photoLimit(stats.level) < PHOTO_LIMIT_TOP && <p className="request-locked-note"><em>{rankNames[2]}から</em>写真を{PHOTO_LIMIT_TOP}枚まで付けられます。仲間を{Math.max(0, rankThresholds[2] - stats.inviteCount)}人ご招待いただくと {rankNames[2]} です。</p>}</div><div className={canPostVideo(stats.level) ? 'request-video' : 'request-video is-locked'}><p><b>動画を付ける <em>任意</em></b><small>{VIDEO_MAX_SECONDS}秒まで。選ぶと端末の中で自動的に小さくします。</small></p>
+            横長（3:2）を推奨します。1200×800ピクセルなどが、一覧にそのまま収まります。</small></p><div className="request-photo-grid">{requestPhotoPreviews.map((preview, index) => <span key={preview} className="request-photo-item"><img src={preview} alt={`添付する写真 ${index + 1}枚目`} /><button type="button" onClick={() => removeRequestPhoto(index)} aria-label={`${index + 1}枚目を削除`}>×</button></span>)}{requestPhotos.length < photoLimit(stats.level) && <label className="request-photo-add"><input name="photo" type="file" accept="image/*" multiple={photoLimit(stats.level) > 1} onChange={chooseRequestPhoto} /><b>＋</b><small>{requestPhotos.length ? 'もう1枚' : '写真を選ぶ'}</small></label>}{photoLimit(stats.level) < PHOTO_LIMIT_TOP && Array.from({ length: PHOTO_LIMIT_TOP - photoLimit(stats.level) }, (_, index) => <span className="request-photo-add is-locked" key={`locked-${index}`} aria-hidden="true"><b>＋</b><small>有料会員特典</small></span>)}</div>{photoLimit(stats.level) < PHOTO_LIMIT_TOP && <p className="request-locked-note"><em>有料会員特典</em>写真を{PHOTO_LIMIT_TOP}枚まで付けられます。設定の会員プラン・特典で確認できます。</p>}</div><div className={canPostVideo(stats.level) ? 'request-video' : 'request-video is-locked'}><p><b>動画を付ける <em>任意</em></b><small>{VIDEO_MAX_SECONDS}秒まで。選ぶと端末の中で自動的に小さくします。</small></p>
         {!canPostVideo(stats.level)
-          ? <><span className="request-video-add is-locked" aria-hidden="true"><b>＋</b><small>{rankNames[2]}から</small></span>
-            <p className="request-locked-note"><em>{rankNames[2]}から</em>案件に短い動画を付けられます。仲間を{Math.max(0, rankThresholds[2] - stats.inviteCount)}人ご招待いただくと {rankNames[2]} です。</p></>
+          ? <><span className="request-video-add is-locked" aria-hidden="true"><b>＋</b><small>有料会員特典</small></span>
+            <p className="request-locked-note"><em>有料会員特典</em>案件に短い動画を付けられます。設定の会員プラン・特典で確認できます。</p></>
           : <>
         {videoProgress >= 0
           ? <div className="request-video-busy"><span style={{ width: `${Math.round(videoProgress * 100)}%` }} /><b>動画を小さくしています… {Math.round(videoProgress * 100)}%</b></div>
@@ -3157,7 +3144,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       </Modal>}
 
       {/* オファーには2つある。**人を紹介する**のはギブなので無料のまま、
-          **自社で請け負う**のは受注そのものなのでスタンダードから。
+          **自社で請け負う**のは受注そのものなので有料会員特典から。
           切り替えで入力そのものが変わるのは、自社の場合「あなたとの関係」に
           書きようがないため。 */}
       {modal === 'intro' && (selected || offerAd) && <Modal
@@ -3169,15 +3156,15 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <b>リファラル<em>無料</em></b><small>知り合いを紹介します。人をつなぐだけなので、どのプランでもどうぞ。</small></button>
           <button type="button" className={offerKind === 'self' ? 'selected' : ''} onClick={() => setOfferKind('self')} aria-pressed={offerKind === 'self'}>
             {/* **「有料」と書いたまま、実は無料で使えていた。** キャンペーン中は
-                全員がスタンダードの状態になる（app/effective-plan.ts）ので、
+                全員が有料会員特典の状態になる（app/effective-plan.ts）ので、
                 この欄はもともと開いている。書き方だけが追いついていなかった。 */}
             <b>オファー<em>{planFree ? '無料' : '有料'}</em></b><small>自社で請け負います。{planFree
               ? `${freeCampaign.name}のため、${campaignUntilLabel()}まではどのプランでも無料でお送りいただけます。`
-              : '仕事を受ける話なので、スタンダードから。'}</small></button>
+              : '仕事を受ける話なので、有料会員特典から。'}</small></button>
         </div>
         {offerKind === 'self' && stats.plan === 'free'
           ? <div className="offer-locked">
-            <p><b>オファー（自社で請け負う）は、スタンダードプランからお送りいただけます。</b></p>
+            <p><b>オファー（自社で請け負う）は、有料会員からお送りいただけます。</b></p>
             <p>リファラル（知り合いのご紹介）は、無料プランのままいつでもどうぞ。</p>
             <button className="submit-button" onClick={() => { setUpgradeNote(''); setModal('upgrade'); }}>プランを見る</button>
           </div>
@@ -3201,7 +3188,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           いるので、ここは「開けます」の一言に絞る。 */}
       {modal === 'upgrade' && <Modal title="オファーが届いています" lead={upgradeNote || (lockedIntros ? `あなたの案件に ${lockedIntros}件のオファーが届いています。` : '')} onClose={() => setModal(null)}>
         <div className="upgrade-panel">
-          <p>スタンダードプランにすると、<b>オファーを受け取ることができます</b>。</p>
+          <p>有料会員にすると、<b>オファーを受け取ることができます</b>。</p>
           <ul>
             <li>届いたオファーの中身を読む</li>
             <li>オファーをくれた方とやり取りする</li>
@@ -3393,61 +3380,6 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </div>
       </div>}
 
-      {modal === 'perks' && <Modal title="ランクの特典" lead="招待して参加した仲間の人数でランクが上がり、できることが増えます。一度上がったランクは下がりません。" onClose={() => { setModal(perksFromProfile.current ? 'member' : null); perksFromProfile.current=false; setOpenPerk(''); }}>
-        <div className="perk-panel">
-          <div className="perk-membership" aria-label={`あなたは${stats.rank}会員です`}>
-            <span>あなたの現在の会員ランク</span>
-            <strong>{stats.rank}<small>会員</small></strong>
-            <p>下のランクを選ぶと、それぞれの特典を比較できます。</p>
-          </div>
-          <ol className="perk-ladder" aria-label="ランクの段階">{rankNames.map((name, index) => {
-            const level = index + 1;
-            return <li key={name} className={`${level === previewRankLevel ? 'now' : ''}${level < previewRankLevel ? ' done' : ''}`}>
-              <button type="button" aria-pressed={level === previewRankLevel} aria-controls="rank-perk-preview" onClick={() => { setPreviewRankLevel(level); setOpenPerk(''); }}>
-              <span className={`perk-ladder-dot rank-${name.toLowerCase()}`} aria-hidden="true" />
-              <b>{name}</b>
-              {/* ランクの物差しは**招待して参加した仲間の人数**。オファーの件数ではない。 */}
-              <small>{rankThresholds[index] === 0 ? 'はじめから' : `招待${rankThresholds[index]}人`}</small>
-              <span className="perk-member-marker">{level === stats.level ? 'あなたのランク' : ''}</span>
-              </button>
-            </li>;
-          })}</ol>
-
-          <p className="perk-now" id="rank-perk-preview" aria-live="polite">
-            <b><small>比較中の特典</small>{rankNames[previewRankLevel - 1]}</b>
-            <span>{previewRankLevel === 1 ? 'はじめからのランクです。追加の特典はGOLDから解放されます。' : `招待した仲間が${rankThresholds[previewRankLevel - 1]}人になると解放される特典です。`}</span>
-            <span className="perk-current-reminder">あなたは{stats.rank}会員です{previewRankLevel !== stats.level && '（会員ランクは変わりません）'}</span>
-          </p>
-
-          <ul className="perk-grid">{rankPerks.map((perk) => {
-            const unlocked = previewRankLevel >= perk.minLevel && !perk.soon;
-            return <li key={perk.key}>
-              <button className={`perk-tile${unlocked ? '' : ' locked'}${openPerk === perk.key ? ' open' : ''} needs-${rankNames[perk.minLevel - 1].toLowerCase()}`} onClick={() => setOpenPerk(openPerk === perk.key ? '' : perk.key)}>
-                <span className="perk-badge"><PerkIcon perk={perk.key} /></span>
-                <i className={perk.soon ? 'soon' : ''}>{perk.soon ? '近日公開' : unlocked ? '' : rankNames[perk.minLevel - 1]}</i>
-                <small>{perk.label}</small>
-              </button>
-            </li>;
-          })}</ul>
-
-          {openPerk && (() => {
-            const perk = rankPerks.find((entry) => entry.key === openPerk);
-            if (!perk) return null;
-            const unlocked = previewRankLevel >= perk.minLevel && !perk.soon;
-            return <div className={`perk-detail${unlocked ? '' : ' locked'}`}>
-              <p className="perk-detail-head"><b>{perk.label}</b><span>{perk.soon ? '近日公開' : unlocked ? 'このランクで解放' : `${rankNames[perk.minLevel - 1]}で解放`}</span></p>
-              <p className="perk-detail-body">{perk.detail}</p>
-              {perk.soon && <p className="perk-detail-note">この特典はまだ作っている途中です。できあがったら、いまのランクのままお使いいただけます。</p>}
-              {!unlocked && !perk.soon && <p className="perk-detail-note">{rankNames[perk.minLevel - 1]}（招待{rankThresholds[perk.minLevel - 1]}人）で解放される特典です。</p>}
-            </div>;
-          })()}
-
-          <p className="perk-terms">招待リンク・コードから会員登録した方が対象です。リンクを送るだけでは人数に含まれません。</p>
-          <p className="perk-terms">広告の割引は重複せず、到達ランクの割引率だけが適用されます。{adsFree && <>{campaignUntilLabel()}までは広告掲載料が無料のため、割引は無料期間終了後に適用されます。</>}</p>
-          <p className="perk-terms">特典の内容は、予告なく変更または終了することがあります。ランクは招待して参加した仲間の人数で決まり、下がることはありません。</p>
-        </div>
-      </Modal>}
-
       {/* バナーを押して開く、広告の中身。**オファーの入口は下に置く。**
           上から順に「何の広告か → 出している人 → 行き先 → オファー」。
           見てから決められるようにする。 */}
@@ -3485,7 +3417,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       {modal === 'member' && <Modal title={memberProfile?.displayName ? `${memberProfile.displayName}さん` : '会員のプロフィール'}
         lead="" full iconOnly
         onClose={() => { closeOverlay(); setMemberProfile(null); }}>
-        {renderMemberProfile(memberProfile,memberLoading,memberProfileTab,setMemberProfileTab,true)}
+        {renderMemberProfile(memberProfile,memberLoading,memberProfileTab,setMemberProfileTab)}
       </Modal>}
 
       {/* キャンペーン中は「お支払いは…」と書いたままにしない。実際に無料で出せるのに
@@ -3587,10 +3519,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                             <p className="ad-range-note">延長後の掲載期間　{formatRange(extendRangeStart(ad, extendPreview), extendNewEndDate(ad, extendDays, extendPreview))}（終了日 {formatDay(extendNewEndDate(ad, extendDays, extendPreview))}）</p>
                             <p className="ad-quote">
                               {adsFree && <s>{adTotalPrice(ad.placement, extendDays)}</s>}
-                              <b>{adsFree ? '0円' : adTotalPrice(ad.placement, extendDays, adInfo.discountRate)}</b>
+                              <b>{adsFree ? '0円' : adTotalPrice(ad.placement, extendDays)}</b>
                               <small>{adsFree
                                 ? `${freeCampaign.name}のため、${campaignUntilLabel()}までは延長も無料です`
-                                : <>{adDailyPrice(ad.placement)} × {extendDays}日（税込・1回のみ）{adInfo.discountRate > 0 && `／${adInfo.rank}の${Math.round(adInfo.discountRate * 100)}%OFF適用`}</>}</small>
+                                : <>{adDailyPrice(ad.placement)} × {extendDays}日（税込・1回のみ）</>}</small>
                             </p>
                             <div className="ad-step-actions">
                               <button type="button" className="submit-button" disabled={busy} onClick={() => void saveAdExtend(ad.id)}>{busy ? '処理しています…' : adsFree ? '無料で延長する' : '延長してお支払いへ進む'}</button>
@@ -3610,10 +3542,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                           <p className="ad-range-note">延長後の掲載期間　{formatRange(extendRangeStart(ad, extendPreview), extendNewEndDate(ad, extendDays, extendPreview))}（終了日 {formatDay(extendNewEndDate(ad, extendDays, extendPreview))}）</p>
                           <p className="ad-quote">
                             {adsFree && <s>{adTotalPrice(ad.placement, extendDays)}</s>}
-                            <b>{adsFree ? '0円' : adTotalPrice(ad.placement, extendDays, adInfo.discountRate)}</b>
+                            <b>{adsFree ? '0円' : adTotalPrice(ad.placement, extendDays)}</b>
                             <small>{adsFree
                               ? `${freeCampaign.name}のため、${campaignUntilLabel()}までは延長も無料です`
-                              : <>{adDailyPrice(ad.placement)} × {extendDays}日（税込・1回のみ）{adInfo.discountRate > 0 && `／${adInfo.rank}の${Math.round(adInfo.discountRate * 100)}%OFF適用`}</>}</small>
+                              : <>{adDailyPrice(ad.placement)} × {extendDays}日（税込・1回のみ）</>}</small>
                           </p>
                         </>}
                     <div className="ad-step-actions">
@@ -3711,15 +3643,15 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                     <p className="ad-quote">
                       {/* **ふだんの値段は消さずに残す。** 取り消し線で並べておくと、
                           いくらのものが無料になっているのかが伝わる。 */}
-                      {(adsFree || adInfo.discountRate > 0 || adGiftUse > 0) && <s>{adTotalPrice(adPlacement, adDays)}</s>}
-                      <b>{adsFree || adFreeByGift ? '0円' : adTotalPrice(adPlacement, adChargeDays, adInfo.discountRate)}</b>
+                      {(adsFree || adGiftUse > 0) && <s>{adTotalPrice(adPlacement, adDays)}</s>}
+                      <b>{adsFree || adFreeByGift ? '0円' : adTotalPrice(adPlacement, adChargeDays)}</b>
                       <small>{adsFree
                         ? `${freeCampaign.name}のため、${campaignUntilLabel()}までは掲載料が無料です`
                         : adFreeByGift
                         ? `無料券 ${adGiftUse}日分で、この${adDays}日間はお支払いが要りません`
                         : <>{adDailyPrice(adPlacement)} × {adChargeDays}日（税込・1回のみ）
                           {adGiftUse > 0 && `／無料券 ${adGiftUse}日分を差し引き`}
-                          {adInfo.discountRate > 0 && `／${adInfo.rank}の${Math.round(adInfo.discountRate * 100)}%OFF適用`}</>}</small>
+                          </>}</small>
                     </p>
                     {/* 券を持っている人には、**使うかどうかをその場で選ばせる。**
                         黙って減らすと、まるごと無料にできる日まで取っておきたい人の
@@ -3756,7 +3688,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                         : `／会員全員に${adIndustry ? `（${adIndustry}の方に先に）` : ''}`}</small></dd></div><div><dt>掲載期間</dt><dd>{adStart && formatRange(adStart, adEnd || shiftDate(adStart, adDays - 1))}<small>{adDays}日間</small></dd></div>
                       <div><dt>リンク先</dt><dd>{adDraft.linkUrl ? adDraft.linkUrl.replace(/^https?:\/\//, '') : <em>設定なし</em>}</dd></div>
                       {adGiftUse > 0 && <div><dt>無料券</dt><dd>{adGiftUse}日分を使用<small>{adFreeByGift ? '掲載期間ぶんをすべて無料券でまかないます' : `残り${adChargeDays}日分をお支払いいただきます`}</small></dd></div>}
-                      <div className="ad-check-pay"><dt>お支払い額</dt><dd>{adsFree || adFreeByGift ? '0円' : adTotalPrice(adPlacement, adChargeDays, adInfo.discountRate)}<small>{adsFree ? `${freeCampaign.name}のため無料（${campaignUntilLabel()}まで）` : adFreeByGift ? `無料券 ${adGiftUse}日分を使います` : <>{adDailyPrice(adPlacement)}×{adChargeDays}日{adInfo.discountRate > 0 && `・${adInfo.rank}の${Math.round(adInfo.discountRate * 100)}%OFF`}・税込・1回のみ</>}</small></dd></div>
+                      <div className="ad-check-pay"><dt>お支払い額</dt><dd>{adsFree || adFreeByGift ? '0円' : adTotalPrice(adPlacement, adChargeDays)}<small>{adsFree ? `${freeCampaign.name}のため無料（${campaignUntilLabel()}まで）` : adFreeByGift ? `無料券 ${adGiftUse}日分を使います` : <>{adDailyPrice(adPlacement)}×{adChargeDays}日・税込・1回のみ</>}</small></dd></div>
                     </dl>
                     <div className="ad-step-actions"><button type="button" onClick={() => setAdStep(2)}>戻る</button><button type="button" onClick={() => void saveAdDraft()}>下書き保存</button><button className="submit-button" disabled={busy || !adStart || !periodOpen}>{busy ? '処理しています…' : (adsFree || adFreeByGift) ? '無料で申し込む' : 'お支払いへ進む'}</button></div>
                     <p className="ad-note">{adsFree || adFreeByGift
@@ -3788,7 +3720,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         <div className="detail-author"><Avatar src={selected.authorAvatarUrl} name={selected.authorName} className="member-avatar" /><p><b>{selected.authorName}</b><span>{selected.authorPositionTitle && `${selected.authorPositionTitle}｜`}{selected.authorCompany || '会社名未設定'}</span>{!!selected.authorBusinessArea && <small>{selected.authorBusinessArea}</small>}</p><FacebookLink url={selected.authorFacebookUrl} name={selected.authorName} /></div>
         {selected.mine
           ? <div className="owner-tools">
-              <p className="owner-tools-head"><b>あなたの案件</b><span>{stats.rank}の特典が使えます</span></p>
+              <p className="owner-tools-head"><b>あなたの案件</b><span>編集・管理</span></p>
               <div className="owner-tools-row">
                 <button onClick={() => { const item = myRequests.find((entry) => entry.id === selected.id); setModal(null); if (item) openEditRequest(item); }}>編集する</button>
                 <button disabled={busy || !canExtend(selected)} onClick={() => extendOwnRequest(selected)}>{selected.extendedAt ? '延長ずみ' : `期限を${EXTEND_DAYS}日のばす`}</button>
@@ -3833,7 +3765,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         {openChat.locked
           ? <div className="quota-block">
               <p><b>{openChat.partnerName}さんから、あなたにオファーが届いています。</b></p>
-              <p>届いたオファーの中身とやり取りは、スタンダードプランでご覧いただけます。
+              <p>届いたオファーの中身とやり取りは、有料会員でご覧いただけます。
                 ご自身から出したオファーのやり取りは、無料のままいつでも読めます。</p>
               <button className="submit-button" onClick={() => { setModal(null); setOpenChat(null); goTab('plan'); }}>プランを見る</button>
             </div>
@@ -3935,6 +3867,12 @@ const planRows: { label: string; note?: string; soon?: boolean; value: (plan: Pl
   { label: '会員を探す', note: '業種・エリア', value: (plan) => allows(plan, 'member_search') },
   { label: 'リファラルを送る', note: '知り合いの紹介', value: (plan) => allows(plan, 'introduce') },
   { label: '案件の投稿', value: (plan) => planPostLimit(plan) },
+  { label: '募集期間の延長', note:'1件につき1回',value: plan => canExtendRequest(membershipBenefitLevel(plan,0,false))?`${EXTEND_DAYS}日`:false },
+  { label: '案件本文', value: plan => `${descriptionLimit(membershipBenefitLevel(plan,0,false)).toLocaleString('ja-JP')}文字` },
+  { label: '通知の業種選択', value: plan => `${notifyIndustryLimit(membershipBenefitLevel(plan,0,false))}業種` },
+  { label: '案件の写真', value: plan => `${photoLimit(membershipBenefitLevel(plan,0,false))}枚` },
+  { label: '案件の動画', value: plan => canPostVideo(membershipBenefitLevel(plan,0,false)) },
+  { label: '予算絞り込み', value: plan => canFilterByBudget(membershipBenefitLevel(plan,0,false)) },
   { label: 'オファーを受け取る', note: '中身を読む・返事する', value: (plan) => allows(plan, 'receive_introductions') },
   { label: 'オファーを送る', note: '自社で請け負う', value: (plan) => allows(plan, 'self_offer') },
   // **会話そのものは止めない。回数で切る。** 数えるのは「その月に自分から
@@ -4141,6 +4079,14 @@ function MemberRecommendations({ result, onSettings, onRetry, onOpen }: {
   </section>;
 }
 
+function MemberBusinessCard({profile,mine,onBlocked}:{profile:MemberProfile;mine:boolean;onBlocked:()=>void}){
+ const [open,setOpen]=useState(false),dialog=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{const node=dialog.current;if(!open||!node)return;node.showModal();return()=>{if(node.open)node.close()}},[open]);
+ const icon=<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 13h18M10 12v3h4v-3"/></svg>;
+ const facts=<dl className="profile-business-lines"><div><dt>業種</dt><dd className="profile-business-tags">{profile.industries.length?profile.industries.map(tag=><span key={tag}>{tag}</span>):'未設定'}</dd></div><div><dt>活動エリア</dt><dd>{profile.businessArea||'指定なし'}</dd></div>{!!profile.positionTitle&&<div><dt>役職</dt><dd>{profile.positionTitle}</dd></div>}</dl>;
+ return <section className="profile-business-card" aria-label="事業情報"><div className="profile-business-head"><span className="profile-business-mark">{icon}</span><b>事業情報</b><button type="button" onClick={()=>setOpen(true)} aria-label="事業情報・その他">その他 ›</button></div>{facts}{open&&<dialog ref={dialog} className="profile-business-dialog" aria-label="事業情報・その他" onCancel={e=>{e.preventDefault();setOpen(false)}} onClick={e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)setOpen(false)}}}><div className="profile-business-head"><b>事業情報・その他</b><button autoFocus type="button" onClick={()=>setOpen(false)} aria-label="閉じる">×</button></div><p className="profile-business-identity"><span className="profile-business-mark">{icon}</span><span><b>{profile.company||'会社名なし'}</b><small>{profile.displayName}</small></span></p>{facts}{!!profile.facebookUrl&&<FacebookLink url={profile.facebookUrl} name={profile.displayName}/ >}{!mine&&<MemberSafetyActions memberId={profile.id} memberName={profile.displayName} onBlocked={()=>{setOpen(false);onBlocked()}}/>}</dialog>}</section>
+}
+
 function HomeRequestCard({ need, favorite, onOpen, onFavorite, grid = false }: { need: BoardRequest; favorite: boolean; onOpen: () => void; onFavorite: () => void; grid?: boolean }) {
   const primaryIndustry = need.industryTags[0] || 'その他';
   const primaryGroup = getIndustryGroup(primaryIndustry)?.name ?? 'その他';
@@ -4148,7 +4094,7 @@ function HomeRequestCard({ need, favorite, onOpen, onFavorite, grid = false }: {
     <span className={need.thumbUrl ? 'home-request-cover has-photo' : 'home-request-cover'}>{need.thumbUrl
       ? <img src={need.thumbUrl} alt="" loading="lazy" decoding="async" />
       : <><IndustryIcon group={primaryGroup} /><small>{primaryIndustry}</small></>}</span>
-    <span className="home-request-copy"><small className="home-request-badges"><b className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</b>{isNewPost(need.createdAt) && isOpenRequest(need) && <b className="kind is-new">NEW</b>}<span className={isOpenRequest(need) ? 'home-request-status' : 'home-request-status is-ended'}>{listingCardStatusLabel(need)}</span></small><strong>{need.title}</strong><span>{budgetText(need)}</span><em>{need.authorName}</em></span>
+    <span className="home-request-copy"><small className="home-request-badges"><b className={`kind ${workBadge(need.workIntent).className}`}>{workBadge(need.workIntent).label}</b>{isNewPost(need.createdAt) && isOpenRequest(need) && <b className="kind is-new">NEW</b>}<span className={isOpenRequest(need) ? 'home-request-status' : 'home-request-status is-ended'}>{listingCardStatusLabel(need)}</span></small><strong>{need.title}</strong><span className="home-budget-line">予算：{budgetText(need)}</span><span className="home-industry-line">業種：{need.industryTags.join('・')||'未設定'}</span></span>
   </button></article>;
 }
 
@@ -4219,13 +4165,7 @@ function ThreadIntro({ thread, onProfile, onSubject }: { thread: MessageThread; 
  * 画面に出すプラン名。**管理画面の一覧と同じ言い方にそろえる。**
  * 別々に書くと、また片方だけ直して食い違う。
  */
-function planName(stats: { plan: Plan; adminPlan: boolean; campaignPlan: boolean }) {
-  // キャンペーン中でも名前に添え書きしない。すぐ上にキャンペーンの枠が
-  // 出ていて同じことを2回言うし、名前が長くなると右の「今月の投稿」が
-  // 縦積みに折り返して読めなくなる。
-  if (stats.adminPlan) return `${planCatalog[stats.plan].name}（管理者特典）`;
-  return planCatalog[stats.plan].name;
-}
+function planName(stats: {contractedPlan:Plan;adminPlan:boolean}) { return membershipLabel(stats.contractedPlan,stats.adminPlan); }
 
 /**
  * 投稿の種類。**知らない値でも落とさない。** DBに古い値が残っていても、
@@ -4330,7 +4270,7 @@ function MessageSwipeItem({ thread, pinned, onOpen, onProfile, onPin, onHide, on
           <b>{pinned ? '📌 ' : ''}{thread.partnerName}{thread.partnerCompany && <small>{thread.partnerCompany}</small>}</b>
           {thread.kind!=='dm'&&<em>{thread.kind==='ad'?'広告':'案件'}：{thread.title}</em>}
           <p className={thread.locked ? 'is-locked' : ''}>
-            {thread.locked ? 'スタンダードプランで中身を読めます' : thread.lastBody}</p>
+            {thread.locked ? '有料会員で中身を読めます' : thread.lastBody}</p>
         </button>
         <span className="message-side">
           <time dateTime={thread.lastAt}>{shortDate(thread.lastAt)}</time>

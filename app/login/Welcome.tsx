@@ -14,9 +14,9 @@ const faqItems = [
   { question: 'TASUKIはどんなサービスですか？', answer: '経営者・事業者が、仕事を探す、依頼を投稿する、会員を探す、オファーや紹介を送る、メッセージで相談するといった商談のきっかけをつくれるビジネスマッチングサービスです。' },
   { question: 'アカウント登録に招待コードは必要ですか？', answer: 'このページから登録する場合、招待コードは必要ありません。GoogleまたはLINEで本人確認を済ませると、すぐに利用を開始できます。登録後のログインは、メールに届く6桁の認証コードでも行えます。' },
   { question: '登録後、すぐに利用できますか？', answer: '本人確認を済ませると利用できます。会社名や業種などは、登録後のプロフィール設定で一度だけ入力します。ログインはGoogle、LINE、メールの認証コードから選べます。' },
-  { question: '全機能無料キャンペーンでは何が使えますか？', answer: `${campaignUntil}までは、通常のスタンダードプランで提供するオファーの送受信、新規メッセージ無制限、案件投稿、会員検索などの全機能と広告掲載を無料で利用できます。` },
-  { question: 'キャンペーン終了後、自動で課金されますか？', answer: '自動で有料プランに切り替わることはありません。キャンペーン終了後も無料プランを利用でき、スタンダードを希望する場合だけご自身で申し込みます。' },
-  { question: '無料プランでは何ができますか？', answer: '掲示板の閲覧、会員検索、リファラル、案件投稿、メッセージの返信などを利用できます。はじめての相手への新規メッセージは月3人までです。オファーの送受信はスタンダードで利用できます。' },
+  { question: '全機能無料キャンペーンでは何が使えますか？', answer: `${campaignUntil}までは、通常の有料会員で提供するオファーの送受信、新規メッセージ無制限、案件投稿、会員検索などの全機能と広告掲載を無料で利用できます。` },
+  { question: 'キャンペーン終了後、自動で課金されますか？', answer: '自動で有料プランに切り替わることはありません。キャンペーン終了後も無料プランを利用でき、有料会員を希望する場合だけご自身で申し込みます。' },
+  { question: '無料プランでは何ができますか？', answer: '掲示板の閲覧、会員検索、リファラル、案件投稿、メッセージの返信などを利用できます。はじめての相手への新規メッセージは月3人までです。オファーの送受信は有料会員で利用できます。' },
   { question: 'スマートフォンから利用できますか？', answer: 'はい。スマートフォンのブラウザに合わせた画面で、案件の閲覧や投稿、会員検索、メッセージなどを利用できます。' },
   { question: 'パソコンやネットの操作が苦手でも使えますか？', answer: 'はい。スマートフォンで、見やすい文字と大きなボタンを順番に操作できる画面です。使い方に迷った場合は、お問い合わせ窓口へご相談いただけます。' },
 ];
@@ -162,14 +162,14 @@ export default function Welcome({ children, initialMessage }: { children: ReactN
     <section className="welcome-pricing" id="plans" aria-labelledby="pricing-heading">
       <div className="welcome-section-heading"><p className="welcome-kicker">PLANS &amp; CAMPAIGN</p><h2 id="pricing-heading"><span className="welcome-desktop-only">使い方を見てから、<br />プランを選べます。</span><span className="welcome-mobile-only">まずは無料で始められます。</span></h2><p className="welcome-desktop-only">登録前にサービスの中身を確認できるから、自分の仕事に合うかを判断してから始められます。</p></div>
       {campaignActive && <div className="welcome-pricing-campaign">
-        <div><span>{campaignUntil}まで</span><h3><span className="welcome-desktop-only">期間中は、全機能を完全無料で。</span><span className="welcome-mobile-only">全機能 0円</span></h3><p className="welcome-desktop-only">通常はスタンダードで利用できる機能に加え、広告掲載料も0円。お申し込みもお支払いも必要ありません。</p></div>
+        <div><span>{campaignUntil}まで</span><h3><span className="welcome-desktop-only">期間中は、全機能を完全無料で。</span><span className="welcome-mobile-only">全機能 0円</span></h3><p className="welcome-desktop-only">通常は有料会員で利用できる機能に加え、広告掲載料も0円。お申し込みもお支払いも必要ありません。</p></div>
         <div className="welcome-campaign-price"><small>通常 月額</small><s>{planCatalog.standard.monthlyYen.toLocaleString('ja-JP')}円</s><strong>0<em>円</em></strong><b>自動課金なし</b></div>
         <ul><li><WelcomeIcon name="check" />オファーの送受信</li><li><WelcomeIcon name="check" />新規メッセージ無制限</li><li><WelcomeIcon name="check" />案件投稿・会員検索</li><li><WelcomeIcon name="check" />バナー・掲示板上位広告</li></ul>
       </div>}
       <div className="welcome-plan-table-wrap">
         <table className="welcome-plan-table">
           <caption>プランでできること</caption>
-          <thead><tr><th scope="col">できること</th><th scope="col">無料</th><th scope="col" className="is-standard">スタンダード{campaignActive && <em>期間中無料</em>}</th></tr></thead>
+          <thead><tr><th scope="col">できること</th><th scope="col">無料会員</th><th scope="col" className="is-standard">有料会員{campaignActive && <em>期間中無料</em>}</th></tr></thead>
           <tbody>
             <tr><th scope="row"><b>掲示板を見る</b></th><td><span aria-label="使えます">○</span></td><td className="is-standard"><span aria-label="使えます">○</span></td></tr>
             <tr><th scope="row"><b>会員を探す</b><small>業種・エリア</small></th><td><span aria-label="使えます">○</span></td><td className="is-standard"><span aria-label="使えます">○</span></td></tr>
@@ -178,12 +178,18 @@ export default function Welcome({ children, initialMessage }: { children: ReactN
             <tr><th scope="row"><b>オファーを受け取る</b><small>中身を読む・返事する</small></th><td className="is-no"><span aria-label="使えません">×</span></td><td className="is-standard"><span aria-label="使えます">○</span></td></tr>
             <tr><th scope="row"><b>オファーを送る</b><small>自社で請け負う</small></th><td className="is-no"><span aria-label="使えません">×</span></td><td className="is-standard"><span aria-label="使えます">○</span></td></tr>
             <tr><th scope="row"><b>メッセージを送る</b><small>はじめての相手へ</small></th><td><em>月3人まで</em></td><td className="is-standard"><em>何人でも</em></td></tr>
+            <tr><th scope="row"><b>募集期間の延長</b></th><td><em>—</em></td><td className="is-standard"><em>14日・1回</em></td></tr>
+            <tr><th scope="row"><b>案件本文</b></th><td><em>600文字</em></td><td className="is-standard"><em>20,000文字</em></td></tr>
+            <tr><th scope="row"><b>おすすめ業種</b></th><td><em>6業種</em></td><td className="is-standard"><em>10業種</em></td></tr>
+            <tr><th scope="row"><b>案件の写真</b></th><td><em>1枚</em></td><td className="is-standard"><em>5枚</em></td></tr>
+            <tr><th scope="row"><b>案件の動画</b></th><td><em>—</em></td><td className="is-standard"><em>利用可能</em></td></tr>
+            <tr><th scope="row"><b>予算絞り込み</b></th><td><em>—</em></td><td className="is-standard"><em>利用可能</em></td></tr>
             <tr><th scope="row"><b>メッセージの返事</b><small>一度話した相手へ</small></th><td><span aria-label="使えます">○</span></td><td className="is-standard"><span aria-label="使えます">○</span></td></tr>
           </tbody>
           <tfoot><tr><th scope="row"><b>通常料金</b><small>キャンペーン終了後</small></th><td><strong>0<small>円 / 月</small></strong></td><td className="is-standard"><strong>{planCatalog.standard.monthlyYen.toLocaleString('ja-JP')}<small>円 / 月</small></strong><small className="welcome-plan-yearly">年払い {yearlyYen('standard').toLocaleString('ja-JP')}円<br />（{YEARLY_DISCOUNT * 100}%OFF）</small></td></tr></tfoot>
         </table>
       </div>
-      <p className="welcome-pricing-note">キャンペーン終了後、自動で有料プランへ切り替わることはありません。スタンダードの継続を希望する場合だけ、ご自身でお申し込みいただきます。</p>
+      <p className="welcome-pricing-note">キャンペーン終了後、自動で有料プランへ切り替わることはありません。有料会員の継続を希望する場合だけ、ご自身でお申し込みいただきます。</p>
     </section>
     <section className="welcome-faq" aria-labelledby="faq-heading">
       <div className="welcome-section-heading"><p className="welcome-kicker">FAQ</p><h2 id="faq-heading">よくある質問</h2><p className="welcome-desktop-only">登録や料金、利用方法についての疑問にお答えします。</p></div>

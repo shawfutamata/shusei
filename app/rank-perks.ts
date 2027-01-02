@@ -59,14 +59,7 @@ export const rankPerks: RankPerk[] = [
     key: 'budget', label: '予算での絞り込み', minLevel: 3,
     detail: '仕事の掲示板を、その案件の予算で絞り込めます。年商が大きくても案件の予算が小さければ意味がないので、物差しは会社の規模ではなく予算にしてあります。',
   },
-  {
-    key: 'ad-off-10', label: '広告が10%OFF', minLevel: 3, webOnly: true,
-    detail: '広告の出稿料が1割引きになります。バナーも掲示板の上位も、期間にかかわらず引かれます。',
-  },
-  {
-    key: 'ad-off-30', label: '広告が30%OFF', minLevel: 4, webOnly: true,
-    detail: '広告の出稿料が3割引きになります。10%OFFとは重ねず、3割引きのほうが適用されます。',
-  },
+
 ];
 
 /** アプリに出してよい特典だけ。金額に触れるものは外す。 */
@@ -129,11 +122,8 @@ export function canFilterByBudget(level: number) {
  * 広告の割引率。**重ねない。** 上のランクのほうだけが効く。
  * 金額の計算はサーバー（app/api/ads/checkout）でこの値を使う。
  */
-export function adDiscountRate(level: number) {
-  if (level >= 4) return 0.3;
-  if (level >= 3) return 0.1;
-  return 0;
-}
+/** Legacy API compatibility: membership status no longer discounts advertising. */
+export function adDiscountRate(_level: number) { return 0; }
 
 /** 何日先まで広告を申し込めるか。ランクでは変えない。 */
 export const AD_DAYS_AHEAD_ALL = 60;

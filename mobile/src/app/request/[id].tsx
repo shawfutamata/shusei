@@ -1,3 +1,4 @@
+import { membershipFeatures } from '@/lib/membership-plan';
 import * as Clipboard from 'expo-clipboard';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -32,7 +33,7 @@ export default function RequestDetailScreen() {
   const current = item;
   const favorite = board.favoriteIds.includes(current.id);
   const intent = workIntentOptions[workIntentFor(current.workIntent)];
-  const canExtend = (board.stats?.level ?? 1) >= 2 && isOpenRequest(current) && !current.extendedAt && !isUnlimitedListingDeadline(current.deadline);
+  const canExtend = membershipFeatures({level:board.stats?.level??1,paid:board.stats?.paid??false}).canExtend && isOpenRequest(current) && !current.extendedAt && !isUnlimitedListingDeadline(current.deadline);
   function extend() {
     requestApi.extend(current.id).then(() => { Alert.alert('延長しました', '期限を2週間延ばしました。'); void board.refresh(); }).catch((error) => Alert.alert('延長できませんでした', error instanceof Error ? error.message : ''));
   }
@@ -87,7 +88,6 @@ export default function RequestDetailScreen() {
       {current.sample ? <Text style={styles.meta}>これは掲示板の見本です。実在の会員の投稿ではないので、オファーは送れません。</Text> : !current.mine && <PrimaryButton label="この人にオファーする" onPress={() => router.push({ pathname: '/offer', params: { requestId: current.id } })} />}
       {current.mine && <>
         <Text style={styles.name}>あなたの案件</Text>
-        <Text style={styles.meta}>{board.stats?.rank ?? ''}の特典が使えます</Text>
         <PrimaryButton label="編集する" onPress={() => router.push({ pathname: '/edit-request', params: { id: current.id } })} />
         {canExtend && <PrimaryButton label="期限を14日のばす" onPress={extend} />}
         {current.extendedAt ? <Text style={styles.meta}>延長ずみ</Text> : null}

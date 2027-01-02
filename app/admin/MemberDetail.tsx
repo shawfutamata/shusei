@@ -99,9 +99,9 @@ export default function MemberDetail({ memberId, isSelf = false, onClose }: { me
             </div>
             <ul className="mdetail-chips">
               <li className={detail.canUse ? 'is-on' : 'is-off'}>{detail.canUse ? '利用中' : '停止中'}</li>
-              <li className="is-rank">{detail.rank}</li>
-              <li className={detail.plan === 'standard' ? 'is-paid' : ''}>
-                {detail.plan === 'standard' ? 'スタンダード' : '無料'}
+
+              <li className={detail.planSource === 'contract' ? 'is-paid' : ''}>
+                {detail.planSource === 'contract' ? '有料会員' : '無料会員'}
                 <em>{planWhy[detail.planSource]}</em>
               </li>
             </ul>
@@ -139,7 +139,7 @@ export default function MemberDetail({ memberId, isSelf = false, onClose }: { me
               note={`うち人の紹介 ${detail.offers.referral}件`} />
             <Tile label="届いたオファー" value={detail.offers.received} unit="件" note="自分の案件へ" />
             <Tile label="招待して参加" value={detail.inviteCount} unit="人"
-              note={detail.level < 4 ? `あと${nextRankGap(detail.inviteCount)}人で次のランク` : '最上位'} />
+              />
           </ul>
           <ul className="mdetail-tiles is-thin">
             <Tile label="メッセージの相手" value={detail.messages.threads} unit="人" />
@@ -375,13 +375,6 @@ const categoryNames: Record<string, string> = {
 const adStatus: Record<string, string> = {
   active: '掲載中', reserved: 'お支払い待ち', stopped: '停止', finished: '終了',
 };
-
-/** ランクが上がるまであと何人か。しきい値は app/rank-perks.ts と同じ。 */
-function nextRankGap(inviteCount: number) {
-  const thresholds = [10, 30, 50];
-  const next = thresholds.find((threshold) => inviteCount < threshold);
-  return next ? next - inviteCount : 0;
-}
 
 function dayLabel(value: string) {
   return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10).replace(/-/g, '/') : '';

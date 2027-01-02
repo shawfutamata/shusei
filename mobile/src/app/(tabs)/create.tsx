@@ -1,3 +1,4 @@
+import { membershipFeatures } from '@/lib/membership-plan';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
@@ -12,7 +13,7 @@ import { workIntentFor } from '@/lib/board-view';
 export default function CreateScreen() {
   const board = useBoard();
   const limited = requestQuotaReached(board.stats);
-  const photoLimit = (board.stats?.level ?? 1) >= 3 ? 5 : 1;
+  const photoLimit = membershipFeatures({level:board.stats?.level??1,paid:board.stats?.paid??false}).photoLimit;
   const { draftId } = useLocalSearchParams<{ draftId?: string }>();
   const [draftInitial, setDraftInitial] = useState<Partial<RequestDraft> | undefined>();
   useEffect(() => {

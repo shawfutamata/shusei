@@ -5,8 +5,8 @@ import { AD_MIN_DAYS, DEFAULT_PLACEMENT, isAdPlacement, placementName } from '@/
 import { industryGroups } from '@/app/industry-options';
 import { adSlotTotalYen } from '@/app/plan-catalog';
 import { adsFreeNow, freeCampaign } from '@/app/campaign';
-import { activateAdSlot, availableAdGiftDays, canBuyAdSlot, commitAdGiftDays, getMemberRank, getStripeLink, holdAdGiftDays, releaseAdSlot, reserveAdSlot, saveAdSlotSession, saveStripeCustomer, shiftDate } from '@/db/data';
-import { AD_DAYS_AHEAD_ALL, AD_MAX_DAYS_ALL, adDiscountRate } from '@/app/rank-perks';
+import { activateAdSlot, availableAdGiftDays, canBuyAdSlot, commitAdGiftDays, getStripeLink, holdAdGiftDays, releaseAdSlot, reserveAdSlot, saveAdSlotSession, saveStripeCustomer, shiftDate } from '@/db/data';
+import { AD_DAYS_AHEAD_ALL, AD_MAX_DAYS_ALL } from '@/app/rank-perks';
 import { readAdContent } from '@/app/ad-upload';
 
 // **Web専用**。トップバナーの出稿枠を1ヶ月ぶん買う。
@@ -25,9 +25,8 @@ export async function POST(request: Request) {
   // 券は当たった時点で約束したものなので、こちらの設定を理由に使えないのは筋が違う。
   const payable = adSlotConfigured();
 
-  const { level } = await getMemberRank(gate.user.userId);
   if (!canBuyAdSlot()) {
-    return NextResponse.json({ error: '出稿枠は上位ランクの方の特典です。オファーを重ねてランクが上がるとお申し込みいただけます。' }, { status: 403 });
+    return NextResponse.json({ error: '現在、この掲載枠をご利用いただけません。' }, { status: 403 });
   }
 
   // タイトル・説明文・リンク・画像・期間を1回で受け取る。買ってから
@@ -73,7 +72,7 @@ export async function POST(request: Request) {
   const chargeDays = days - giftDays;
   // 請求額はここで1回だけ出して、以降はこの値を使い回す。
   // **0円になったら Stripe は通さない**（0円の明細は受け付けられない）。
-  const chargeYen = adsFree ? 0 : adSlotTotalYen(placement, chargeDays, adDiscountRate(level));
+  const chargeYen = adsFree ? 0 : adSlotTotalYen(placement, chargeDays);
   const free = chargeYen <= 0;
 
   // 先に枠を押さえる。早い者勝ちなので、決済画面を開く前に取り合いを終わらせる。

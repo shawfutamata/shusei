@@ -1,3 +1,4 @@
+import { membershipFeatures } from '@/lib/membership-plan';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as ImageManipulator from 'expo-image-manipulator';
@@ -31,7 +32,7 @@ export default function ProfileEditScreen() {
   const [industryError, setIndustryError] = useState({ industries: '', notifyIndustries: '' });
   const [busy, setBusy] = useState(false);
   if (!form && incoming) setForm(incoming);
-  const limit = (board.stats?.level ?? 1) >= 2 ? 10 : 6;
+  const limit=membershipFeatures({level:board.stats?.level??1,paid:board.stats?.paid??false}).recommendedIndustryLimit;
 
   function patch(partial: Partial<ProfileDraft>) { setForm((current) => current ? { ...current, ...partial } : current); }
   type IndustryField = 'industries' | 'notifyIndustries';

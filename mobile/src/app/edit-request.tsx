@@ -1,3 +1,4 @@
+import { membershipFeatures } from '@/lib/membership-plan';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
@@ -23,7 +24,7 @@ export default function EditRequestScreen() {
       .catch((cause) => { if (alive) setResult({ key, item: null, error: cause instanceof Error ? cause.message : '案件を読み込めませんでした。' }); });
     return () => { alive = false; };
   }, [id, key]);
-  const photoLimit = (board.stats?.level ?? 1) >= 3 ? 5 : 1;
+  const photoLimit = membershipFeatures({level:board.stats?.level??1,paid:board.stats?.paid??false}).photoLimit;
   const initial: Partial<RequestDraft> | undefined = item ? {
     intent: workIntentFor(item.workIntent),
     title: item.title,

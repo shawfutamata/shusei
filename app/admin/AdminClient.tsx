@@ -6,7 +6,6 @@ import type { AdminDeletionRequest, AdminMemberReport } from '@/db/moderation';
 import type { MeetingSummary } from '@/db/meetings';
 import type { BackupEntry } from '@/db/backup';
 import { placementName } from '@/app/ad-options';
-import { rankNames } from '@/app/rank-perks';
 import BrandMark from '@/app/BrandMark';
 import { memberNoLabel } from '@/app/brand';
 import { BarList, TrendChart } from './Charts';
@@ -162,7 +161,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
       <span>{member.company || '会社名なし'}</span><span>{member.email}</span>
     </p>
     <p className="admin-meta">
-      <span>プラン {member.plan === 'standard' ? 'スタンダード' : '無料'}{planWhy[member.planSource]}</span>
+      <span>プラン {member.planSource === 'contract' ? '有料会員' : '無料会員'}{planWhy[member.planSource]}</span>
       <span>オファー {member.introCount}件</span>
       <span>投稿 {member.requestCount}件</span>
       <span>{member.createdAt.slice(0, 10).replace(/-/g, '/')} 登録</span>
@@ -352,16 +351,9 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
 
       <section className="viz-card">
         <div className="viz-card-head">
-          <div><h2>ランク別の会員数</h2>
-            <p className="viz-lead">ランクは<b>招待して参加した仲間の人数</b>で上がります。上に行くほど、場そのものを大きくした人です。</p></div>
+          <div><h2>会員プラン別の人数</h2><p className="viz-lead">課金している会員と、それ以外を表示します。期間限定の特典・運営の付与は課金契約に含めません。</p></div>
         </div>
-        <div className="admin-ranks">{rankNames.map((name, index) => {
-          const count = summary.rankCounts[index] ?? 0;
-          return <div key={name} className={`admin-rank-box rank-${index + 1}`}>
-            <p>{name}</p><b>{yen0(count)}<small>人</small></b>
-            <span>{summary.members ? Math.round((count / summary.members) * 1000) / 10 : 0}%</span>
-          </div>;
-        })}</div>
+        <div className="admin-ranks">{[{name:'無料会員',count:Math.max(0,summary.members-summary.paidMembers)},{name:'有料会員',count:summary.paidMembers}].map(row=><div key={row.name} className="admin-rank-box"><p>{row.name}</p><b>{yen0(row.count)}<small>人</small></b><span>{summary.members?Math.round(row.count/summary.members*1000)/10:0}%</span></div>)}</div>
       </section>
 
       <div className="admin-columns">

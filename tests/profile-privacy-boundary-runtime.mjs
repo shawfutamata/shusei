@@ -24,7 +24,7 @@ try{
   assert.equal(stats.memberId,m.id);assert.equal(stats.memberNo,m.no);assert.equal(stats.inviteCount,m.invite);assert.equal(stats.introCount,m.intro);assert.equal(stats.dealCount,m.deal);
   const profile=await getJSON('/api/members/'+other.id,m.id);
   assert.equal(profile.id,other.id);
-  for(const key of ['inviteCount','points','nextRankAt','memberNo','memberNumber','inviteCode','dealCount','receivedIntroCount','email','plan','annualRevenueBand','notifyIndustries','membershipPeriodEnd'])assert.ok(!(key in profile),key);
+  for(const key of ['inviteCount','points','nextRankAt','memberNo','memberNumber','inviteCode','dealCount','receivedIntroCount','email','plan','contractedPlan','paid','adminPlan','bonusPlan','campaignPlan','annualRevenueBand','notifyIndustries','membershipPeriodEnd'])assert.ok(!(key in profile),key);
   for(const sentinel of [other.no,other.points,other.deal])assert.ok(!JSON.stringify(profile).includes(String(sentinel)));
   // rank/level/introCount は旧APIで全会員に返る。今回の候補でAPIを変更してはいない。
   assert.equal(profile.introCount,other.intro);

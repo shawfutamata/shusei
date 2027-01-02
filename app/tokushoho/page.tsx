@@ -15,7 +15,7 @@ export default function TokushohoPage() {
     ['電話番号', company.phone || <LegalTodo label="電話番号" />],
     ['お問い合わせ', <>{company.email}<br />{company.hours}<br />お問い合わせはメールにて承ります。お電話をご希望の場合は、上記の電話番号へご連絡ください。</>],
     ['販売価格', <>
-      スタンダード：{planPrice('standard')}（税込）／{planPrice('standard', 'year')}（税込）<br />
+      有料会員：{planPrice('standard')}（税込）／{planPrice('standard', 'year')}（税込）<br />
       広告の出稿枠：画面上部のバナー 1日 {adDailyPrice('banner')}／仕事の掲示板の上位 1日 {adDailyPrice('list')}（いずれも税込・1枠あたり）<br />
       無料プランは料金がかかりません。
     </>],
@@ -47,7 +47,7 @@ export default function TokushohoPage() {
     <LegalSection
       heading="価格の内訳"
       body={[
-        `年払いは、月払いの12か月分から20%を割り引いた金額です。スタンダードは月あたり ${Math.round(yearlyYen('standard') / 12).toLocaleString('ja-JP')}円になります。`,
+        `年払いは、月払いの12か月分から20%を割り引いた金額です。有料会員は月あたり ${Math.round(yearlyYen('standard') / 12).toLocaleString('ja-JP')}円になります。`,
         '広告の出稿枠は、1回きりのお支払いです。掲載期間はお申し込み時に2日から30日の範囲でお選びいただき、自動更新はありません。枠数には限りがあり、お申し込み順に確定します。',
         `無料プラン（${planCatalog.free.summary}）は、お申し込みや料金のお支払いなくご利用いただけます。`,
       ]}

@@ -1,3 +1,4 @@
+import { membershipFeatures } from '@/lib/membership-plan';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -47,20 +48,21 @@ export default function SearchScreen() {
     setIndustry(requestedIndustry);
   }
 
+  const canBudget=membershipFeatures({level:board.stats?.level??1,paid:board.stats?.paid??false}).canFilterBudget;
+  const effectiveBudget=canBudget?budget:'all';
   const filtered = useMemo(() => {
-    const next = filterBoard(board.requests, { status, intent, budget, area, industry });
+    const next = filterBoard(board.requests, { status, intent, budget:effectiveBudget, area, industry });
     return {
       ...next,
       shown: rankKeywordMatches(next.shown.filter((item) => matchesRequestKeyword(item, requestKeyword)), requestKeyword),
       statusMatched: next.statusMatched.filter((item) => matchesRequestKeyword(item, requestKeyword)),
     };
-  }, [area, board.requests, budget, industry, intent, requestKeyword, status]);
+  }, [area, board.requests, effectiveBudget, industry, intent, requestKeyword, status]);
   const listAds = useMemo(
     () => pickListAds(board.ads, [...(board.stats?.industries ?? []), ...(board.stats?.notifyIndustries ?? [])], industry),
     [board.ads, board.stats?.industries, board.stats?.notifyIndustries, industry],
   );
-  const canBudget = (board.stats?.level ?? 1) >= 3;
-  const activeFilters = [status !== 'open', area !== 'all', industry !== 'all', budget !== 'all', requestKeyword.trim() !== ''].filter(Boolean).length;
+  const activeFilters = [status !== 'open', area !== 'all', industry !== 'all', effectiveBudget !== 'all', requestKeyword.trim() !== ''].filter(Boolean).length;
   const memberFilterCount = [keyword.trim() !== '', prefecture !== 'all', memberIndustry !== 'all'].filter(Boolean).length;
   const memberGroup = getIndustryGroup(memberIndustry);
 
@@ -119,7 +121,7 @@ export default function SearchScreen() {
               <Text style={styles.memberName}>{member.displayName}{member.mine ? '（あなた）' : ''}</Text>
               <Text style={styles.memberMeta}>{[member.positionTitle, member.company || '会社名未設定'].filter(Boolean).join('｜')}</Text>
               <Text style={styles.memberMeta}>{[...member.industries, member.businessArea].filter(Boolean).join('  ')}</Text>
-              <Text style={styles.memberMeta}>{member.rank}{member.openRequests > 0 ? `　案件 ${member.openRequests}件` : ''}</Text>
+              <Text style={styles.memberMeta}>{member.openRequests > 0 ? `案件 ${member.openRequests}件` : '案件 0件'}</Text>
               </View>
             </Pressable>
             {!member.mine && <Pressable style={styles.message} onPress={() => router.push({ pathname: '/thread', params: { chat: `dm:${member.id}`, name: member.displayName } })}><Text style={styles.messageText}>メッセージを送る</Text></Pressable>}
@@ -137,7 +139,7 @@ export default function SearchScreen() {
           <ChoicePicker label="募集状況" value={status} onChange={(value) => setStatus(value as typeof status)} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集終了' }, { value: 'all', label: 'すべて' }]} />
           <ChoicePicker label="エリア" value={area} onChange={setArea} options={areaOptions} />
           <ChoicePicker label="業種" value={childGroup && industry !== 'all' ? childGroup.name : industry} onChange={setIndustry} options={industryOptions} />
-          <ChoicePicker label={canBudget ? '案件の予算' : '案件の予算（PLATINUMから）'} value={canBudget ? budget : 'all'} onChange={(value) => { if (canBudget) setBudget(value); }} options={[{ value: 'all', label: 'すべての予算' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
+          <ChoicePicker label={canBudget ? '案件の予算' : '案件の予算（有料会員向け）'} value={canBudget ? budget : 'all'} onChange={(value) => { if (canBudget) setBudget(value); }} options={[{ value: 'all', label: 'すべての予算' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
         </>}
         {industry !== 'all' && childGroup && (
           <View style={styles.wrapRow}>

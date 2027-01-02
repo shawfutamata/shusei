@@ -1,6 +1,7 @@
 // Web の掲示板（app/BoardClient.tsx）と同じ見分け方。
 // 一覧やバッジは「仕事を出す／仕事を探す」。投稿フォームだけ発注・受注を添える。
 // 保存値の category は変えない。
+import { membershipFeatures } from './membership-plan';
 import { areaMatchesPrefecture, areaMatchesRegion } from '../constants/areas';
 import { budgetBands } from '../constants/budget-options';
 import { getIndustryGroup, matchesIndustry } from '../constants/industries';
@@ -165,6 +166,7 @@ export function placementName(placement: string) {
 
 export { adSlotRemainLabel } from './ad-slot-remain';
 
+// 旧テスト・クライアント契約との互換のため残す。新しい会員UIは contractedMembershipLabel を使う。
 export function planLabel(plan: string, campaign: boolean) {
   if (campaign || plan === 'standard') return 'スタンダード';
   return '無料';
@@ -224,17 +226,17 @@ export function campaignUntilLabel(until: string) {
 }
 
 export function descriptionLimit(level: number) {
-  return level >= 2 ? 20000 : 600;
+  return membershipFeatures({level,paid:false}).descriptionLimit;
 }
 
 export const PHOTO_LIMIT_TOP = 5;
 
 export function photoLimit(level: number) {
-  return level >= 3 ? PHOTO_LIMIT_TOP : 1;
+  return membershipFeatures({level,paid:false}).photoLimit;
 }
 
 export function canPostVideo(level: number) {
-  return level >= 3;
+  return membershipFeatures({level,paid:false}).canPostVideo;
 }
 
 export function adTone(ad: { status: string; startDate: string; endDate: string; title: string }, today = new Date().toISOString().slice(0, 10)) {

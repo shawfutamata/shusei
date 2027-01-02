@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireActiveMember } from '@/app/app-auth';
 import { adCalendar, canBuyAdSlot, getMemberRank, listAdGifts, listMemberAds } from '@/db/data';
 import { AD_DESCRIPTION_MAX, AD_TITLE_MAX, adPlacements } from '@/app/ad-options';
-import { AD_DAYS_AHEAD_ALL, AD_MAX_DAYS_ALL, adDiscountRate } from '@/app/rank-perks';
+import { AD_DAYS_AHEAD_ALL, AD_MAX_DAYS_ALL } from '@/app/rank-perks';
 import { adSlotConfigured } from '@/app/stripe';
 
 // **Web専用**。掲載できる日のカレンダーと、自分が持っている枠を返す。
@@ -26,7 +26,7 @@ export async function GET() {
     eligible,
     level,
     rank,
-    discountRate: adDiscountRate(level),
+    discountRate: 0,
     titleMax: AD_TITLE_MAX,
     descriptionMax: AD_DESCRIPTION_MAX,
     // 出せる場所と、それぞれの枠数。

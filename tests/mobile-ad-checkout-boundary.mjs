@@ -8,7 +8,7 @@ const { outputFiles } = await build({
   entryPoints: ['app/api/ads/checkout/route.ts'], bundle: false, write: false, format: 'cjs', platform: 'node',
 });
 
-function fixture({ mobile, campaign, blocked = false }) {
+function fixture({ mobile, campaign, blocked = false, paid = false }) {
   const calls = [];
   const capture = (name, result) => (...args) => { calls.push([name, ...args]); return result; };
   const noStripe = () => { throw new Error('Stripe must never be used by this fixture'); };
@@ -18,19 +18,19 @@ function fixture({ mobile, campaign, blocked = false }) {
       requireActiveMember: async () => blocked ? { response: Response.json({ error: 'not signed in' }, { status: 401 }) } : { user: { userId: 'fixture' } },
       getMobileBearerToken: async () => mobile ? 'synthetic' : '',
     },
-    '@/app/stripe': { adSlotConfigured: () => true, stripeClient: noStripe },
-    '@/app/ad-options': { AD_MIN_DAYS: 1, DEFAULT_PLACEMENT: 'banner', isAdPlacement: value => value === 'banner' },
+    '@/app/stripe': { adSlotConfigured: () => true, stripeClient: paid?()=>({checkout:{sessions:{create:capture('stripe checkout',{id:'synthetic-session',url:'https://fixture.invalid/checkout'})}}}):noStripe },
+    '@/app/ad-options': { AD_MIN_DAYS: 1, DEFAULT_PLACEMENT: 'banner', isAdPlacement: value => value === 'banner', placementName:()=> 'バナー' },
     '@/app/industry-options': { industryGroups: [] },
-    '@/app/plan-catalog': { adSlotTotalYen: (_placement, chargeDays) => chargeDays * 1000 },
+    '@/app/plan-catalog': { adSlotTotalYen: (...args) => {assert.equal(args.length,2);return args[1]*350} },
     '@/app/campaign': { adsFreeNow: () => campaign, freeCampaign: { name: 'Fixture campaign' } },
     '@/app/rank-perks': { AD_DAYS_AHEAD_ALL: 30, AD_MAX_DAYS_ALL: 30, adDiscountRate: () => 0 },
     '@/app/ad-upload': { readAdContent: capture('readAdContent', { content: { title: 'Fixture ad' } }) },
     '@/db/data': {
       getMemberRank: capture('getMemberRank', { level: 1 }), canBuyAdSlot: () => true,
-      availableAdGiftDays: capture('gift', 1), holdAdGiftDays: capture('hold', 1),
+      availableAdGiftDays: capture('gift', paid?0:1), holdAdGiftDays: capture('hold', 1),
       reserveAdSlot: capture('reserve', { id: 'synthetic-ad', endDate: new Date().toISOString().slice(0, 10) }),
       activateAdSlot: capture('activate'), commitAdGiftDays: capture('gift commit'),
-      shiftDate: (today) => today,
+      shiftDate: (today) => today, getStripeLink:capture('stripe link',{customerId:'synthetic-customer',email:'fixture@example.test'}),saveAdSlotSession:capture('save session'),releaseAdSlot:async()=>undefined,
     },
   };
   const exports = {};
@@ -60,7 +60,7 @@ test('無料受付中のアプリは既存の掲載を維持し、券を消費�
   const response = await f.run();
   assert.equal(response.status, 200);
   assert.equal((await response.json()).free, true);
-  assert.deepEqual(f.calls.map(([name]) => name), ['getMemberRank', 'readAdContent', 'reserve', 'activate', 'gift commit']);
+  assert.deepEqual(f.calls.map(([name]) => name), ['readAdContent', 'reserve', 'activate', 'gift commit']);
   assert.deepEqual(f.calls.find(([name]) => name === 'reserve').slice(-2), [0, 0]);
 });
 
@@ -72,3 +72,5 @@ test('元の認証を維持し、Webの既存の券による掲載を変えな�
   assert.equal((await (await web.run()).json()).free, true);
   assert.ok(web.calls.some(([name]) => name === 'hold'));
 });
+
+test('キャンペーン終了後のWeb通常掲載は割引なし、枠・模擬決済の額が一致する',async()=>{const f=fixture({mobile:false,campaign:false,paid:true});assert.equal((await f.run()).status,200);assert.equal(f.calls.find(x=>x[0]==='reserve').at(-2),350);assert.equal(f.calls.find(x=>x[0]==='stripe checkout')[1].line_items[0].price_data.unit_amount,350);assert.ok(!f.calls.some(x=>x[0]==='getMemberRank'));});

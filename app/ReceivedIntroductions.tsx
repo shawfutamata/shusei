@@ -69,7 +69,7 @@ export default function ReceivedIntroductions({ onUpgrade }: { onUpgrade?: () =>
         <div className={`received-summary${lockedCount ? ' is-locked' : ''}`}>
           <span><b>{received.length}</b><small>届いたオファー</small></span>
           {lockedCount
-            ? <p>スタンダードプランにすると、<b>オファーを受け取ることができます</b>。</p>
+            ? <p>有料会員にすると、<b>オファーを受け取ることができます</b>。</p>
             : <p>オファーされた人と、送ってくれた方からのメッセージを確認できます。そのままやり取りもできます。</p>}
           {lockedCount ? <button className="received-upgrade" onClick={onUpgrade}>プランを見る</button> : null}
         </div>
@@ -97,7 +97,7 @@ export default function ReceivedIntroductions({ onUpgrade }: { onUpgrade?: () =>
                 <div>{peekRows(item.id).map((row, index) => <i key={index} style={{ width: `${row}%` }} />)}</div>
               </div>
               <p className="locked-lead"><LockMark /><b>いまのプランでは、この中身を開けません。</b></p>
-              <p>どなたが、どんな理由でオファーしてくださったのか。スタンダードプランにすると読めて、そのまま返事もできます。</p>
+              <p>どなたが、どんな理由でオファーしてくださったのか。有料会員にすると読めて、そのまま返事もできます。</p>
               <button className="received-upgrade" onClick={onUpgrade}>プランを見る</button>
             </div> : <div className="received-detail">
               <dl>
