@@ -6,7 +6,7 @@ import { RemoteImage } from '@/components/remote-image';
 import { AppColors as C } from '@/constants/app';
 import { FeatureCard } from '@/components/social-features';
 import { SocialCard } from '@/components/social-feed';
-import { articleLine,articleParts,articleRequestId,bodyLines,imageAtLine,safeArticleUrl } from '@/lib/feature-article';
+import { articleLine,articleParts,articleRequestId,bodyLines,imageAtLine,safeArticleUrl,type FeatureBodyImage } from '@/lib/feature-article';
 import { socialApi, type SocialFeature, type SocialPost, type FeaturedMember } from '@/lib/social';
 
 export default function FeaturesScreen(){
@@ -27,10 +27,15 @@ export default function FeaturesScreen(){
   </Screen>;
 }
 
+function ExternalArticleImage({image,onSource}:{image:FeatureBodyImage;onSource:(url:string)=>void}){
+ const [loaded,setLoaded]=useState(false),[failed,setFailed]=useState(false);
+ const source=safeArticleUrl(image.sourceUrl);
+ return <View style={{gap:5,marginVertical:8}}>{!!image.imageUrl&&!failed&&<RemoteImage path={image.imageUrl} cachePolicy="none" contentFit="contain" style={{width:'100%',aspectRatio:1.35,backgroundColor:'#f1f4f8',borderRadius:8}} alt={image.caption||'特集記事の画像'} onLoad={()=>setLoaded(true)} onError={()=>{setLoaded(false);setFailed(true)}}/>}{(!image.imageUrl||!loaded)&&!!source&&<Text style={s.link} onPress={()=>onSource(source)}>出典を見る ↗</Text>}</View>
+}
 function ArticleBody({feature}:{feature:SocialFeature}){
  const lines=bodyLines(feature.body);
  function link(value:string){const id=articleRequestId(value);if(id){router.push({pathname:'/request/[id]',params:{id}});return;}const url=safeArticleUrl(value);if(url)void Linking.openURL(url).catch(()=>Alert.alert('リンクを開けませんでした。'))}
- function images(line:number){return (feature.bodyImages??[]).filter(i=>imageAtLine(i,line,lines.length)).map(i=><View key={i.id} style={{gap:5,marginVertical:8}}><RemoteImage path={i.imageUrl} cachePolicy="none" contentFit="contain" style={{width:'100%',aspectRatio:1.35,backgroundColor:'#f1f4f8',borderRadius:8}} alt={i.caption||'特集記事の画像'}/>{!!i.caption&&<Text style={s.muted}>{i.caption}</Text>}{!!i.requestId&&<Text style={s.link} onPress={()=>router.push({pathname:'/request/[id]',params:{id:i.requestId!}})}>元の案件を見る ›</Text>}{!!safeArticleUrl(i.sourceUrl)&&<Text style={s.link} onPress={()=>link(i.sourceUrl)}>出典を見る ↗</Text>}</View>)}
+ function images(line:number){return (feature.bodyImages??[]).filter(i=>imageAtLine(i,line,lines.length)) .map(i=>i.kind==='external'?<ExternalArticleImage key={i.id+'|'+i.imageUrl} image={i} onSource={link}/>:<View key={i.id} style={{gap:5,marginVertical:8}}><RemoteImage path={i.imageUrl} cachePolicy="none" contentFit="contain" style={{width:'100%',aspectRatio:1.35,backgroundColor:'#f1f4f8',borderRadius:8}} alt={i.caption||'特集記事の画像'}/>{!!i.caption&&<Text style={s.muted}>{i.caption}</Text>}{!!i.requestId&&<Text style={s.link} onPress={()=>router.push({pathname:'/request/[id]',params:{id:i.requestId!}})}>元の案件を見る ›</Text>}{!!safeArticleUrl(i.sourceUrl)&&<Text style={s.link} onPress={()=>link(i.sourceUrl)}>出典を見る ↗</Text>}</View>)}
  return <View style={{gap:7,width:'100%'}}>{images(0)}{lines.map((raw,index)=>{const line=articleLine(raw);return <Fragment key={index}>{line.kind==='heading'?<Text style={s.section}>{line.text}</Text>:line.kind==='paragraph'?<Text style={s.body}>{articleParts(line.text).map((part,n)=>part.url?<Text key={n} style={{color:C.blue,textDecorationLine:'underline'}} onPress={()=>link(part.url!)}>{part.text}</Text>:<Text key={n}>{part.text}</Text>)}</Text>:<View style={{height:4}}/>}{images(index+1)}</Fragment>})}</View>
 }
 const s=StyleSheet.create({article:{gap:9,backgroundColor:'#fff',paddingHorizontal:12,paddingBottom:14,borderRadius:12},hero:{width:'100%',aspectRatio:2,borderRadius:10},meta:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},badge:{backgroundColor:'#ec6624',color:'#fff',fontSize:12,fontWeight:'900',paddingHorizontal:8,paddingVertical:4,borderRadius:7},muted:{fontSize:12,color:C.muted},title:{fontSize:23,fontWeight:'900',color:C.ink},body:{fontSize:14,color:C.ink,lineHeight:22},actions:{flexDirection:'row',justifyContent:'flex-end',gap:8},button:{borderRadius:20,borderWidth:1,borderColor:'#a2c5ef',paddingHorizontal:16,paddingVertical:8,backgroundColor:'#fff'},link:{color:C.blue,fontWeight:'900',fontSize:13},section:{fontSize:18,fontWeight:'900',color:C.ink,borderLeftWidth:4,borderColor:C.blue,paddingLeft:8,marginTop:9},member:{flexDirection:'row',alignItems:'center',gap:9,borderWidth:1,borderColor:C.line,borderRadius:10,padding:9},bold:{fontSize:14,fontWeight:'900',color:C.ink}});

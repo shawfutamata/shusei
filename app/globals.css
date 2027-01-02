@@ -3373,22 +3373,23 @@ body:has(.member-social-profile) .bottom-nav{z-index:90}
 .chat-bubble{border-radius:20px!important}
 .chat-form textarea,.chat-composer textarea{border-radius:22px!important}
 
-/* 会員画面はdocumentではなく本文だけをスクロール。iOSのアドレスバー・キーボードで
-   viewport が変わってもナビの下端と本文のスクロール位置を独立させる。 */
+/* 本文は独立スクロール、下ナビは CSS の layout viewport の下端へ直接固定。
+   iOS/PWA がキーボード閉鎖後も短い visualViewport.height を返す場合でも、
+   普段の画面高は JavaScript の記憶値で決めない。 */
 html.tasuki-board-mounted,body.tasuki-board-mounted{height:100%;overflow:hidden;overscroll-behavior:none}
 html.tasuki-board-mounted{
-  --board-top:0px;--board-height:100vh;--board-height:100dvh;--board-occluded:0px;
+  --board-keyboard-top:0px;--board-occluded:0px;
   --board-gutter:0px;--board-nav-total:calc(var(--nav-h) + env(safe-area-inset-bottom));
 }
 @media(min-width:481px){html.tasuki-board-mounted{--board-gutter:16px}}
 body.tasuki-board-mounted .app-shell{
-  position:fixed;left:0;right:0;top:calc(var(--board-top) + var(--board-gutter));
-  height:calc(var(--board-height) - var(--board-nav-total) - 2 * var(--board-gutter));
+  position:fixed;left:0;right:0;top:calc(var(--board-keyboard-top) + var(--board-gutter));
+  bottom:calc(var(--board-occluded) + var(--board-nav-total) + var(--board-gutter));height:auto;
   min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;
   padding-bottom:20px;margin:0 auto;border-radius:0;
 }
 body.tasuki-board-mounted .bottom-nav{
-  position:fixed;left:0;right:0;top:calc(var(--board-top) + var(--board-height) - var(--board-gutter) - var(--board-nav-total));bottom:auto;
+  position:fixed;left:0;right:0;top:auto;bottom:calc(var(--board-occluded) + var(--board-gutter));
   margin:0 auto;transform:none;height:var(--board-nav-total);background:#fff;backdrop-filter:none;
 }
 @media(min-width:481px){body.tasuki-board-mounted .app-shell{border-radius:28px 28px 0 0}}
@@ -3406,3 +3407,9 @@ body.tasuki-board-mounted .toast{bottom:calc(var(--board-occluded) + var(--board
 .own-profile-status-card .rank-crown-mark{width:7px;height:6px}
 .own-profile-status-card .rank-crest{margin:7px 0 0;gap:1px}.own-profile-status-card .rank-laurel{width:15px;height:21px}.own-profile-status-card .rank-emblem-mark{width:21px;height:22px}
 .own-profile-status-card strong{font-size:10px;line-height:1.1;letter-spacing:.05em}.own-profile-status-card .status-card-member{font-size:5px;line-height:1.1;letter-spacing:.12em;color:var(--rank-muted)}
+/* 入力中だけモーダルもキーボード上に収める。閉じたらJSのinsetは消え、普段のCSSへ戻る。 */
+html.tasuki-board-keyboard body.tasuki-board-mounted .modal-backdrop{
+  top:var(--board-keyboard-top);bottom:var(--board-occluded);
+}
+html.tasuki-board-keyboard body.tasuki-board-mounted .modal-backdrop .modal{max-height:100%}
+html.tasuki-board-keyboard body.tasuki-board-mounted .modal-backdrop .modal.is-full{height:100%;max-height:100%}

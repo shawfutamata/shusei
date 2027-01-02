@@ -87,7 +87,8 @@ try {
     const preview=page.getByRole('dialog',{name:'非公開の特集プレビュー'});
     await preview.getByText('これは隔離された架空の特集原稿です。').waitFor();await preview.getByRole('heading',{name:'架空の見出し'}).waitFor();await preview.getByRole('link',{name:'公式サイト',exact:true}).waitFor();await preview.getByAltText('架空の本文写真').waitFor();await preview.getByAltText('架空の本文写真').evaluate(img=>{if(!img.complete||!img.naturalWidth)throw Error('image did not load')});
     const externalPreview=preview.getByAltText('架空公式画像');await externalPreview.waitFor();await externalPreview.evaluate(img=>{if(!img.complete||!img.naturalWidth)throw Error('external preview did not load')});
-    assert.equal(await preview.getByRole('link',{name:'出典を見る ↗'}).last().getAttribute('href'),'https://is-corporation-net.co.jp/#service-rm');
+    await preview.getByRole('link',{name:'出典を見る ↗'}).last().waitFor({state:'hidden'});
+    assert.equal(await externalPreview.getAttribute('alt'),'架空公式画像','image accessibility description remains');
     if(output)await page.screenshot({path:resolve(output,'390-feature-admin-preview.png')});
     await preview.getByRole('button',{name:'プレビューを閉じる'}).click();
     await page.getByRole('button',{name:'下書き保存'}).click();
@@ -101,8 +102,12 @@ try {
     assert.equal((await db.prepare("SELECT enabled FROM social_features WHERE title='架空特集の下書き'").first()).enabled,1);const feature=(await db.prepare("SELECT id FROM social_features WHERE title='架空特集の下書き'").first());assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM social_feature_images WHERE feature_id=?').bind(feature.id).first()).n,1);await page.goto(base+'/?feature='+feature.id,{waitUntil:'domcontentloaded'});await page.getByRole('heading',{name:'架空の見出し'}).waitFor();await page.getByAltText('架空の本文写真').waitFor();await page.getByRole('link',{name:'公式サイト',exact:true}).waitFor();await page.waitForLoadState('networkidle');if(await page.getByRole('button',{name:'あとで',exact:true}).isVisible())await page.getByRole('button',{name:'あとで',exact:true}).click();const aligned=await page.locator('article').first().evaluate(el=>{const xs=[el.querySelector('img[class*="featureHero"]'),el.querySelector('[class*="featureMeta"]'),el.querySelector('h1'),el.querySelector('[class*="featureLead"]'),el.querySelector('[class*="richArticle"]'),el.querySelector('figure img')];return xs.map(e=>{const r=e.getBoundingClientRect();return [r.left,r.right]})});assert.ok(aligned.every(x=>Math.abs(x[0]-aligned[0][0])<=1&&Math.abs(x[1]-aligned[0][1])<=1),'image and body alignment '+JSON.stringify(aligned));await page.getByRole('heading',{name:'架空の見出し'}).scrollIntoViewIfNeeded();if(output)await page.screenshot({path:resolve(output,'390-feature-rich-body.png')});
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM social_feature_external_images WHERE feature_id=?').bind(feature.id).first()).n,1);
     const externalMember=page.getByAltText('架空公式画像');await externalMember.waitFor();await externalMember.evaluate(img=>{if(!img.complete||!img.naturalWidth)throw Error('external member image did not load')});
+    await page.getByRole('link',{name:'出典を見る ↗'}).last().waitFor({state:'hidden'});
+    assert.equal(await page.getByText('架空公式画像',{exact:true}).count(),0,'external caption hidden after successful load');
+    await page.getByText('架空の本文写真',{exact:true}).waitFor({state:'visible'});
     externalFail=true;await page.reload({waitUntil:'networkidle'});await page.getByRole('link',{name:'出典を見る ↗'}).last().waitFor({state:'visible'});
-    await page.waitForFunction(()=>document.querySelector('img[alt="架空公式画像"]')?.style.display==='none');
+    await page.waitForFunction(()=>!document.querySelector('img[alt="架空公式画像"]'));
+    assert.equal(await page.getByRole('link',{name:'出典を見る ↗'}).last().getAttribute('href'),'https://is-corporation-net.co.jp/#service-rm');
     externalFail=false;await page.goto(base+'/admin/social',{waitUntil:'networkidle'});
     const existing=page.locator('p').filter({hasText:'架空特集の下書き（掲載中）'});await existing.getByRole('button',{name:'編集'}).click();
     const approval=page.getByRole('checkbox',{name:/画像を掲載する（権利者の許諾確認済み）/});
