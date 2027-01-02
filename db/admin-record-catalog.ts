@@ -120,7 +120,7 @@ const gone = '削除すると元に戻せません。';
  */
 export const internalRecordTables = [
   'admin_media_refs', 'admin_media_cleanup', 'admin_record_audit', 'admin_history_annotations',
-  'social_images', 'social_posts', 'social_reactions', 'social_follows', 'social_comments', 'social_reports', 'social_features', 'follow_notices', 'profile_designs', 'social_feature_saves', 'social_feature_images',
+  'social_images', 'social_posts', 'social_reactions', 'social_follows', 'social_comments', 'social_reports', 'social_features', 'follow_notices', 'profile_designs', 'social_feature_saves', 'social_feature_images', 'social_feature_external_images',
 ] as const;
 
 export const recordKinds: RecordKind[] = [

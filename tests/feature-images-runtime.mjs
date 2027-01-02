@@ -5,7 +5,20 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 const root=resolve('.');
-const mf=new Miniflare({modulesRoot:root+'/dist/server',modules:readdirSync(root+'/dist/server',{recursive:true}).filter(p=>/\.m?js$/.test(p)).sort((a,b)=>a==='index.js'?-1:b==='index.js'?1:0).map(p=>({type:'ESModule',path:root+'/dist/server/'+p})),compatibilityDate:'2026-05-22',compatibilityFlags:['nodejs_compat'],assets:{directory:root+'/dist/client',runWorkerFirst:true},d1Databases:{DB:'feature-images-isolated'},r2Buckets:['AVATARS'],bindings:{AUTH_CODE_PEPPER:'fixture-pepper',ADMIN_EMAILS:'owner@example.test'},outboundService:async()=>new Response('blocked',{status:403})});
+const fixturePng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/mcAAAAASUVORK5CYII=','base64');
+let externalMode='good',externalCalls=0;
+const externalUrl='https://assets.studio-site.com/studio-design-asset-files/projects/nBW2pe49qv/s-880x940_v-fs_webp_7b346d43-3184-4486-be4b-13d340a618ae_small.webp';
+const mf=new Miniflare({modulesRoot:root+'/dist/server',modules:readdirSync(root+'/dist/server',{recursive:true}).filter(p=>/\.m?js$/.test(p)).sort((a,b)=>a==='index.js'?-1:b==='index.js'?1:0).map(p=>({type:'ESModule',path:root+'/dist/server/'+p})),compatibilityDate:'2026-05-22',compatibilityFlags:['nodejs_compat'],assets:{directory:root+'/dist/client',runWorkerFirst:true},d1Databases:{DB:'feature-images-isolated'},r2Buckets:['AVATARS'],bindings:{AUTH_CODE_PEPPER:'fixture-pepper',ADMIN_EMAILS:'owner@example.test'},outboundService:async request=>{
+ if(request.url!==externalUrl)return new Response('blocked',{status:403});
+ externalCalls++;assert.equal(request.headers.get('authorization'),null);assert.equal(request.headers.get('cookie'),null);assert.equal(request.headers.get('referer'),null);
+ if(externalMode==='redirect')return new Response(null,{status:302,headers:{location:'http://127.0.0.1/secret'}});
+ if(externalMode==='html')return new Response('<script>1</script>',{headers:{'content-type':'text/html'}});
+ if(externalMode==='wrong-mime')return new Response(fixturePng,{headers:{'content-type':'image/webp'}});
+ if(externalMode==='big')return new Response(fixturePng,{headers:{'content-type':'image/png','content-length':'9000000'}});
+ if(externalMode==='stream-big')return new Response(Buffer.alloc(9*1024*1024),{headers:{'content-type':'image/png'}});
+ if(externalMode==='broken')return new Response('not image',{headers:{'content-type':'image/png'}});
+ return new Response(fixturePng,{headers:{'content-type':'image/png'}});
+}});
 let checks=0;const ok=(c,m)=>{assert.ok(c,m);checks++};
 try{
  const worker=await mf.getWorker(),db=await mf.getD1Database('DB'),base=(await mf.ready).origin,now=new Date().toISOString();const tok=who=>'fixture-'+who+'-0123456789012345678901234567890123456789';
@@ -61,5 +74,57 @@ try{
  await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:true,bodyImages:[]}));
  ok((await get(one.imageUrl,'reader')).status===404,'removed image denied');
  const result=(await bucket.list({prefix:'request-images/'})).objects;ok(result.length===1,'original photo never duplicated');
+ // External sources are a separate internal table and never persist a copied R2 object.
+ const ext={kind:'external',externalKey:'civi-official-restaurant',externalApproved:true,afterLine:1,caption:'公式画像テスト',sourceUrl:'https://is-corporation-net.co.jp/#service-rm'};
+ const previewPath='/api/social/admin/external-image/civi-official-restaurant';
+ const before=externalCalls;
+ ok((await get(previewPath)).status===404,'anonymous external preview denied');
+ ok((await get(previewPath,'reader')).status===404,'member preview denied');
+ ok((await get('/api/social/admin/external-image/arbitrary-host','owner')).status===404,'unknown source denied without fetch');
+ ok(externalCalls===before,'denied preview never contacts origin');
+ ok((await get(previewPath,'owner')).status===200,'admin approved-source preview');
+ for(const invalid of [{externalApproved:false},{externalKey:'http://127.0.0.1'},{sourceUrl:'https://example.invalid'}])ok((await json('/api/social/admin','owner',{...input,id:draft.id,bodyImages:[{...ext,...invalid}]})).status===400,'external reference requires permission and exact source');
+ await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:false,bodyImages:[uploadImage,ext]}));
+ const saved=(await data(await get('/api/social/admin','owner'))).features.find(x=>x.id===draft.id);
+ const extImage=saved.bodyImages[1];
+ ok(extImage.kind==='external'&&extImage.externalApproved&&extImage.sourceUrl===ext.sourceUrl,'admin external reference persists after position');
+ const savedDb=await db.prepare('SELECT approved_at,approved_by,source_key FROM social_feature_external_images WHERE feature_id=?').bind(draft.id).first();
+ ok(savedDb.approved_at&&savedDb.approved_by==='owner'&&savedDb.source_key===ext.externalKey,'explicit approval recorded');
+ const deniedCalls=externalCalls;
+ ok((await get(extImage.imageUrl)).status===401,'anonymous external image denied');
+ ok((await get(extImage.imageUrl,'reader')).status===404,'draft external image denied');
+ ok(externalCalls===deniedCalls,'denied image never contacts origin');
+ ok((await get(extImage.imageUrl,'owner')).status===200,'admin draft external image works');
+ await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:true}));
+ const detail2=await data(await get('/api/social/features?id='+draft.id,'reader'));
+ ok(detail2.feature.bodyImages.length===2&&detail2.feature.bodyImages[1].kind==='external'&&detail2.feature.bodyImages[1].sourceUrl===ext.sourceUrl,'published reference retains member-only path and source');
+ ok((await json('/api/social/admin','owner',{...input,id:draft.id,enabled:true,imageUrl:extImage.imageUrl})).status===400,'external image cannot be feature cover');
+ ok((await get('/articles/'+draft.id)).status===404,'member feature cannot be public article/OG');
+ ok((await get('/api/social/image/'+extImage.id)).status===404,'external ref cannot be public social image');
+ const externalResponse=await get(extImage.imageUrl,'reader');
+ ok(externalResponse.status===200&&externalResponse.headers.get('cache-control')==='private, no-store'&&Buffer.from(await externalResponse.arrayBuffer()).equals(fixturePng),'member sees actual proxied bytes');
+ ok((await get(extImage.imageUrl,'inactive')).status===403,'inactive external image refused');
+ for(const mode of ['redirect','html','wrong-mime','big','stream-big','broken']){externalMode=mode;ok((await get(extImage.imageUrl,'reader')).status===404,mode+' refused');}
+ externalMode='good';
+ ok((await data(await get('/api/social/features?id='+draft.id,'reader'))).feature.bodyImages[1].sourceUrl===ext.sourceUrl,'source link preserved despite image failure');
+ ok((await bucket.list({prefix:'social-images/'})).objects.length===2,'external photo not copied to R2');
+ // 権利者の掲載停止要請により、画像参照は無効化して出典文字リンクだけ残す。
+ await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:true,bodyImages:[saved.bodyImages[0],{...extImage,externalApproved:false}]}));
+ const withdrawn=(await data(await get('/api/social/features?id='+draft.id,'reader'))).feature.bodyImages[1];
+ ok(withdrawn.kind==='external'&&withdrawn.imageUrl===''&&withdrawn.sourceUrl===ext.sourceUrl,'withdrawal preserves plain source link and removes image');
+ const beforeWithdraw=externalCalls;
+ ok((await get(extImage.imageUrl,'reader')).status===404,'withdrawn old image URL denied');
+ ok((await get(extImage.imageUrl,'owner')).status===404,'admin cannot access withdrawn member route');
+ ok(externalCalls===beforeWithdraw,'withdrawal never contacts source');
+ ok((await json('/api/social/admin','owner',{...input,id:draft.id,enabled:true,bodyImages:[saved.bodyImages[0],extImage]})).status===400,'stale approved editor cannot restore withdrawn photo');
+ const withdrawnAdmin=(await data(await get('/api/social/admin','owner'))).features.find(x=>x.id===draft.id).bodyImages[1];
+ ok(withdrawnAdmin.externalApproved===false&&withdrawnAdmin.externalStored===true,'admin sees withdrawn state');
+ await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:true,bodyImages:[saved.bodyImages[0],{...withdrawnAdmin,externalApproved:true,externalReapproved:true}]}));
+ ok((await get(extImage.imageUrl,'reader')).status===200,'fresh explicit approval restores image');
+
+ await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:false}));
+ ok((await get(extImage.imageUrl,'reader')).status===404,'external draft unpublished');
+ await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:true,bodyImages:[]}));
+ ok((await get(extImage.imageUrl,'reader')).status===404,'removed external reference denied');
  console.log('PASS feature images',checks);
 }finally{await mf.dispose()}

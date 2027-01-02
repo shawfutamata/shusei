@@ -7,7 +7,9 @@ import { readdirSync, mkdirSync, existsSync, readFileSync, statSync } from 'node
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 const root=resolve('.');
-const mf=new Miniflare({modulesRoot:root+'/dist/server',modules:readdirSync(root+'/dist/server',{recursive:true}).filter(p=>/\.m?js$/.test(p)).sort((a,b)=>a==='index.js'?-1:b==='index.js'?1:0).map(p=>({type:'ESModule',path:root+'/dist/server/'+p})),compatibilityDate:'2026-05-22',compatibilityFlags:['nodejs_compat'],assets:{directory:root+'/dist/client',runWorkerFirst:true},d1Databases:{DB:'feature-admin-web-isolated'},r2Buckets:['AVATARS'],bindings:{AUTH_CODE_PEPPER:'fixture-pepper',ADMIN_EMAILS:'fixture-responsive@example.test',GOOGLE_CLIENT_ID:'fake-client',GOOGLE_CLIENT_SECRET:'fake-secret'},outboundService:async req=>new URL(req.url).hostname==='oauth2.googleapis.com'?Response.json({id_token:'x.'+Buffer.from(JSON.stringify({email:'fixture-responsive@example.test',email_verified:true,name:'Fixture Member'})).toString('base64url')+'.x'}):new Response('blocked by layout fixture',{status:403})});
+const fixturePng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/mcAAAAASUVORK5CYII=','base64');
+let externalFail=false;
+const mf=new Miniflare({modulesRoot:root+'/dist/server',modules:readdirSync(root+'/dist/server',{recursive:true}).filter(p=>/\.m?js$/.test(p)).sort((a,b)=>a==='index.js'?-1:b==='index.js'?1:0).map(p=>({type:'ESModule',path:root+'/dist/server/'+p})),compatibilityDate:'2026-05-22',compatibilityFlags:['nodejs_compat'],assets:{directory:root+'/dist/client',runWorkerFirst:true},d1Databases:{DB:'feature-admin-web-isolated'},r2Buckets:['AVATARS'],bindings:{AUTH_CODE_PEPPER:'fixture-pepper',ADMIN_EMAILS:'fixture-responsive@example.test',GOOGLE_CLIENT_ID:'fake-client',GOOGLE_CLIENT_SECRET:'fake-secret'},outboundService:async req=>new URL(req.url).hostname==='oauth2.googleapis.com'?Response.json({id_token:'x.'+Buffer.from(JSON.stringify({email:'fixture-responsive@example.test',email_verified:true,name:'Fixture Member'})).toString('base64url')+'.x'}):req.url==='https://assets.studio-site.com/studio-design-asset-files/projects/nBW2pe49qv/s-880x940_v-fs_webp_7b346d43-3184-4486-be4b-13d340a618ae_small.webp'?externalFail?new Response('not found',{status:404}):new Response(fixturePng,{headers:{'content-type':'image/png'}}):new Response('blocked by layout fixture',{status:403})});
 let browser;
 try {
   const worker=await mf.getWorker(),db=await mf.getD1Database('DB'),base=(await mf.ready).origin;
@@ -71,11 +73,21 @@ try {
     await page.getByLabel('挿入位置（本文の何行目の直後）').fill('1');
     const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/mcAAAAASUVORK5CYII=','base64');
     await page.getByLabel('バナー・ヒーロー画像').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await page.getByAltText('特集バナー').waitFor();await page.getByLabel('本文画像をアップロード').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await page.getByAltText('本文画像 1').waitFor();await page.getByLabel('画像1の説明').fill('架空の本文写真');
+    assert.equal(await page.locator('option[value="wellnesslead-official-food"]').count(),1);
+    assert.equal(await page.locator('option[value="crescent-official-sl8402"]').count(),1);
+    await page.locator('select').filter({has:page.locator('option[value="civi-official-restaurant"]')}).selectOption('civi-official-restaurant');
+    const insert=page.getByRole('button',{name:'公式公開画像を挿入'});
+    assert.ok(await insert.isDisabled(),'explicit rights attestation required');
+    await page.getByRole('checkbox',{name:/画像の権利者から/}).check();assert.ok(await insert.isEnabled());
+    await insert.click();await page.getByAltText('本文画像 2').waitFor();await page.getByLabel('画像2の説明').fill('架空公式画像');
+    assert.ok(await page.getByLabel('画像2の出典').evaluate(el=>el.readOnly),'official source cannot be replaced by arbitrary URL');
     await page.getByRole('checkbox',{name:'架空担当者 / 架空取引先'}).check();
     await page.getByRole('checkbox',{name:'新しい仕事の取り組み / 架空担当者'}).check();
     await page.getByRole('button',{name:'プレビュー（非公開）'}).click();
     const preview=page.getByRole('dialog',{name:'非公開の特集プレビュー'});
     await preview.getByText('これは隔離された架空の特集原稿です。').waitFor();await preview.getByRole('heading',{name:'架空の見出し'}).waitFor();await preview.getByRole('link',{name:'公式サイト',exact:true}).waitFor();await preview.getByAltText('架空の本文写真').waitFor();await preview.getByAltText('架空の本文写真').evaluate(img=>{if(!img.complete||!img.naturalWidth)throw Error('image did not load')});
+    const externalPreview=preview.getByAltText('架空公式画像');await externalPreview.waitFor();await externalPreview.evaluate(img=>{if(!img.complete||!img.naturalWidth)throw Error('external preview did not load')});
+    assert.equal(await preview.getByRole('link',{name:'出典を見る ↗'}).last().getAttribute('href'),'https://is-corporation-net.co.jp/#service-rm');
     if(output)await page.screenshot({path:resolve(output,'390-feature-admin-preview.png')});
     await preview.getByRole('button',{name:'プレビューを閉じる'}).click();
     await page.getByRole('button',{name:'下書き保存'}).click();
@@ -83,10 +95,25 @@ try {
     await draft.waitFor();
     assert.equal((await db.prepare("SELECT enabled FROM social_features WHERE title='架空特集の下書き'").first()).enabled,0);
     await draft.getByRole('button',{name:'編集'}).click();
-    await page.getByLabel('掲載する').check();
+    await page.getByRole('checkbox',{name:'掲載する',exact:true}).check();
     await page.getByRole('button',{name:'公開して保存'}).click();
     await page.getByText('架空特集の下書き（掲載中）',{exact:false}).waitFor();
     assert.equal((await db.prepare("SELECT enabled FROM social_features WHERE title='架空特集の下書き'").first()).enabled,1);const feature=(await db.prepare("SELECT id FROM social_features WHERE title='架空特集の下書き'").first());assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM social_feature_images WHERE feature_id=?').bind(feature.id).first()).n,1);await page.goto(base+'/?feature='+feature.id,{waitUntil:'domcontentloaded'});await page.getByRole('heading',{name:'架空の見出し'}).waitFor();await page.getByAltText('架空の本文写真').waitFor();await page.getByRole('link',{name:'公式サイト',exact:true}).waitFor();await page.waitForLoadState('networkidle');if(await page.getByRole('button',{name:'あとで',exact:true}).isVisible())await page.getByRole('button',{name:'あとで',exact:true}).click();const aligned=await page.locator('article').first().evaluate(el=>{const xs=[el.querySelector('img[class*="featureHero"]'),el.querySelector('[class*="featureMeta"]'),el.querySelector('h1'),el.querySelector('[class*="featureLead"]'),el.querySelector('[class*="richArticle"]'),el.querySelector('figure img')];return xs.map(e=>{const r=e.getBoundingClientRect();return [r.left,r.right]})});assert.ok(aligned.every(x=>Math.abs(x[0]-aligned[0][0])<=1&&Math.abs(x[1]-aligned[0][1])<=1),'image and body alignment '+JSON.stringify(aligned));await page.getByRole('heading',{name:'架空の見出し'}).scrollIntoViewIfNeeded();if(output)await page.screenshot({path:resolve(output,'390-feature-rich-body.png')});
-    console.log('PASS feature admin web: draft, private preview and publish');
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM social_feature_external_images WHERE feature_id=?').bind(feature.id).first()).n,1);
+    const externalMember=page.getByAltText('架空公式画像');await externalMember.waitFor();await externalMember.evaluate(img=>{if(!img.complete||!img.naturalWidth)throw Error('external member image did not load')});
+    externalFail=true;await page.reload({waitUntil:'networkidle'});await page.getByRole('link',{name:'出典を見る ↗'}).last().waitFor({state:'visible'});
+    await page.waitForFunction(()=>document.querySelector('img[alt="架空公式画像"]')?.style.display==='none');
+    externalFail=false;await page.goto(base+'/admin/social',{waitUntil:'networkidle'});
+    const existing=page.locator('p').filter({hasText:'架空特集の下書き（掲載中）'});await existing.getByRole('button',{name:'編集'}).click();
+    const approval=page.getByRole('checkbox',{name:/画像を掲載する（権利者の許諾確認済み）/});
+    await approval.waitFor();assert.ok(await approval.isChecked());await approval.uncheck();
+    await page.getByText('画像掲載停止。出典リンクのみ表示されます。',{exact:false}).waitFor();
+    await page.getByRole('button',{name:'公開して保存'}).click();await page.getByRole('status').filter({hasText:'保存しました。'}).waitFor();
+    await page.goto(base+'/?feature='+feature.id,{waitUntil:'networkidle'});await page.getByRole('link',{name:'出典を見る ↗'}).last().waitFor({state:'visible'});
+    assert.equal(await page.getByAltText('架空公式画像').count(),0,'withdrawal hides image entirely');
+    await page.goto(base+'/admin/social',{waitUntil:'networkidle'});await page.locator('p').filter({hasText:'架空特集の下書き（掲載中）'}).getByRole('button',{name:'編集'}).click();
+    await approval.waitFor();assert.equal(await approval.isChecked(),false);await approval.check();await page.getByRole('button',{name:'公開して保存'}).click();await page.getByRole('status').filter({hasText:'保存しました。'}).waitFor();
+    await page.goto(base+'/?feature='+feature.id,{waitUntil:'networkidle'});await page.getByAltText('架空公式画像').waitFor();
+    console.log('PASS feature admin web: draft, permission gated image, source fallback, withdrawal as link-only, explicit reapproval');
   }
 }finally{await browser?.close();await mf.dispose();}

@@ -1,4 +1,4 @@
-export type FeatureBodyImage = {id:string;afterLine:number;imageUrl:string;caption:string;sourceUrl:string;kind:'upload'|'request';uploadId?:string;requestId?:string;requestIndex?:number};
+export type FeatureBodyImage = {id:string;afterLine:number;imageUrl:string;caption:string;sourceUrl:string;kind:'upload'|'request'|'external';externalKey?:string;externalApproved?:boolean;externalStored?:boolean;externalReapproved?:boolean;uploadId?:string;requestId?:string;requestIndex?:number};
 export type ArticlePart={text:string;url?:string};
 export function safeArticleUrl(value:string):string {
   try { const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password&&url.hostname.includes('.')?url.href:''; }catch{return '';}
