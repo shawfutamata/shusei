@@ -31,10 +31,15 @@ try{
  const profile=await data(await get('/api/members/owner','reader'));ok(profile.design.theme==='orange'&&profile.design.coverUrl===saved.coverUrl,'profile shows design');
  ok((await get('/api/profile/design/image/owner/evil','reader')).status===404,'invalid image kind');
  ok((await upload('owner',{version:'',theme:'sky',preset:'silver'})).status===409,'stale save denied');
+ // 新しい編集UIはカバーフィールドを送らない。旧カバーを保存したまま色のみ変更できる。
+ const originalKey=(await db.prepare("SELECT cover_key FROM profile_designs WHERE member_id='owner'").first()).cover_key;
+ const withoutCover=await data(await upload('owner',{version:saved.version,theme:'orange',preset:'custom'},{}));
+ ok(withoutCover.coverUrl.includes('/cover')&&(await db.prepare("SELECT cover_key FROM profile_designs WHERE member_id='owner'").first()).cover_key===originalKey,'save without cover field preserves existing cover object');
+ ok((await get(withoutCover.coverUrl,'reader')).status===200,'preserved cover remains retrievable for older clients');
  const other=await data(await get(path,'reader'));ok(other.coverUrl==='','own editable account only');
  await data(await json('/api/blocks','owner',{memberId:'reader'}));
  ok((await get(saved.coverUrl,'reader')).status===404,'blocked image denied');
- const next=await data(await upload('owner',{version:saved.version,theme:'sky',preset:'silver',removeCover:'1',removeBackground:'1'}));
+ const next=await data(await upload('owner',{version:withoutCover.version,theme:'sky',preset:'silver',removeCover:'1',removeBackground:'1'}));
  ok(!next.coverUrl&&!next.backgroundUrl&&next.theme==='sky','reset fields');
  ok((await get(saved.coverUrl,'other')).status===404,'removed image unavailable');
  const bucket=await mf.getR2Bucket('AVATARS');ok((await bucket.list({prefix:'profile-designs/'})).objects.length===0,'old image objects removed');

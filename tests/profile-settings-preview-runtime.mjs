@@ -36,6 +36,11 @@ try {
     await db.prepare('UPDATE social_features SET image_id=?').bind(imageId).run();
   }
   const bucket=await mf.getR2Bucket('AVATARS');
+  // 既存のカバーが設定されていても、新UIは読み込まず、保存データも保全する。
+  const coverKey='profile-designs/44444444-4444-4444-8444-444444444444';
+  const coverBytes=readFileSync(root+'/tests/profile-thumb-fixture.png');
+  await bucket.put(coverKey,coverBytes,{httpMetadata:{contentType:'image/png'}});
+  await db.prepare("INSERT INTO profile_designs(member_id,cover_key,background_key,preset,theme,updated_at) VALUES('owner',?,'','blue','blue',?)").bind(coverKey,now).run();
   for(const [member,imgId] of [['owner','55555555-5555-4555-8555-555555555555'],['other','66666666-6666-4666-8666-666666666666']]){
     await bucket.put('social-images/'+imgId,readFileSync(root+'/tests/profile-thumb-fixture.png'),{httpMetadata:{contentType:'image/png'}});
     await db.prepare('INSERT INTO social_images VALUES (?,?,?,?)').bind(imgId,member,'image/png',now).run();
@@ -47,7 +52,7 @@ try {
   for(const width of (process.env.SOCIAL_WIDTHS??'390').split(',').map(Number)){
   browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox','--disable-dev-shm-usage','--no-zygote','--single-process']});
 
-    const ctx=await browser.newContext({viewport:{width,height:900},locale:'ja-JP',reducedMotion:'reduce',isMobile:width<=430,hasTouch:width<=430});
+    const ctx=await browser.newContext({viewport:{width,height:844},locale:'ja-JP',reducedMotion:'reduce',isMobile:width<=430,hasTouch:width<=430});
     await ctx.route('**/*',async route=>{
       const req=route.request();const url=new URL(req.url());if(url.origin!==base)return route.abort();
       // 本番は Worker の外側の asset routing が処理する。隔離 Worker.fetch では
@@ -68,19 +73,15 @@ try {
     await ctx.addCookies([{name:'member_session',value:token,url:base}]);
     await ctx.addInitScript(()=>{try{localStorage.setItem('tasuki:tutorial:v1','done')}catch{}});
     const page=await ctx.newPage();
-    const assertCoverRatio=async (selector) => {
-      const el=page.locator(selector).first();await el.waitFor({state:'visible'});
-      const geom=await el.evaluate(node=>({width:node.getBoundingClientRect().width,height:node.getBoundingClientRect().height}));
-      assert.ok(geom.width>0&&Math.abs(geom.width/2-geom.height)<1,selector+' '+JSON.stringify(geom));
-      console.log('2:1',selector,geom);
-      if(selector==='.member-social-cover'){
-        const gap=await page.locator('.member-social-profile').evaluate(el=>{
-          const cover=el.querySelector('.member-social-cover').getBoundingClientRect(),card=el.querySelector('.member-social-card').getBoundingClientRect(),avatar=el.querySelector('.member-social-card .member-avatar').getBoundingClientRect(),head=el.querySelector('.member-social-card .member-head b').getBoundingClientRect();
-          return {gap:card.top-cover.bottom,avatar:avatar.top-card.top,name:head.top-card.top};
-        });
-        assert.ok(gap.gap>=12&&gap.gap<=16&&gap.avatar>=14&&gap.avatar<=17&&gap.name>=14,JSON.stringify(gap));
-        console.log('cover-card gap',gap);
-      }
+    const coverRequests=[];page.on('request',r=>{if(/\/api\/profile\/design\/image\/[^/]+\/cover(?:[?]|$)/.test(r.url()))coverRequests.push(r.url())});
+    const assertCompactProfile=async () => {
+      assert.equal(await page.locator('.member-social-cover,.member-social-profile img[alt="カバー画像"]').count(),0);assert.equal(await page.locator('.modal:has(.member-social-profile) #modal-title.visually-hidden').count(),1);assert.equal(await page.getByRole('button',{name:'戻る',exact:true}).count(),1);
+      const gap=await page.locator('.member-social-profile').evaluate(el=>{
+        const frame=el.getBoundingClientRect(),card=el.querySelector('.member-social-card').getBoundingClientRect(),avatar=el.querySelector('.member-social-card .member-avatar').getBoundingClientRect(),head=el.querySelector('.member-social-card .member-head b').getBoundingClientRect(),gear=el.querySelector('.profile-own-settings')?.getBoundingClientRect();
+        return {gap:card.top-frame.top,avatar:avatar.top-card.top,name:head.top-card.top,gearFits:!gear||(gear.left>=head.right&&gear.right<=card.right&&gear.top>=card.top)};
+      });
+      assert.ok(gap.gap>=15&&gap.gap<=17&&gap.avatar>=14&&gap.avatar<=17&&gap.name>=14&&gap.gearFits,JSON.stringify(gap));
+      console.log('compact profile top and avatar gap',gap);
     };
 
     await db.prepare("UPDATE members SET company_pr='地域の事業者同士のつながりを大切にしています。新しいプロジェクトにも挑戦中です。' WHERE id='owner'").run();
@@ -99,7 +100,7 @@ try {
     console.log('full width status with rank thumbnail',statusGeometry);
     assert.equal(await page.getByRole('button',{name:/プロフィールを編集/}).count(),0);
     assert.equal(await page.locator('.bottom-nav small').last().textContent(),'プロフィール');
-    await assertCoverRatio('.member-social-cover');
+    await assertCompactProfile();
     const assertThumb=async(title,otherTitle)=>{
       const row=page.getByRole('button',{name:new RegExp(title)}).first();await row.waitFor();
       await row.locator('img').waitFor({state:'visible'});await row.locator('img').evaluate(img=>img.decode());
@@ -117,14 +118,18 @@ try {
     await page.getByRole('button',{name:/プロフィールを編集/}).waitFor();
     await page.getByRole('button',{name:/^通知/}).waitFor();
     if(output)await page.screenshot({path:resolve(output,width+'-profile-settings-design.png')});
-    await page.getByRole('button',{name:/プロフィールを編集/}).click();await page.getByText(/1200 × 600px（2:1/).waitFor();await assertCoverRatio('.profile-design-cover-preview');await assertCoverRatio('.profile-preview-cover');if(output)await page.screenshot({path:resolve(output,width+'-profile-cover-guidance.png')});
+    await page.getByRole('button',{name:/プロフィールを編集/}).click();await page.getByRole('heading',{name:'背景画像',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'カバー画像',exact:true}).count(),0);assert.equal(await page.locator('.profile-design-cover-preview,.profile-preview-cover').count(),0);assert.equal(await page.getByLabel('カバー画像を選択').count(),0);if(output)await page.screenshot({path:resolve(output,width+'-profile-cover-guidance.png')});
+    await page.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();await page.locator('.toast').waitFor({state:'hidden'});
+    assert.equal((await db.prepare("SELECT cover_key FROM profile_designs WHERE member_id='owner'").first()).cover_key,coverKey);
+    assert.deepEqual(Buffer.from(await (await bucket.get(coverKey)).arrayBuffer()),coverBytes);
+    assert.equal(coverRequests.length,0,'旧カバー画像はプロフィールでも編集でも取得されない');
     await page.locator('.nav-feed').click();await page.getByRole('heading',{name:'新しい仕事の取り組み'}).waitFor();await page.getByRole('heading',{name:'新しい仕事の取り組み'}).click();
     await page.getByRole('button',{name:/架空担当者/}).click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
     assert.equal(await page.getByText('ステータスカード・自分のみ').count(),0);
     assert.equal(await page.locator('.profile-own-settings').count(),0);
     assert.equal(await page.locator('.member-social-profile .member-rank').count(),0);
     assert.equal(await page.locator('.member-social-profile').getByText(/ステータスカード|招待 [0-9]+人|オファー/).count(),0);
-    await assertCoverRatio('.member-social-cover');const otherThumb=await assertThumb('一般公開の活動ブログ','新しい仕事の取り組み');if(output){await page.screenshot({path:resolve(output,width+'-profile-other-design.png')});await otherThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-blog-thumbs.png')});}
+    await assertCompactProfile();const otherThumb=await assertThumb('一般公開の活動ブログ','新しい仕事の取り組み');if(output){await page.screenshot({path:resolve(output,width+'-profile-other-design.png')});await otherThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-blog-thumbs.png')});}
     console.log('PASS own/other profile design and settings');
   }
 }finally{await browser?.close();await mf.dispose();}

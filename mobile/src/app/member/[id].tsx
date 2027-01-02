@@ -6,7 +6,6 @@ import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { BackBar, Screen } from '@/components/chrome';
 import { ProfileBackground } from '@/components/profile-background';
 import { themeColor } from '@/constants/profile-design';
-import { RemoteImage } from '@/components/remote-image';
 import { Avatar } from '@/components/chrome';
 import { SocialList } from '@/components/social-feed';
 import { socialApi } from '@/lib/social';
@@ -50,13 +49,14 @@ export default function MemberScreen({selfTab=false}:{selfTab?:boolean}={}) {
     <View style={{flex:1}}><Screen>
       {selfTab?<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}><Text style={{color:AppColors.ink,fontWeight:'900',fontSize:24}}>プロフィール</Text></View>:<BackBar title="プロフィール" />}
       {!profile ? <Text style={styles.lead}>{error || '読み込んでいます…'}</Text> : <>
-        <View style={styles.socialFrame}><ProfileBackground design={profile.design}/><View style={styles.cover}>{profile.design?.coverUrl&&<RemoteImage path={profile.design.coverUrl} style={StyleSheet.absoluteFill} cachePolicy="none" alt="カバー画像"/>}{mine&&<Pressable accessibilityRole="button" accessibilityLabel="設定" style={styles.settingsGear} onPress={()=>router.push('/settings')}><Ionicons name="settings-outline" size={23} color={AppColors.blueDark}/></Pressable>}</View><View style={styles.socialCard}><View style={styles.head}>
+        <View style={styles.socialFrame}><ProfileBackground design={profile.design}/><View style={styles.socialCard}><View style={styles.head}>
           <View style={styles.avatarOverlap}><Avatar path={profile.avatarUrl} name={profile.displayName} size={72}/></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.name}>{profile.displayName}</Text>
             <Text style={styles.meta}>{[profile.positionTitle, profile.company].filter(Boolean).join('｜')}</Text>
             {mine&&<Text style={styles.meta}>{profile.rank}</Text>}
           </View>
+          {mine&&<Pressable accessibilityRole="button" accessibilityLabel="設定" style={styles.settingsGear} onPress={()=>router.push('/settings')}><Ionicons name="settings-outline" size={23} color={AppColors.blueDark}/></Pressable>}
         </View>
         {!!profile.companyPr && <Text style={styles.pr}>{profile.companyPr}</Text>}
         <View style={styles.counts}><View style={styles.count}><Text style={styles.countNumber}>{profile.followingCount??0}</Text><Text style={styles.meta}>フォロー中</Text></View><View style={styles.count}><Text style={styles.countNumber}>{profile.followerCount??0}</Text><Text style={styles.meta}>フォロワー</Text></View><View style={styles.count}><Text style={styles.countNumber}>{profile.postCount??0}</Text><Text style={styles.meta}>投稿</Text></View></View>
@@ -94,7 +94,7 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  settingsGear:{position:'absolute',top:10,right:10,width:39,height:39,borderRadius:20,backgroundColor:'#fff',alignItems:'center',justifyContent:'center'},privateStatus:{alignSelf:'stretch',marginHorizontal:12,marginTop:14,marginBottom:2,paddingVertical:9,paddingHorizontal:11,borderRadius:12,borderWidth:1,borderColor:'#dbe8f5',backgroundColor:'#f7fbff',flexDirection:'row',alignItems:'center',gap:12},privateStatusRank:{color:'#174979',fontSize:19,fontWeight:'900'},privateStatusLabel:{color:'#526b84',fontSize:10},socialFrame:{borderRadius:14,overflow:'hidden',backgroundColor:'#eaf4ff',paddingBottom:12},cover:{width:'100%',aspectRatio:2,backgroundColor:'#b5d7f3'},socialCard:{marginHorizontal:12,marginTop:14,padding:12,paddingTop:16,backgroundColor:'#fff',borderRadius:14,gap:7},avatarOverlap:{borderRadius:42,borderWidth:4,borderColor:'#fff',marginTop:0,backgroundColor:'#fff'},actions:{flexDirection:'row',gap:8},action:{flex:1,minHeight:40,borderRadius:10,justifyContent:'center',alignItems:'center',paddingHorizontal:5},actionText:{fontWeight:'900',color:'#fff',fontSize:12,textAlign:'center'},outline:{flex:1,borderWidth:1.5,borderColor:AppColors.blue,borderRadius:10,alignItems:'center',justifyContent:'center',minHeight:40},content:{margin:12,marginBottom:0,padding:10,borderRadius:14,backgroundColor:'#fff',gap:8},
+  settingsGear:{alignSelf:'flex-start',flexShrink:0,width:39,height:39,borderRadius:20,backgroundColor:'#fff',alignItems:'center',justifyContent:'center'},privateStatus:{alignSelf:'stretch',marginHorizontal:12,marginTop:14,marginBottom:2,paddingVertical:9,paddingHorizontal:11,borderRadius:12,borderWidth:1,borderColor:'#dbe8f5',backgroundColor:'#f7fbff',flexDirection:'row',alignItems:'center',gap:12},privateStatusRank:{color:'#174979',fontSize:19,fontWeight:'900'},privateStatusLabel:{color:'#526b84',fontSize:10},socialFrame:{borderRadius:14,overflow:'hidden',backgroundColor:'#eaf4ff',paddingBottom:12},socialCard:{marginHorizontal:12,marginTop:16,padding:12,paddingTop:16,backgroundColor:'#fff',borderRadius:14,gap:7},avatarOverlap:{borderRadius:42,borderWidth:4,borderColor:'#fff',marginTop:0,backgroundColor:'#fff'},actions:{flexDirection:'row',gap:8},action:{flex:1,minHeight:40,borderRadius:10,justifyContent:'center',alignItems:'center',paddingHorizontal:5},actionText:{fontWeight:'900',color:'#fff',fontSize:12,textAlign:'center'},outline:{flex:1,borderWidth:1.5,borderColor:AppColors.blue,borderRadius:10,alignItems:'center',justifyContent:'center',minHeight:40},content:{margin:12,marginBottom:0,padding:10,borderRadius:14,backgroundColor:'#fff',gap:8},
   counts:{flexDirection:'row',justifyContent:'center',gap:28,padding:10,borderRadius:12,backgroundColor:'#fff'},count:{alignItems:'center',flex:1},countNumber:{fontSize:22,fontWeight:'900',color:AppColors.ink},
   head: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   name: { color: AppColors.ink, fontSize: 22, fontWeight: '800' },
