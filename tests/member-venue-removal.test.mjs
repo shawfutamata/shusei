@@ -20,8 +20,9 @@ test('会員の新規作成は会場を空で入れる', () => {
   const data = source('../db/data.ts');
   assert.match(data, /INSERT INTO members \(id, email, display_name, venue, membership_status, activated_at, created_at\)/);
   assert.match(data, /INSERT INTO members \(id, email, display_name, venue, membership_status, membership_source,/);
-  assert.match(data, /\(id, email, display_name, venue, membership_status, membership_source, activated_at, created_at\)/);
-  assert.match(data, /INSERT INTO members \(id, email, display_name, venue, membership_status, invited_by, activated_at, created_at\)/);
+  // 通常登録と紹介登録は許諾版・日時を末尾に追加しても、会場の値が空文字であることを検証。
+  assert.match(data, /INSERT INTO members\s*\(id, email, display_name, venue, membership_status, membership_source, activated_at, created_at, feature_material_consent_version, feature_material_consent_at\)\s*SELECT \?, \?, \?, '', \?, 'lp_signup', \?, \?, \?, \?/);
+  assert.match(data, /INSERT INTO members \(id, email, display_name, venue, membership_status, invited_by, activated_at, created_at, feature_material_consent_version, feature_material_consent_at\)\s*VALUES \(\?, \?, \?, '', 'active', \?, \?, \?, \?, \?\)/);
 });
 
 test('Webとアプリの会員画面は会場名を出さない', () => {
