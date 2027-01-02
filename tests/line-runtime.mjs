@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { createHmac, createHash } from 'node:crypto';
 import { build } from 'esbuild';
 const dir = mkdtempSync(join(tmpdir(), 'tasuki-line-test-'));
-await build({ entryPoints: [resolve('tests/line-worker.ts')], outfile: join(dir, 'worker.js'), bundle: true, format: 'esm', platform: 'node', external: ['cloudflare:workers'], tsconfig: resolve('tsconfig.json'), define: { 'import.meta.env.DEV': 'false' } });
+await build({ entryPoints: [resolve('tests/line-worker.ts')], outfile: join(dir, 'worker.js'), bundle: true, format: 'esm', platform: 'node', alias: {'next/server': 'vinext/shims/server'}, external: ['cloudflare:workers'], tsconfig: resolve('tsconfig.json'), define: { 'import.meta.env.DEV': 'false' } });
 const A = 'U' + 'a'.repeat(32), B = 'U' + 'b'.repeat(32), C = 'U' + 'c'.repeat(32);
 const bindings = { AUTH_CODE_PEPPER: 'test-only', LINE_DATA_POLICY_READY: 'true', LINE_LOGIN_ENABLED: 'true', LINE_SIGNUP_ENABLED: 'true', LINE_NOTIFICATIONS_ENABLED: 'true', LINE_LOGIN_CHANNEL_ID: 'test-client', LINE_LOGIN_CHANNEL_SECRET: 'test-secret', LINE_PROVIDER_ID: 'test-provider', LINE_MESSAGING_PROVIDER_ID: 'test-provider', LINE_MESSAGING_CHANNEL_TOKEN: 'test-token', LINE_MESSAGING_CHANNEL_SECRET: 'test-webhook', LINE_BOT_USER_ID: 'U' + 'd'.repeat(32), LINE_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'), LINE_TOKEN_KEY_VERSION: 'test-v1' };
 let pushStatus = 200, claims = {}, calls = [], verifyFails = false, friendshipCalls = 0;

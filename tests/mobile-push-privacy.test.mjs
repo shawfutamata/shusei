@@ -98,3 +98,22 @@ test('real Web push dispatch mocked transport, all three notification classes co
  assert.equal(deliveries.length,3);
  for(const fields of captured){assert.equal(fields.title,'TASUKI');assert.equal(fields.body,'アプリを開いてご確認ください');assert.equal(fields.url,'/');assert.doesNotMatch(JSON.stringify(fields),/PRIVATE|fixture/)}
 });
+
+// 100台を超える対象はExpoの公式上限ごとに分割し、失敗が後続を巻き込まない。
+test('Expo dispatch splits 201 devices and continues after one rejected batch',async()=>{
+ const source=readFileSync('db/data.ts','utf8'),ast=ts.createSourceFile('data.ts',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
+ const decl=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='sendMatchingMobileNotifications');
+ const code=ts.transpileModule(decl.getText(ast)+'\nreturn sendMatchingMobileNotifications;', {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+ const rows=Array.from({length:201},(_,i)=>({token:'ExpoPushToken[FIXTURE_'+i+']',memberId:'m'+i,updatedAt:'old-generation',notifyIndustriesJson:'["fixture"]'}));
+ const batches=[],deletes=[];
+ const env={DB:{prepare:sql=>({bind:(...args)=>({all:async()=>({results:rows}),sql,args})}),batch:async list=>deletes.push(...list)}};
+ let attempt=0; const run=new Function('env','parseStringArray','notifyIndustryMatches','fetch','console',code)(env,JSON.parse,()=>true,async(url,opts)=>{
+  assert.equal(url,'https://exp.host/--/api/v2/push/send');const messages=JSON.parse(opts.body);batches.push(messages.length);attempt++;
+  assert.ok(messages.length<=100);assert.doesNotMatch(JSON.stringify(messages),/SECRET/);
+  if(attempt===1)return {ok:false};
+  return {ok:true,json:async()=>({data:messages.map((_,i)=>i===0?{details:{error:'DeviceNotRegistered'}}:{status:'ok'})})};
+ },{error(){}});
+ await run('other-owner',{id:'SECRET_REQUEST_ID',title:'SECRET_NAME',industryTags:['fixture']});
+ assert.deepEqual(batches,[100,100,1]);assert.equal(deletes.length,2);
+ assert.deepEqual(deletes.map(v=>v.args),[[rows[100].token,rows[100].memberId,rows[100].updatedAt],[rows[200].token,rows[200].memberId,rows[200].updatedAt]]);
+});

@@ -33,4 +33,4 @@ const built = await build({ stdin: { contents: `
 `, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, write: false, format: 'cjs', platform: 'node', packages: 'external', jsx: 'automatic', plugins: [{name: 'contact-ssr-test', setup(build) {
   build.onLoad({filter: /\.css$/}, () => ({contents:'', loader:'js'}));
 }}] });
-new Function('require', built.outputFiles[0].text)(createRequire(import.meta.url));
+new Function('require', built.outputFiles[0].text)((name)=>name==='cloudflare:workers'?{env:{}}:createRequire(import.meta.url)(name));

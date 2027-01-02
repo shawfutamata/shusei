@@ -37,7 +37,11 @@ export default function SearchScreen() {
   const [requestKeyword, setRequestKeyword] = useState('');
   const [prefecture, setPrefecture] = useState('all');
   const [memberIndustry, setMemberIndustry] = useState('all');
-  const [members, setMembers] = useState<MemberCard[] | null>(null);
+  const [memberRetry, setMemberRetry] = useState(0);
+  const memberQueryKey = JSON.stringify([keyword, memberIndustry, prefecture, memberRetry]);
+  const [memberResult, setMemberResult] = useState<{ key: string; members: MemberCard[] | null; error: string } | null>(null);
+  const members = memberResult?.key === memberQueryKey ? memberResult.members : null;
+  const memberError = memberResult?.key === memberQueryKey ? memberResult.error : '';
   if (requestedIndustry !== seenIndustry) {
     setSeenIndustry(requestedIndustry);
     setIndustry(requestedIndustry);
@@ -62,11 +66,15 @@ export default function SearchScreen() {
 
   useEffect(() => {
     if (mode !== 'members') return;
+    const controller = new AbortController();
+    let alive = true;
     const timer = setTimeout(() => {
-      memberApi.search({ q: keyword, industry: memberIndustry, prefecture }).then((result) => setMembers(result.members)).catch(() => setMembers([]));
+      memberApi.search({ q: keyword, industry: memberIndustry, prefecture }, controller.signal)
+        .then((result) => { if (alive) setMemberResult({ key: memberQueryKey, members: result.members, error: '' }); })
+        .catch((cause) => { if (alive) setMemberResult({ key: memberQueryKey, members: null, error: cause instanceof Error ? cause.message : '会員を読み込めませんでした。' }); });
     }, 250);
-    return () => clearTimeout(timer);
-  }, [keyword, memberIndustry, mode, prefecture]);
+    return () => { alive = false; clearTimeout(timer); controller.abort(); };
+  }, [keyword, memberIndustry, memberQueryKey, mode, prefecture]);
 
   const areaOptions = [
     { value: 'all', label: '全国' },
@@ -94,7 +102,7 @@ export default function SearchScreen() {
         <Mode label="人を探す" selected={mode === 'members'} onPress={() => setMode('members')} />
       </View>
       {mode === 'members' ? <>
-        <Text style={styles.count}>{members ? `${members.length}人` : '読み込んでいます'}</Text>
+        <Text style={styles.count}>{memberError ? '再試行が必要です' : members ? `${members.length}人` : '読み込んでいます'}</Text>
         <Text style={styles.lead}>名前・会社・業種・紹介文などで会員を探せます。押すと、その方のプロフィールといま出している案件が見られます。そのままメッセージも送れます。</Text>
         <TextInput value={keyword} onChangeText={setKeyword} placeholder="名前・会社・業種・紹介文・読み" placeholderTextColor="#8A97AB" style={styles.input} accessibilityLabel="人をキーワードで探す" />
         <Pressable onPress={() => setMemberFiltersOpen((open) => !open)} style={styles.filterToggle}><Text style={styles.filterToggleText}>絞り込む{memberFilterCount > 0 ? `（${memberFilterCount}）` : ''}</Text></Pressable>
@@ -103,7 +111,7 @@ export default function SearchScreen() {
           <ChoicePicker label="業種" value={memberGroup && memberIndustry !== 'all' ? memberGroup.name : memberIndustry} onChange={setMemberIndustry} options={[{ value: 'all', label: 'すべての業種' }, ...industryCatalog.flatMap((group) => [{ value: group.name, label: `${group.name}すべて` }, ...group.children.map((child) => ({ value: child, label: child }))])]} />
           {memberFilterCount > 0 && <Pressable onPress={() => { setKeyword(''); setPrefecture('all'); setMemberIndustry('all'); }}><Text style={styles.messageText}>条件をクリア</Text></Pressable>}
         </>}
-        {members === null ? <Text style={styles.lead}>読み込んでいます…</Text> : members.length ? members.map((member) => (
+        {memberError ? <Pressable onPress={() => setMemberRetry((value) => value + 1)} accessibilityRole="button"><Text style={styles.messageText}>{memberError} 再試行</Text></Pressable> : members === null ? <Text style={styles.lead}>読み込んでいます…</Text> : members.length ? members.map((member) => (
           <View key={member.id} style={styles.member}>
             <Pressable style={{ flex: 1, flexDirection: 'row', gap: 10 }} onPress={() => router.push({ pathname: '/member/[id]', params: { id: member.id } })}>
               <Avatar path={member.avatarUrl} name={member.displayName} size={44} />

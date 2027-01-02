@@ -64,7 +64,7 @@ export function sameConversationMessages(previous: ChatMessage[] | null, next: C
   return previous !== null && previous.length === next.length && previous.every((message, index) => {
     const other = next[index];
     return message.id === other.id && message.body === other.body && message.mine === other.mine
-      && message.createdAt === other.createdAt && message.senderName === other.senderName
+      && message.createdAt === other.createdAt && message.senderName === other.senderName && message.senderAvatarUrl === other.senderAvatarUrl
       && message.imageUrl === other.imageUrl && message.imageExpired === other.imageExpired;
   });
 }

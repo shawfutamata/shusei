@@ -23,6 +23,14 @@ test('ad parser preserves 70/82-character official store URLs, planned copy and 
   const result=await readAdContent(form(desc));assert.equal(result.content.description,desc);assert.equal(result.content.linkUrl,direct);
  }
 });
+test('multipart CRLF is counted as a single newline, even at 200 characters',async()=>{
+ const multiline='あ'.repeat(194)+'\nい\nう\nえ';
+ assert.equal(multiline.length,200);
+ const sent=form(multiline); const req=new Request('https://fixture.invalid',{method:'POST',body:sent});
+ const result=await readAdContent(await req.formData()); assert.equal(result.content.description,multiline);
+ const tooLong=new Request('https://fixture.invalid',{method:'POST',body:form(multiline+'あ')});
+ assert.equal((await readAdContent(await tooLong.formData())).error,'説明文は200文字までです。');
+});
 test('ad parser rejects 201 characters and keeps existing title/link behavior',async()=>{
  assert.equal((await readAdContent(form(exact+'あ'))).error,'説明文は200文字までです。');
  assert.equal((await readAdContent(form(exact,'題'.repeat(31)))).error,'タイトルは30文字までです。');

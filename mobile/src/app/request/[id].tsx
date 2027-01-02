@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Avatar, BackBar, PrimaryButton, Screen } from '@/components/chrome';
 import { DetailPhoto } from '@/components/detail-photo';
@@ -23,10 +23,12 @@ export default function RequestDetailScreen() {
   const board = useBoard();
   const { openAdSheet } = useAdSheet();
   const item = board.requests.find((request) => request.id === id);
+  const refreshIfStale = board.refreshIfStale;
+  useFocusEffect(useCallback(() => { void refreshIfStale(); }, [refreshIfStale]));
   const [reporting, setReporting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [photo, setPhoto] = useState('');
-  if (!item) return <Screen><BackBar title="案件" iconOnly /><Text style={styles.miss}>この案件は見つかりませんでした。一覧を開き直してください。</Text></Screen>;
+  if (!item) return <Screen><BackBar title="案件" iconOnly /><Text style={styles.miss}>{board.loading || board.refreshing ? '読み込んでいます…' : board.error || 'この案件は見つかりませんでした。'}</Text>{!board.refreshing && <PrimaryButton label="もう一度読み込む" onPress={() => void board.refresh()} />}</Screen>;
   const current = item;
   const favorite = board.favoriteIds.includes(current.id);
   const intent = workIntentOptions[workIntentFor(current.workIntent)];

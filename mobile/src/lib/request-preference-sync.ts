@@ -1,4 +1,5 @@
-import { apiBaseUrl, getSessionToken } from './api';
+import { apiFetch, getSessionToken } from './api';
+import { SessionHttpError } from './session-actions';
 import { clearDevicePreferences, getRequestPreferences, recordViewedRequest, toggleFavoriteRequest } from './request-preferences';
 
 export type PreferenceState = { available: boolean; enabled: boolean; revision: number; viewedIds: string[]; favoriteIds: string[] };
@@ -8,17 +9,22 @@ class StalePreferenceState extends Error {}
 async function endpoint(ownerId: string, input?: Record<string, unknown>): Promise<PreferenceState> {
   const token = await getSessionToken();
   if (!token) throw new Error('アプリからログインし直してください。');
-  const response = await fetch(`${apiBaseUrl}/api/mobile/request-preferences${input ? '' : `?owner=${encodeURIComponent(ownerId)}`}`, {
-    method: input ? 'POST' : 'GET',
-    headers: { accept: 'application/json', authorization: `Bearer ${token}`, ...(input ? { 'content-type': 'application/json' } : {}) },
-    body: input ? JSON.stringify({ ...input, ownerId }) : undefined,
-  });
-  // 旧サーバーでは同期は使えない。端末保存を維持するが、自動取り込みはしない。
-  if (!input && response.status === 404) return { available: false, enabled: false, revision: 0, viewedIds: [], favoriteIds: [] };
-  const data = await response.json() as PreferenceState & { error?: string };
-  if (response.status === 409) throw new StalePreferenceState(data.error);
-  if (!response.ok) throw new Error(data.error || '同期状態を確認できませんでした。');
-  return data;
+  try {
+    const data = await apiFetch<PreferenceState>(`/api/mobile/request-preferences${input ? '' : `?owner=${encodeURIComponent(ownerId)}`}`, {
+      method: input ? 'POST' : 'GET',
+      headers: { authorization: `Bearer ${token}` },
+      body: input ? JSON.stringify({ ...input, ownerId }) : undefined,
+    }, 15000);
+    if (typeof data.available !== 'boolean' || typeof data.enabled !== 'boolean' || !Number.isFinite(data.revision) || !Array.isArray(data.viewedIds) || !Array.isArray(data.favoriteIds)) {
+      throw new Error('同期状態を確認できませんでした。');
+    }
+    return data;
+  } catch (error) {
+    // 旧サーバーでは同期を使わず端末保存を維持する。
+    if (!input && error instanceof SessionHttpError && error.status === 404) return { available: false, enabled: false, revision: 0, viewedIds: [], favoriteIds: [] };
+    if (error instanceof SessionHttpError && error.status === 409) throw new StalePreferenceState(error.message);
+    throw error;
+  }
 }
 
 export async function loadPreferenceState(ownerId: string): Promise<PreferenceState> {

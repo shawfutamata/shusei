@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
-import { router } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Modal, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Easing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Avatar, EmptyState, PageHeading, PrimaryButton, Screen } from '@/components/chrome';
@@ -22,6 +22,8 @@ const settleAnimation = { duration: 180, easing: Easing.out(Easing.cubic), reduc
 export default function MessagesScreen() {
   const board = useBoard();
   const { user } = useAuth();
+  const refreshIfStale = board.refreshIfStale;
+  useFocusEffect(useCallback(() => { void refreshIfStale(); }, [refreshIfStale]));
   const storageKey = user ? messagePinStorageKey(user.userId) : null;
   const [pinRecord, setPinRecord] = useState<PinRecord | null>(null);
   const [failedStorageKey, setFailedStorageKey] = useState<string | null>(null);
@@ -106,12 +108,13 @@ export default function MessagesScreen() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <Screen header>
+      <Screen header refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />}>
         <PageHeading eyebrow="MESSAGES" title="個別メッセージ" />
         <Text style={styles.lead}>右にスワイプすると固定、左にスワイプすると一覧から削除のボタンが開きます。「操作」からも選べます。</Text>
         {!!message && <Text style={styles.status} accessibilityLiveRegion="polite">{message}</Text>}
         {failedStorageKey && failedStorageKey === storageKey ? <Pressable style={styles.retry} accessibilityRole="button" onPress={() => setReadAgain((value) => value + 1)}><Text style={styles.status}>固定状態を読み込めませんでした。再試行</Text></Pressable> : null}
-        {threads.length === 0 ? (
+        {board.messageError ? <Pressable onPress={() => void board.refresh()} accessibilityRole="button"><Text style={styles.status}>{board.messageError} 再試行</Text></Pressable> : null}
+        {board.messageLoading && !threads.length ? <Text style={styles.lead}>読み込んでいます…</Text> : board.messageError && !threads.length ? null : threads.length === 0 ? (
           <EmptyState title="やり取りはまだありません" text="オファーやメッセージを送ると、相手とのやり取りがここにまとまります。" action={<PrimaryButton label="案件を見る" onPress={() => router.push('/search')} />} />
         ) : (
           <View style={styles.list}>

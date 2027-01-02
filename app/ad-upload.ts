@@ -9,7 +9,7 @@ const maxImageBytes = 1_500_000;
 
 export async function readAdContent(form: FormData): Promise<{ content: AdContent } | { error: string }> {
   const title = String(form.get('title') ?? '').trim();
-  const description = String(form.get('description') ?? '').trim();
+  const description = String(form.get('description') ?? '').replace(/\r\n?/g, '\n').trim();
   const linkUrl = String(form.get('linkUrl') ?? '').trim();
 
   if (!title) return { error: 'タイトルを入れてください。' };

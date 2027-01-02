@@ -17,16 +17,37 @@ export async function apiImageSource(path: string): Promise<ApiImageSource | nul
 }
 export async function saveSessionToken(token: string) { await SecureStore.setItemAsync(tokenKey, token, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }); }
 export async function clearSessionToken() { await SecureStore.deleteItemAsync(tokenKey); }
-export async function apiFetch<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
+// 読込は15秒、書込は画像を考慮して60秒。曖昧な失敗で書込を自動再送しない。
+export async function apiFetch<T>(path: string, init: RequestInit = {}, timeoutMs = (init.method ?? 'GET').toUpperCase() === 'GET' ? 15000 : 60000): Promise<T> {
   const token = await getSessionToken();
-  const controller = timeoutMs && !init.signal ? new AbortController() : null;
-  const timeout = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  const controller = new AbortController();
+  const source = init.signal;
+  const cancel = () => controller.abort();
+  if (source?.aborted) cancel(); else source?.addEventListener('abort', cancel, { once: true });
+  const timeout = setTimeout(cancel, timeoutMs);
   try {
-    const response = await fetch(`${apiBaseUrl}${path}`, { ...init, ...(controller ? { signal: controller.signal } : {}), headers: { accept: 'application/json', ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...init.headers } });
-    const data = await response.json().catch(() => ({})) as T & { error?: string };
-    if (!response.ok) throw new SessionHttpError(data?.error || '通信に失敗しました。', response.status);
-    return data;
-  } finally { if (timeout !== null) clearTimeout(timeout); }
+    const response = await fetch(`${apiBaseUrl}${path}`, { ...init, signal: controller.signal, headers: { accept: 'application/json', ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...init.headers } });
+    let data: unknown;
+    try { data = await response.json(); } catch {
+      if (!response.ok) throw new SessionHttpError('通信に失敗しました。', response.status);
+      throw new Error('サーバーの応答を読み込めませんでした。もう一度お試しください。');
+    }
+    const error = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string' ? data.error : '';
+    if (!response.ok) throw new SessionHttpError(error || '通信に失敗しました。', response.status);
+    if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).length === 0 || error) throw new Error(error || 'サーバーの応答を読み込めませんでした。');
+    return data as T;
+  } catch (error) {
+    if (controller.signal.aborted && !source?.aborted) throw new Error('通信に時間がかかっています。通信環境を確認してください。');
+    throw error;
+  } finally { clearTimeout(timeout); source?.removeEventListener('abort', cancel); }
+}
+function ensureArray(value: unknown): asserts value is unknown[] {
+  if (!Array.isArray(value)) throw new Error('サーバーの応答を読み込めませんでした。');
+}
+function validateThreads(result: { threads: MessageThread[]; unread: number }) {
+  ensureArray(result.threads);
+  if (!Number.isFinite(result.unread)) throw new Error('メッセージの応答を読み込めませんでした。');
+  return result;
 }
 export const authApi = {
   requestCode: (email: string) => apiFetch<{ ok: true }>('/api/mobile/auth/request-code', { method: 'POST', body: JSON.stringify({ email }) }),
@@ -123,35 +144,35 @@ export type ReceivedIntroduction = {
 export type RecommendationKeywords = { collaboration: string[]; customer: string[] };
 
 export const boardApi = {
-  load: () => apiFetch<BoardPayload>('/api/board'),
+  load: async () => { const value = await apiFetch<BoardPayload>('/api/board'); ensureArray(value.requests); ensureArray(value.ads); if (!value.stats || typeof value.stats.memberId !== 'string') throw new Error('会員情報を読み込めませんでした。'); return value; },
   create: (body: Record<string, unknown> | FormData) => apiFetch<{ id: string; reached: number }>('/api/board', { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }),
 };
 
 export const messageApi = {
-  list: () => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages'),
+  list: () => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages').then(validateThreads),
   markRead: (key: string) => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages', { method: 'POST', body: JSON.stringify({ key }) }),
   hide: (key: string) => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages', { method: 'DELETE', body: JSON.stringify({ key }) }),
-  read: (chatId: string) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`),
+  read: async (chatId: string) => { const value = await apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`); ensureArray(value.messages); return value; },
   send: (chatId: string, body: string) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`, { method: 'POST', body: JSON.stringify({ body }) }),
   sendForm: (chatId: string, body: FormData) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`, { method: 'POST', body }),
   remove: (id: string) => apiFetch<{ ok: true }>(`/api/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 
 export const memberApi = {
-  search: (query: { q?: string; industry?: string; prefecture?: string }) => {
+  search: async (query: { q?: string; industry?: string; prefecture?: string }, signal?: AbortSignal) => {
     const params = new URLSearchParams();
     if (query.q) params.set('q', query.q);
     if (query.industry && query.industry !== 'all') params.set('industry', query.industry);
     if (query.prefecture && query.prefecture !== 'all') params.set('prefecture', query.prefecture);
     const suffix = params.toString();
-    return apiFetch<{ members: MemberCard[] }>(`/api/members${suffix ? `?${suffix}` : ''}`);
+    const value = await apiFetch<{ members: MemberCard[] }>(`/api/members${suffix ? `?${suffix}` : ''}`, { signal }); ensureArray(value.members); return value;
   },
   profile: (id: string) => apiFetch<MemberProfile>(`/api/members/${encodeURIComponent(id)}`),
   recommendations: () => apiFetch<{ configured: boolean; members: { id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string; avatarUrl?: string }[] }>('/api/members/recommendations'),
 };
 
 export const keywordApi = {
-  load: () => apiFetch<{ keywords: RecommendationKeywords }>('/api/recommendation-keywords'),
+  load: async () => { const value = await apiFetch<{ keywords: RecommendationKeywords }>('/api/recommendation-keywords'); ensureArray(value.keywords?.collaboration); ensureArray(value.keywords?.customer); return value; },
   save: (keywords: { collaboration: string; customer: string }) => apiFetch<{ keywords: RecommendationKeywords }>('/api/recommendation-keywords', { method: 'PUT', body: JSON.stringify(keywords) }),
 };
 

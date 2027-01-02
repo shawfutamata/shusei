@@ -1,9 +1,9 @@
 import * as Notifications from 'expo-notifications';
 import { router, Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AdSheetProvider } from '@/lib/ad-sheet';
-import { BoardProvider } from '@/lib/board-store';
+import { BoardProvider, useBoard } from '@/lib/board-store';
 import { AuthProvider, useAuth } from '@/lib/auth';
 
 export default function RootLayout() {
@@ -50,26 +50,37 @@ function SessionGuard() {
 }
 
 function NotificationRouter() {
-  const { user, loading } = useAuth();
-  const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
-
+  const { user, membership, loading } = useAuth();
+  const { refresh } = useBoard();
+  const [pending, setPending] = useState<{ key: string; requestId?: string } | null>(null);
+  const lastHandled = useRef('');
+  const lastCaptured = useRef('');
   useEffect(() => {
+    let active = true;
     function capture(response: Notifications.NotificationResponse | null) {
-      const requestId = response?.notification.request.content.data?.requestId;
-      if (typeof requestId === 'string' && requestId) setPendingRequestId(requestId);
+      if (!active || !response) return;
+      const request = response.notification.request;
+      const requestId = request.content.data?.requestId;
+      const key = request.identifier || (typeof requestId === 'string' ? requestId : '') || 'generic-notification';
+      if (lastCaptured.current === key) return;
+      lastCaptured.current = key;
+      setPending({ key, requestId: typeof requestId === 'string' && requestId ? requestId : undefined });
+      // 履歴に残った通知を普通のアプリ起動の度に再処理しない。
+      void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     }
     Notifications.getLastNotificationResponseAsync().then(capture).catch(() => undefined);
     const subscription = Notifications.addNotificationResponseReceivedListener(capture);
-    return () => subscription.remove();
+    return () => { active = false; subscription.remove(); };
   }, []);
 
   useEffect(() => {
-    if (loading || !user || !pendingRequestId) return;
-    const requestId = pendingRequestId;
-    router.push({ pathname: '/request/[id]', params: { id: requestId } });
-    const timeout = setTimeout(() => setPendingRequestId((current) => current === requestId ? null : current), 0);
-    return () => clearTimeout(timeout);
-  }, [loading, pendingRequestId, user]);
+    if (loading || !user || membership?.canUseApp !== true || !pending || lastHandled.current === pending.key) return;
+    lastHandled.current = pending.key;
+    setPending(null);
+    // 現行通知は個人情報保護のためIDを含まない。ホームのリフレッシュだけ行う。
+    void refresh();
+    if (pending.requestId) router.push({ pathname: '/request/[id]', params: { id: pending.requestId } });
+  }, [loading, membership?.canUseApp, pending, refresh, user]);
 
   return null;
 }

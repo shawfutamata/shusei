@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { BottomSheet } from '@/components/bottom-sheet';
 import { AdBannerView, HomeRequestCard } from '@/components/cards';
 import { Avatar, EmptyState, PrimaryButton, Screen } from '@/components/chrome';
@@ -25,6 +25,8 @@ type Panel = (typeof panels)[number]['id'];
 
 export default function HomeScreen() {
   const board = useBoard();
+  const refreshIfStale = board.refreshIfStale;
+  useFocusEffect(useCallback(() => { void refreshIfStale(); }, [refreshIfStale]));
   const [panel, setPanel] = useState<Panel>('home');
   const [visibleCount, setVisibleCount] = useState(8);
   const { openAdSheet } = useAdSheet();
@@ -53,7 +55,7 @@ export default function HomeScreen() {
   }, [memberTry, panel]);
 
   return (
-    <Screen header searchBorderless onScroll={({ nativeEvent }) => {
+    <Screen header searchBorderless refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />} onScroll={({ nativeEvent }) => {
       if (panel !== 'home') return;
       if (nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height < nativeEvent.contentSize.height - 240) return;
       setVisibleCount((current) => Math.min(board.requests.length, current + 8));
@@ -153,7 +155,9 @@ export default function HomeScreen() {
         )) : <EmptyState title="まだ閲覧履歴がありません" text="この端末で開いた案件が表示されます。" action={<PrimaryButton label="案件を探す" onPress={() => router.push('/search')} />} />}
       </>}
 
-      {!!board.error && <Text style={styles.error}>{board.error}</Text>}
+      {!!board.error && <Pressable onPress={() => void board.refresh()} accessibilityRole="button"><Text style={styles.error}>{board.error} 再試行</Text></Pressable>}
+      {!!board.messageError && <Pressable onPress={() => void board.refresh()} accessibilityRole="button"><Text style={styles.error}>未読の状態を確認できません。再試行</Text></Pressable>}
+      {!!board.keywordError && <Pressable onPress={() => void board.refresh()} accessibilityRole="button"><Text style={styles.error}>おすすめ設定を確認できません。再試行</Text></Pressable>}
       {detail && <AdDetail ad={detail} onClose={() => setDetail(null)} />}
     </Screen>
   );

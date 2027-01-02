@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 const dir = mkdtempSync(join(tmpdir(), 'tasuki-line-authorization-'));
-await build({ entryPoints: [resolve('tests/line-authorization-worker.ts')], outfile: join(dir, 'worker.js'), bundle: true, format: 'esm', platform: 'node', external: ['cloudflare:workers'], tsconfig: resolve('tsconfig.json'), define: { 'import.meta.env.DEV': 'false' } });
+await build({ entryPoints: [resolve('tests/line-authorization-worker.ts')], outfile: join(dir, 'worker.js'), bundle: true, format: 'esm', platform: 'node', alias: {'next/server': 'vinext/shims/server'}, external: ['cloudflare:workers'], tsconfig: resolve('tsconfig.json'), define: { 'import.meta.env.DEV': 'false' } });
 let verifyStatus = 200, issueStatus = 200, deauthStatus = 204, verifyCalls = 0, issueCalls = 0, deauthCalls = 0, onIssue = async () => {}, onVerify = async () => {}, onUserinfo = async () => {}, onDeauth = async () => {};
 const member = 'test-member', subject = 'U' + 'a'.repeat(32);
 let userinfoSubject = subject;

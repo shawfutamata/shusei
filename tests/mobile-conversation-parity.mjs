@@ -80,3 +80,8 @@ test('描画比較: 同一データで一覧を描き直さず、期限切れ・
   assert.equal(sameConversationMessages([message], [{ ...message, body: '変更後' }]), false);
   assert.equal(sameConversationMessages([message], []), false);
 });
+
+test('avatar-only changes do not preserve a stale conversation snapshot',()=>{
+ const old=[{id:'msg',body:'fixture',mine:false,createdAt:'now',senderName:'fixture',senderAvatarUrl:'/avatar/old',imageUrl:'',imageExpired:false}];
+ assert.equal(sameConversationMessages(old,[{...old[0],senderAvatarUrl:'/avatar/new'}]),false);
+});

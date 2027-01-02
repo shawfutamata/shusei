@@ -3004,22 +3004,32 @@ async function sendMatchingMobileNotifications(authorId: string, request: { id: 
     return wanted.some((industry) => notifyIndustryMatches(industry, [request.title, ...request.industryTags]));
   });
   if (!targets.length) return;
-  const response = await fetch('https://exp.host/--/api/v2/push/send', {
-    method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/json' },
-    body: JSON.stringify(targets.map(({ token }) => ({
-      to: token,
-      sound: 'default',
-      title: 'TASUKI',
-      body: 'アプリを開いてご確認ください',
-    }))),
-  });
-  if (!response.ok) throw new Error('端末通知を送信できませんでした。');
-  const payload = await response.json().catch(() => null) as { data?: Array<{ status?: string; details?: { error?: string } }> } | null;
-  const invalidTokens = targets.filter((_, index) => payload?.data?.[index]?.details?.error === 'DeviceNotRegistered').map(({ token, memberId, updatedAt }) => ({ token, memberId, updatedAt }));
-  if (invalidTokens.length) {
-    await env.DB.batch(invalidTokens.map(({ token, memberId, updatedAt }) => env.DB.prepare('DELETE FROM mobile_push_tokens WHERE token = ? AND member_id = ? AND updated_at = ?').bind(token, memberId, updatedAt)));
+  // Expoは1リクエスト100件まで。失敗したバッチで残りの会員への通知を止めない。
+  const invalidTokens: typeof targets = [];
+  let failedBatches = 0;
+  for (let offset = 0; offset < targets.length; offset += 100) {
+    const batch = targets.slice(offset, offset + 100);
+    try {
+      const response = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify(batch.map(({ token }) => ({
+          to: token, sound: 'default', title: 'TASUKI', body: 'アプリを開いてご確認ください',
+        }))),
+      });
+      if (!response.ok) { failedBatches++; continue; }
+      const payload = await response.json().catch(() => null) as { data?: Array<{ status?: string; details?: { error?: string } }> } | null;
+      if (!Array.isArray(payload?.data) || payload.data.length !== batch.length) { failedBatches++; continue; }
+      invalidTokens.push(...batch.filter((_, index) => payload.data?.[index]?.details?.error === 'DeviceNotRegistered'));
+    } catch { failedBatches++; }
   }
+  if (invalidTokens.length) {
+    // D1のバッチも細分化し、再登録されたトークンは古い応答で消さない。
+    for (let offset = 0; offset < invalidTokens.length; offset += 100) {
+      await env.DB.batch(invalidTokens.slice(offset, offset + 100).map(({ token, memberId, updatedAt }) => env.DB.prepare('DELETE FROM mobile_push_tokens WHERE token = ? AND member_id = ? AND updated_at = ?').bind(token, memberId, updatedAt)));
+    }
+  }
+  if (failedBatches) console.error('TASUKI mobile notification delivery failed:', failedBatches, 'batches');
 }
 
 function memberIndustryLabels(json: string, primary: string): string[] {

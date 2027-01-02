@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 const dir = mkdtempSync(join(tmpdir(), 'tasuki-withdrawal-auth-'));
-await build({ entryPoints: [resolve('tests/account-withdrawal-auth-worker.ts')], outfile: join(dir, 'worker.js'), bundle: true, format: 'esm', platform: 'node', external: ['cloudflare:workers'], tsconfig: resolve('tsconfig.json'), define: { 'import.meta.env.DEV': 'false' } });
+await build({ entryPoints: [resolve('tests/account-withdrawal-auth-worker.ts')], outfile: join(dir, 'worker.js'), bundle: true, format: 'esm', platform: 'node', alias: {'next/server': 'vinext/shims/server'}, external: ['cloudflare:workers'], tsconfig: resolve('tsconfig.json'), define: { 'import.meta.env.DEV': 'false' } });
 let deauthorizations = 0;
 const mf = new Miniflare({ modules: true, modulesRoot: dir, scriptPath: join(dir, 'worker.js'), compatibilityDate: '2026-05-22', compatibilityFlags: ['nodejs_compat'], d1Databases: { DB: 'withdrawal-auth' }, r2Buckets: ['AVATARS'], bindings: { AUTH_CODE_PEPPER: 'fixture-only', LINE_PROVIDER_ID: 'fixture-provider', LINE_LOGIN_CHANNEL_ID: 'fixture-channel', LINE_LOGIN_CHANNEL_SECRET: 'fixture-secret', LINE_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'), LINE_TOKEN_KEY_VERSION: 'test-v1' }, outboundService: async request => {
   const url = new URL(request.url); assert.equal(url.origin, 'https://api.line.me');
