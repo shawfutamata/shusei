@@ -3439,3 +3439,24 @@ body.tasuki-board-mounted .bottom-nav.is-four .nav-badge{background:#d73745;colo
 .header-search,.header-search.is-borderless{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:#41638f;font-size:23px}
 .header-search:hover,.header-search.active{border:0;background:transparent;color:var(--blue)}
 .header-search:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+/* 本人プロフィールは直接表示。私的な機能は同じカードにまとめ、訪問者のプロフィールには出さない。 */
+.own-profile-page{padding:10px 14px 16px;display:grid;gap:12px}
+.own-profile-page .member-social-profile{margin:0}
+.own-profile-tools{margin:0 12px 14px;padding:12px;background:#ffffffef;border:1px solid #dbe8f5;border-radius:14px;display:grid;gap:9px;color:var(--ink)}
+.own-tools-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}.own-tools-heading b{font-size:14px}.own-tools-heading small{font-size:10px;color:#667b90;background:#e9f1f8;border-radius:20px;padding:4px 7px;font-weight:700}
+.own-rank-progress{display:grid;grid-template-columns:1fr auto;gap:5px;font-size:10px;color:#60748b;font-weight:750}.own-rank-progress .rank-next-track{grid-column:1/-1;height:5px}
+.own-tools-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.own-tools-grid button{display:grid;place-items:center;gap:4px;min-height:60px;min-width:0;padding:6px 2px;border:1px solid #e0e9f3;border-radius:10px;background:#f7fbff;color:#174979;cursor:pointer}.own-tools-grid button b{font-size:11px;white-space:nowrap}.own-tools-icon{width:23px;height:23px;display:grid;place-items:center;position:relative;color:#1767bd}.own-tools-icon svg,.own-tools-icon .mypage-glyph,.own-tools-icon .nav-icon{width:23px;height:23px}.own-tools-icon i{position:absolute;right:-10px;top:-7px;border-radius:999px;background:#dc3b48;color:#fff;font-size:10px;padding:2px 4px;font-style:normal}
+.own-admin-link{display:flex;justify-content:space-between;align-items:center;padding:10px;background:#edf5ff;color:#174979;border-radius:9px;text-decoration:none;font-size:13px;font-weight:800;min-height:44px}.own-admin-link i{font-style:normal}
+.own-favorites{border-top:1px solid #e3eaf1;padding-top:5px}.own-favorites summary{cursor:pointer;padding:9px 2px;font-size:13px;font-weight:800;color:#174979}.own-favorites summary small{float:right;color:#6a8097;font-size:11px}.own-favorites .home-shelf{margin-top:6px}
+.member-requests button.member-request-compact{display:flex;align-items:center;gap:10px;padding:9px;border-radius:10px;min-height:64px}.member-request-copy{display:grid;gap:4px;flex:1;min-width:0}.member-request-copy b{font-weight:800;font-size:14px;overflow-wrap:anywhere}.member-request-copy small{font-size:11px;color:var(--muted);line-height:1.3}.member-request-compact>i{font-style:normal;color:#1767bd;font-size:18px}.own-profile-status-copy span{overflow-wrap:anywhere}
+
+/* Home history uses the same card geometry as recommendations, while retaining horizontal swipe. */
+.home-shelf.matching-grid .home-request-card{flex:0 0 calc((100% - 11px) / 2);min-width:0}
+.home-request-grid .home-request-copy,.home-shelf.matching-grid .home-request-copy{height:184px;min-height:184px;box-sizing:border-box}
+.home-request-grid .home-request-badges,.home-shelf.matching-grid .home-request-badges{height:48px;overflow:hidden;align-content:flex-start}
+.home-request-grid .home-request-copy strong,.home-shelf.matching-grid .home-request-copy strong{height:47px;min-height:47px;overflow:hidden}
+.home-request-grid .home-request-copy>span,.home-shelf.matching-grid .home-request-copy>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.message-action-dialog{position:fixed;inset:0;margin:auto;width:min(86vw,340px);max-width:none;max-height:calc(100dvh - 32px);padding:0;border:0;border-radius:16px;background:white;overflow:auto;box-shadow:0 8px 25px #15283f22;color:#5e6d7d}.message-action-dialog::backdrop{background:#15283f66;backdrop-filter:blur(2px)}.message-action-rows{display:grid}.message-action-row{min-height:49px;background:#fff;border:0;border-bottom:1px solid #dfe6ee;color:#495b6e;font-size:15px;padding:10px;cursor:pointer}.message-action-row:last-child{border-bottom:0}.message-action-row.is-danger{color:#bd3638}.own-tools-grid{gap:10px;margin:7px 0}.own-tools-grid button{aspect-ratio:1;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:9px;padding:8px 3px}
+
+.own-tools-icon,.own-tools-icon svg,.own-tools-icon .mypage-glyph,.own-tools-icon .nav-icon{width:27px;height:27px}

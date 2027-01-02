@@ -12,7 +12,7 @@ export function FeatureCard({ feature, width, list=false }: {feature:SocialFeatu
   </Pressable>;
 }
 
-export function FeatureCarousel(){
+export function FeatureCarousel({afterAd=false}:{afterAd?:boolean}){
   const {width}=useWindowDimensions();
   const card=Math.min(310, width-80);
   const [features,setFeatures]=useState<SocialFeature[]|null>(null);
@@ -44,7 +44,7 @@ export function FeatureCarousel(){
   const pause=()=>{pauseUntil.current=Date.now()+5000;};
   const load=useCallback(()=>{setError(false);socialApi.features().then(r=>{setFeatures(r.features);const first=initialized.current?Math.min(current.current,Math.max(0,r.features.length-1)):r.features.length>=3?1:0;initialized.current=true;current.current=first;setIndex(first);}).catch(()=>setError(true));},[]);
   useFocusEffect(useCallback(()=>{load();},[load]));
-  return <View style={{gap:11}}>
+  return <View style={{gap:11,marginTop:afterAd?14:0}}>
     <View style={s.head}><Text style={{color:C.ink,fontWeight:'900',fontSize:19}}>TASUKI特集</Text><Pressable onPress={()=>router.push('/social-features')}><Text style={{color:C.blue,fontWeight:'800'}}>すべて見る ›</Text></Pressable></View>
     {features?.length ? <ScrollView ref={scroller} horizontal showsHorizontalScrollIndicator={false} style={{marginHorizontal:-16}} contentContainerStyle={{paddingHorizontal:(width-card)/2,gap:10}} contentOffset={{x:features.length>=3?card+10:0,y:0}} onTouchStart={pause} onTouchEnd={pause} onScrollBeginDrag={()=>{dragging.current=true;pause();}} onScrollEndDrag={()=>{dragging.current=false;pause();}} onMomentumScrollEnd={event=>{const next=Math.max(0,Math.min(features.length-1,Math.round(event.nativeEvent.contentOffset.x/(card+10))));current.current=next;setIndex(next);}} snapToInterval={card+10} decelerationRate="fast" disableIntervalMomentum>{features.map(feature=><FeatureCard key={feature.id} feature={feature} width={card}/>)}</ScrollView> : <Text style={{color:C.muted,fontSize:13}}>{error?'特集を読み込めませんでした。':features?'掲載中の特集はありません。':'特集を読み込んでいます…'}</Text>}
     {!!features&&features.length>1&&<View style={{flexDirection:'row',justifyContent:'center',gap:5}}>{features.map((item,i)=><View key={item.id} style={{width:i===index?16:6,height:6,borderRadius:6,backgroundColor:i===index?C.blue:C.line}}/>)}</View>}

@@ -43,10 +43,13 @@ export function SocialCard({ post, onChange }: { post: SocialPost; onChange?: ()
   </View>;
 }
 
-function CompactProfileBlog({post}:{post:SocialPost}){
+export function ProfileListThumb({path}:{path:string}){
   const [broken,setBroken]=useState(false);
+  return <View style={s.profileBlogThumb}><Ionicons name="document-text-outline" size={25} color="#6a819b"/>{!!path&&!broken&&<RemoteImage path={path} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="none" alt="" onError={()=>setBroken(true)}/>}</View>;
+}
+function CompactProfileBlog({post}:{post:SocialPost}){
   return <Pressable style={s.profileBlog} accessibilityRole="button" onPress={()=>router.push({pathname:'/social-detail',params:{id:post.id}})}>
-    <View style={s.profileBlogThumb}><Ionicons name="document-text-outline" size={25} color="#6a819b"/>{!!post.imageUrl&&!broken&&<RemoteImage path={post.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="none" alt="" onError={()=>setBroken(true)}/>}</View>
+    <ProfileListThumb key={post.imageUrl} path={post.imageUrl}/>
     <View style={{flex:1,minWidth:0,gap:5}}><Text style={s.profileBlogTitle} numberOfLines={2}>{post.title||'（タイトル未入力）'}</Text><Text style={s.meta}>{socialDate(post.createdAt).heading}</Text></View>
     <Ionicons name="chevron-forward" size={16} color={C.blueDark}/>
   </Pressable>;

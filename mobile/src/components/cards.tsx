@@ -39,10 +39,10 @@ export function AdBannerView({ title, description, imageUrl, by, radius = 16 }: 
   );
 }
 
-export function HomeRequestCard({ item, favorite, onOpen, onFavorite, grid = false }: { item: BoardRequest; favorite: boolean; onOpen: () => void; onFavorite: () => void; grid?: boolean }) {
+export function HomeRequestCard({ item, favorite, onOpen, onFavorite, grid = false, cardWidth }: { cardWidth?:number; item: BoardRequest; favorite: boolean; onOpen: () => void; onFavorite: () => void; grid?: boolean }) {
   const intent = workIntentOptions[workIntentFor(item.workIntent)];
   return (
-    <View style={[styles.homeCard, grid && styles.homeCardGrid]}>
+    <View style={[styles.homeCard, grid && styles.homeCardGrid,cardWidth!==undefined&&{width:cardWidth}]}>
       <Pressable style={[styles.homeHeart, favorite && styles.homeHeartOn]} onPress={onFavorite} accessibilityLabel={favorite ? 'お気に入りから外す' : 'お気に入りに保存'}>
         <Text style={{ color: favorite ? '#EF4F72' : '#A6B0BF', fontSize: 16 }}>♥</Text>
       </Pressable>
@@ -52,13 +52,13 @@ export function HomeRequestCard({ item, favorite, onOpen, onFavorite, grid = fal
             ? <RemoteImage path={item.thumbUrl} style={styles.homePhoto} alt="" />
             : <RequestFallbackCover industryTags={item.industryTags} style={styles.homePhoto} />}
         </View>
-        <View style={styles.homeCopy}>
-          <View style={styles.homeBadges}>
+        <View style={[styles.homeCopy,(grid||cardWidth!==undefined)&&styles.homeCopyEqual]}>
+          <View style={[styles.homeBadges,(grid||cardWidth!==undefined)&&styles.homeBadgesEqual]}>
             <Text style={[styles.kind, intent.tone === 'project' ? styles.kindProject : styles.kindCollab]}>{intent.label}</Text>
             {isNewPost(item.createdAt) && isOpenRequest(item) ? <Text style={styles.kindNew}>NEW</Text> : null}
             <Text style={[styles.homeDays, !isOpenRequest(item) && styles.homeEnded]}>{listingCardStatusLabel(item)}</Text>
           </View>
-          <Text style={styles.homeTitle} numberOfLines={2}>{item.title}</Text>
+          <Text style={[styles.homeTitle,(grid||cardWidth!==undefined)&&styles.homeTitleEqual]} numberOfLines={2}>{item.title}</Text>
           <Text style={styles.homeBudget} numberOfLines={1}>{budgetText(item)}</Text>
           <Text style={styles.homeAuthor} numberOfLines={1}>{item.authorName}</Text>
         </View>
@@ -210,6 +210,7 @@ const styles = StyleSheet.create({
   homeCover: { width: '100%', aspectRatio: 3 / 2, overflow: 'hidden', backgroundColor: '#E8EEF7' },
   homePhoto: { width: '100%', height: '100%' },
   homeCopy: { minHeight: 128, padding: 12, gap: 4 },
+  homeCopyEqual: {height:178},homeBadgesEqual:{height:48,overflow:'hidden'},homeTitleEqual:{height:42},
   homeMeta: { color: AppColors.accentInk, fontSize: 11, fontWeight: '800' },
   homeBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   homeDays: { color: AppColors.accentInk, fontSize: 11, fontWeight: '800' },

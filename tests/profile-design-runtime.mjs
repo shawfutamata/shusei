@@ -42,9 +42,11 @@ try{
  const next=await data(await upload('owner',{version:withoutCover.version,theme:'sky',preset:'silver',removeCover:'1',removeBackground:'1'}));
  ok(!next.coverUrl&&!next.backgroundUrl&&next.theme==='sky','reset fields');
  ok((await get(saved.coverUrl,'other')).status===404,'removed image unavailable');
+ let current=next;for(const preset of ['blue','leaf','stars','silver','rose-wave','sakura','lavender','sky','navy-lines','fog','sage','botanical','pearl','sunset','matte-black','charcoal']){const asset=readFileSync('dist/client/profile-design/presets/'+preset+'.svg','utf8');ok(asset.startsWith('<svg')&&asset.includes('viewBox'),'built preset asset '+preset);current=await data(await upload('owner',{version:current.version,theme:current.theme,preset}));ok(current.preset===preset&&current.theme==='sky','accepted preset, prior theme unchanged '+preset)}
+ ok((await upload('owner',{version:current.version,theme:current.theme,preset:'unapproved'})).status===400,'unapproved preset rejected');
  const bucket=await mf.getR2Bucket('AVATARS');ok((await bucket.list({prefix:'profile-designs/'})).objects.length===0,'old image objects removed');
  const article=(await data(await json('/api/social/posts','owner',{action:'save',title:'Test',body:'Test body',status:'published',visibility:'members'}))).post;
- ok((await json('/api/social/posts','other',{action:'react',id:article.id,emoji:'stamp:cat-25',reacted:true})).status===400,'unapproved stamp rejected');
+ ok((await json('/api/social/posts','other',{action:'react',id:article.id,emoji:'stamp:cat-75',reacted:true})).status===400,'unapproved stamp rejected');
  await data(await json('/api/social/posts','other',{action:'react',id:article.id,emoji:'stamp:cat-01',reacted:true}));
  const enhanced=await data(await get('/api/social/posts?id='+article.id+'&stamps=1','other'));ok(enhanced.post.reactions.some(x=>x.emoji==='stamp:cat-01'&&x.count===1&&x.reacted),'stamp renders new client only');
  const legacy=await data(await get('/api/social/posts?id='+article.id,'other'));ok(legacy.post.reactions.every(x=>!x.emoji.startsWith('stamp:')),'legacy client compatible');

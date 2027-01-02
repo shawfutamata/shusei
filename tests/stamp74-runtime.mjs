@@ -70,7 +70,7 @@ try {
     await db.prepare('INSERT OR IGNORE INTO mobile_sessions(token_hash,member_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)').bind(createHash('sha256').update(readOtherToken+':fixture-pepper').digest('hex'),'other',now,new Date(Date.now()+86400000).toISOString(),now).run();
     const getOther=async(stamps)=>{const response=await f('/api/social/posts?id='+postId+(stamps?'&stamps='+stamps:''),{headers:{authorization:'Bearer '+readOtherToken}});assert.equal(response.status,200);return (await response.json()).post.reactions};
     await page.locator('.nav-feed').click();await page.getByRole('heading',{name:'一般公開の活動ブログ',exact:true}).click();
-    await page.getByRole('heading',{name:'コメント',exact:true}).waitFor();
+    await page.getByRole('button',{name:'返信する...'}).waitFor();
     const show=()=>page.getByRole('button',{name:'絵文字を追加'}).click();
     const first=page.getByRole('button',{name:'ねこスタンプ ありがとうを送る',exact:true});
     const newFirst=page.getByRole('button',{name:'スタンプ いつも感謝を送る',exact:true});

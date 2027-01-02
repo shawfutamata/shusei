@@ -63,8 +63,8 @@ try {
     assert.equal(await page.locator('.home-ad-campaign').count(),0);
     assert.equal(await page.locator('.hero-image-slide').count(),1);
     const gap=await page.evaluate(()=>{const hero=document.querySelector('.hero-carousel');return hero.nextElementSibling.getBoundingClientRect().top-hero.getBoundingClientRect().bottom});
-    assert.ok(gap>=8,`${width}: banner gap ${gap}`);
-    await page.getByRole('button',{name:'プロフィールを見る'}).click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();await page.locator('.modal-back').click();await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.getByRole('button',{name:/基本情報を編集/}).click();
+    assert.ok(gap>=28,`${width}: banner gap ${gap}`);
+    await page.getByRole('button',{name:'プロフィールを見る'}).click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();assert.equal(await page.locator('.modal:has(.member-social-profile)').count(),0);await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.getByRole('button',{name:/基本情報を編集/}).click();
     await page.locator('#own-industries').waitFor();
     for(const id of ['#own-industries','#notify-industries']){
       const e=page.locator(id);await e.scrollIntoViewIfNeeded();
@@ -74,7 +74,7 @@ try {
       assert.ok(size.button<size.entry*.55,`${width} ${id} button too wide`);
       await check(id.slice(1),id);
     }
-    await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.locator('.nav-ads').click();await page.locator('.ad-panel').waitFor();await check('ads','.modal-scroll');await check('ad-panel','.ad-panel');
+    await page.locator('.nav-mypage').click();await page.locator('.own-profile-tools .nav-ads').click();await page.locator('.ad-panel').waitFor();await check('ads','.modal-scroll');await check('ad-panel','.ad-panel');
     await page.getByRole('button',{name:/無料で広告を申し込む/}).click();await check('ad-placement','.modal-scroll');
     await page.getByRole('button',{name:'次へ：掲載内容'}).click();await page.locator('.ad-fields').waitFor();
     await page.locator('.ad-fields input').first().fill('架空の広告');await page.locator('.ad-fields textarea').fill(longUrl);await page.locator('.ad-fields input').nth(1).fill(longUrl);await check('ad-content','.modal-scroll');
@@ -82,17 +82,17 @@ try {
     await page.getByRole('button',{name:'次へ：内容のご確認'}).click();await check('ad-confirm','.modal-scroll');
     const action=await page.locator('.ad-step-actions').evaluate(e=>({width:e.clientWidth,submit:e.querySelector('.submit-button').getBoundingClientRect().width}));assert.ok(action.submit>=action.width-2,`${width} confirm submit width ${JSON.stringify(action)}`);
     await page.locator('.modal-back').click();
-    await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.locator('.nav-ads').click();await page.locator('.ad-slot').waitFor();
+    await page.locator('.nav-mypage').click();await page.locator('.own-profile-tools .nav-ads').click();await page.locator('.ad-slot').waitFor();
     await page.getByRole('button',{name:'編集する',exact:true}).first().click();await check('ad-edit','.modal-scroll');
-    await page.locator('.modal-back').click();await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.locator('.nav-ads').click();await page.locator('.ad-slot').waitFor();
+    await page.locator('.modal-back').click();await page.locator('.nav-mypage').click();await page.locator('.own-profile-tools .nav-ads').click();await page.locator('.ad-slot').waitFor();
     await page.getByRole('button',{name:'掲載レポートを見る'}).click();await page.locator('.ad-analytics').waitFor();await check('ad-report','.modal-scroll');
     await page.getByRole('button',{name:'掲載期間を延長する',exact:true}).first().click();await page.locator('.ad-extend').waitFor();await check('ad-extend','.modal-scroll');
     await page.locator('.modal-back').click();await page.locator('.nav-home').click();await page.locator('.hero-image-slide').click();await check('ad-detail','.modal-scroll');await page.locator('.modal-back').click();
     await page.locator('.nav-post').click();await page.getByRole('button',{name:'案件を投稿する',exact:true}).click();await page.locator('.modal-scroll').waitFor();await check('post','.modal-scroll');await page.locator('.modal-back').click();
     await page.locator('.nav-messages').click();await check('messages','.app-shell');
-    await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').waitFor();await check('profile','.modal-scroll');await page.locator('.profile-own-settings').click();await check('settings','.app-shell');await page.getByRole('button',{name:/会員機能・その他/}).click();await check('mypage','.app-shell');
+    await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').waitFor();await check('profile','.app-shell');await page.locator('.profile-own-settings').click();await check('settings','.app-shell');await page.getByRole('button',{name:'戻る',exact:true}).click();await page.locator('.own-profile-tools').waitFor();await check('mypage','.app-shell');
     const searchIcon=page.locator('.header-search');const searchGeometry=await searchIcon.evaluate(el=>{const r=el.getBoundingClientRect(),c=getComputedStyle(el);return {width:r.width,height:r.height,border:c.borderTopWidth,text:el.textContent?.trim(),bg:c.backgroundColor,label:el.getAttribute('aria-label')}});assert.ok(searchGeometry.width>=44&&searchGeometry.height>=44&&searchGeometry.border==='0px'&&searchGeometry.text===''&&searchGeometry.bg==='rgba(0, 0, 0, 0)'&&searchGeometry.label==='案件を探す',JSON.stringify(searchGeometry));await searchIcon.click();await check('search','.app-shell');
-    await page.locator('.nav-home').click();const outer=await page.getByRole('tablist',{name:'ホームの表示'}).evaluate(el=>({border:getComputedStyle(el).borderTopWidth,bg:getComputedStyle(el).backgroundColor,selected:getComputedStyle(el.querySelector('[aria-selected=true]')).backgroundColor}));assert.ok(outer.border==='0px'&&outer.bg==='rgba(0, 0, 0, 0)'&&outer.selected==='rgb(15, 95, 196)',JSON.stringify(outer));await page.locator('.home-request-open').first().click();await check('request-detail','.modal-scroll');await page.locator('.modal-back').click();for(const name of ['おすすめ案件','おすすめ会員','閲覧履歴']){await page.getByRole('tab',{name}).click();await check(name,'.app-shell')}
+    await page.locator('.nav-home').click();const outer=await page.getByRole('tablist',{name:'ホームの表示'}).evaluate(el=>({border:getComputedStyle(el).borderTopWidth,bg:getComputedStyle(el).backgroundColor,selected:getComputedStyle(el.querySelector('[aria-selected=true]')).backgroundColor}));assert.ok(outer.border==='0px'&&outer.bg==='rgba(0, 0, 0, 0)'&&outer.selected==='rgb(15, 95, 196)',JSON.stringify(outer));await page.locator('.home-request-open').first().click();await check('request-detail','.modal-scroll');await page.locator('.modal-back').click();await page.locator('.matching-grid .home-request-card').first().waitFor();const cardSizes=await page.evaluate(()=>{const get=el=>{const {width,height}=el.getBoundingClientRect();const cover=el.querySelector('.home-request-cover').getBoundingClientRect();return {width,height,ratio:cover.width/cover.height}};return [get(document.querySelector('.home-request-grid .home-request-card')),get(document.querySelector('.matching-grid .home-request-card'))]});assert.ok(Math.abs(cardSizes[0].width-cardSizes[1].width)<=1&&Math.abs(cardSizes[0].height-cardSizes[1].height)<=1&&cardSizes.every(c=>Math.abs(c.ratio-1.5)<.02),JSON.stringify(cardSizes));console.log('MATCHED HOME CARDS',width,cardSizes);if(output&&width===390){await page.locator('.home-listing').first().evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:resolve(output,'390-matched-home-cards.png')});}for(const name of ['おすすめ案件','おすすめ会員','閲覧履歴']){await page.getByRole('tab',{name}).click();await check(name,'.app-shell')}
     console.log('PASS',width,checks.join(', '));await browser.close();browser=undefined;
   }
 } finally {await browser?.close();await mf.dispose()}

@@ -24,6 +24,9 @@ type Panel = (typeof panels)[number]['id'];
 
 export default function HomeScreen() {
   const board = useBoard();
+  const {width:screenWidth}=useWindowDimensions();
+  const [gridWidth,setGridWidth]=useState(0);
+  const equalCardWidth=(gridWidth||screenWidth-32)*.485;
   const refreshIfStale = board.refreshIfStale;
   useFocusEffect(useCallback(() => { void refreshIfStale(); }, [refreshIfStale]));
   const [panel, setPanel] = useState<Panel>('home');
@@ -76,21 +79,21 @@ export default function HomeScreen() {
           </Pressable>
         )}
         <BannerCarousel ads={banners} onAd={(ad) => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); setDetail(ad); }} />
-        <FeatureCarousel />
+        <FeatureCarousel afterAd={banners.length>0} />
         <View style={styles.shelf}>
           <View style={styles.sectionHead}>
             <View><Text style={styles.sectionTitle}>{recommendation.recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'}</Text><Text style={styles.kicker}>{recommendation.recommended.length ? `${Math.min(recommendation.recommended.length, 10)}件` : 'まだありません'}</Text></View>
             <Pressable onPress={() => recommendation.recommendFallback ? router.push('/search') : setPanel('recommend')}><Text style={styles.more}>もっと見る</Text></Pressable>
           </View>
           {!!recommendation.recommendFallback && <Text style={styles.note}>{board.stats?.notifyIndustries.length || board.keywords.collaboration.length || board.keywords.customer.length ? '条件に合う、ほかの会員の募集中の案件はまだありません。かわりに募集中のものを並べています。' : '業種やキーワードを登録すると、関係のある案件がここに並びます。'}</Text>}
-          {recommendation.recommended.length ? <View style={styles.listingGrid}>{recommendation.recommended.slice(0, 10).map((item) => (
+          {recommendation.recommended.length ? <View style={styles.listingGrid} onLayout={e=>setGridWidth(e.nativeEvent.layout.width)}>{recommendation.recommended.slice(0, 10).map((item) => (
             <HomeRequestCard key={item.id} grid item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
           ))}</View> : <View style={styles.emptyRow}><Text style={styles.emptyHeart}>♡</Text><View style={{ flex: 1 }}><Text style={styles.emptyTitle}>{recommendation.ownMatching > 0 ? 'いまは、ご自身の投稿だけです' : 'まだ募集中の案件がありません'}</Text><Text style={styles.note}>ほかの会員が案件を投稿すると、ここに並びます。</Text></View><Pressable onPress={() => recommendation.recommendFallback ? router.push('/search') : setPanel('recommend')}><Text style={styles.more}>探してみる</Text></Pressable></View>}
           {recommendation.recommended.length > 10 ? <Pressable onPress={() => recommendation.recommendFallback ? router.push('/search') : setPanel('recommend')}><Text style={styles.more}>もっと見る</Text></Pressable> : null}
         </View>
         <Shelf title="閲覧履歴" count={viewed.length} emptyTitle="まだ閲覧履歴がありません" emptyText="案件を開くと、ここからすぐ見返せます。" onMore={() => setPanel('history')}>
           {viewed.map((item) => (
-            <HomeRequestCard key={item.id} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
+            <HomeRequestCard key={item.id} cardWidth={equalCardWidth} item={item} favorite={board.favoriteIds.includes(item.id)} onOpen={() => openRequest(board, item.id)} onFavorite={() => board.toggleFavorite(item.id)} />
           ))}
         </Shelf>
         <View style={styles.sectionHead}><Text style={styles.sectionTitle}>案件一覧</Text><Text style={styles.count}>{board.requests.length}件</Text></View>

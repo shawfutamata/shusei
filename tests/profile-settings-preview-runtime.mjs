@@ -40,13 +40,22 @@ try {
   const coverKey='profile-designs/44444444-4444-4444-8444-444444444444';
   const coverBytes=readFileSync(root+'/tests/profile-thumb-fixture.png');
   await bucket.put(coverKey,coverBytes,{httpMetadata:{contentType:'image/png'}});
-  await db.prepare("INSERT INTO profile_designs(member_id,cover_key,background_key,preset,theme,updated_at) VALUES('owner',?,'','blue','blue',?)").bind(coverKey,now).run();
+  await db.prepare("INSERT INTO profile_designs(member_id,cover_key,background_key,preset,theme,updated_at) VALUES('owner',?,'','blue','orange',?)").bind(coverKey,now).run();
   for(const [member,imgId] of [['owner','55555555-5555-4555-8555-555555555555'],['other','66666666-6666-4666-8666-666666666666']]){
     await bucket.put('social-images/'+imgId,readFileSync(root+'/tests/profile-thumb-fixture.png'),{httpMetadata:{contentType:'image/png'}});
     await db.prepare('INSERT INTO social_images VALUES (?,?,?,?)').bind(imgId,member,'image/png',now).run();
   }
   await db.prepare("INSERT INTO social_posts(id,author_id,title,body,visibility,status,image_id,created_at,updated_at) VALUES('88888888-8888-4888-8888-888888888888','owner','地域とのつながりを育てる活動','架空記事の本文','members','published','55555555-5555-4555-8555-555555555555',?,?),('99999999-9999-4999-8999-999999999999','owner','今年の事業方針','架空記事の本文','members','published',NULL,?,?)").bind(now,now,now,now).run();
   await db.prepare("UPDATE social_posts SET image_id='66666666-6666-4666-8666-666666666666' WHERE id='22222222-2222-4222-8222-222222222222'").run();
+  await db.prepare("UPDATE requests SET image_version=1,image_count=1 WHERE id='responsive-request'").run();
+  await bucket.put('request-thumbs/responsive-request',coverBytes,{httpMetadata:{contentType:'image/png'}});
+  await bucket.put('request-images/responsive-request',coverBytes,{httpMetadata:{contentType:'image/png'}});
+  for(const [id,author,title,version] of [['own-request','owner','新規デザインのご相談',1],['own-noimage','owner','撮影パートナーを探しています',0],['other-noimage','other','イベント運営のご相談',0]]){
+    await db.prepare("INSERT INTO requests(id,author_id,category,title,description,budget_label,area,deadline,status,created_at,image_version,image_count) VALUES(?,?,'project',?,'架空の内容','','',?,'open',?,?,?)").bind(id,author,title,new Date(Date.now()+7*86400000).toISOString().slice(0,10),now,version,version).run();
+    if(version){await bucket.put('request-thumbs/'+id,coverBytes,{httpMetadata:{contentType:'image/png'}});await bucket.put('request-images/'+id,coverBytes,{httpMetadata:{contentType:'image/png'}});}
+  }
+  await db.prepare("INSERT INTO social_reactions(post_id,member_id,emoji) VALUES('88888888-8888-4888-8888-888888888888','other','stamp:cat-01')").run();
+
   const output=process.env.SOCIAL_SCREENSHOT_DIR;
   if(output)mkdirSync(output,{recursive:true});
   for(const width of (process.env.SOCIAL_WIDTHS??'390').split(',').map(Number)){
@@ -75,7 +84,7 @@ try {
     const page=await ctx.newPage();
     const coverRequests=[];page.on('request',r=>{if(/\/api\/profile\/design\/image\/[^/]+\/cover(?:[?]|$)/.test(r.url()))coverRequests.push(r.url())});
     const assertCompactProfile=async () => {
-      assert.equal(await page.locator('.member-social-cover,.member-social-profile img[alt="カバー画像"]').count(),0);assert.equal(await page.locator('.modal:has(.member-social-profile) #modal-title.visually-hidden').count(),1);assert.equal(await page.getByRole('button',{name:'戻る',exact:true}).count(),1);
+      assert.equal(await page.locator('.member-social-cover,.member-social-profile img[alt="カバー画像"]').count(),0);assert.equal(await page.locator('.member-social-profile .profileReaction').count(),0);
       const gap=await page.locator('.member-social-profile').evaluate(el=>{
         const frame=el.getBoundingClientRect(),card=el.querySelector('.member-social-card').getBoundingClientRect(),avatar=el.querySelector('.member-social-card .member-avatar').getBoundingClientRect(),head=el.querySelector('.member-social-card .member-head b').getBoundingClientRect(),gear=el.querySelector('.profile-own-settings')?.getBoundingClientRect();
         return {gap:card.top-frame.top,avatar:avatar.top-card.top,name:head.top-card.top,gearFits:!gear||(gear.left>=head.right&&gear.right<=card.right&&gear.top>=card.top)};
@@ -122,24 +131,36 @@ try {
       return row;
     };
     const selfThumb=await assertThumb('地域とのつながりを育てる活動','今年の事業方針');
+    assert.equal(await page.locator('.own-profile-page .member-social-profile').count(),1);
+    assert.equal(await page.locator('.modal:has(.member-social-profile)').count(),0);
+    const privateTools=page.getByRole('region',{name:'自分だけのメニュー'});await privateTools.waitFor();
+    for(const name of ['オファー','自分の投稿','ブログ管理','広告管理','探す目的','仲間を招待'])await privateTools.getByRole('button',{name,exact:true}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'マイページ',exact:true}).count(),0);const tiles=await privateTools.locator('.own-tools-grid button').evaluateAll(els=>els.map(el=>({w:el.getBoundingClientRect().width,h:el.getBoundingClientRect().height})));assert.equal(tiles.length,6);const icons=await privateTools.locator('.own-tools-icon').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().width));assert.ok(icons.every(w=>Math.abs(w-27)<.1),JSON.stringify(icons));assert.ok(tiles.every(t=>Math.abs(t.w-t.h)<1&&Math.abs(t.w-tiles[0].w)<1&&t.w>=44),JSON.stringify(tiles));if(output){await privateTools.evaluate(el=>el.scrollIntoView({block:'center'}));await page.screenshot({path:resolve(output,width+'-profile-square-tools.png')});if(process.env.PROFILE_ICON_VARIANTS==='1'&&width===390){for(const size of [27,30,33]){const sheet=await page.addStyleTag({content:`.own-tools-icon,.own-tools-icon svg,.own-tools-icon .mypage-glyph,.own-tools-icon .nav-icon{width:${size}px!important;height:${size}px!important}`});await page.screenshot({path:resolve(output,width+'-profile-icons-'+size+'.png')});await sheet.evaluate(el=>el.remove());}}}assert.equal(await privateTools.getByText(/オファー\s*\d+件/).count(),0);assert.equal(await privateTools.getByRole('button',{name:'オファー',exact:true}).locator('i').count(),0);
+    for(const [label,heading] of [['オファー','オファーのやり取り'],['自分の投稿','自分の投稿'],['ブログ管理','下書き・投稿管理']]){await privateTools.getByRole('button',{name:label,exact:true}).click();await page.getByRole('heading',{name:heading,exact:true}).waitFor();await page.locator('.nav-mypage').click();await privateTools.waitFor();}
+    await selfThumb.waitFor();assert.equal(await selfThumb.locator('small').count(),1,'profile blog reaction badge hidden');
+    await page.getByRole('button',{name:'仕事の依頼',exact:true}).click();
+    await assertThumb('新規デザインのご相談','撮影パートナーを探しています');
+    if(output){await page.locator('.member-requests').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-self-requests.png')});}
+    await page.getByRole('group',{name:'企業プロフィールの表示'}).getByRole('button',{name:'ブログ',exact:true}).click();await page.locator('.app-shell').evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));
+
     if(output){await page.screenshot({path:resolve(output,width+'-profile-self-design.png')});await selfThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-self-blog-thumbs.png')});}
     await page.locator('.own-profile-status').click();await page.getByRole('heading',{name:'ランクの特典',exact:true}).waitFor();await page.locator('.modal-back').click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
     await page.locator('.profile-own-settings').click();
     await page.getByRole('button',{name:/プロフィールを編集/}).waitFor();
     await page.getByRole('button',{name:/^通知/}).waitFor();
     if(output)await page.screenshot({path:resolve(output,width+'-profile-settings-design.png')});
-    await page.getByRole('button',{name:/プロフィールを編集/}).click();await page.getByRole('heading',{name:'背景画像',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'カバー画像',exact:true}).count(),0);assert.equal(await page.locator('.profile-design-cover-preview,.profile-preview-cover').count(),0);assert.equal(await page.getByLabel('カバー画像を選択').count(),0);if(output)await page.screenshot({path:resolve(output,width+'-profile-cover-guidance.png')});
+    await page.getByRole('button',{name:/プロフィールを編集/}).click();await page.getByRole('heading',{name:'背景画像',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'カバー画像',exact:true}).count(),0);assert.equal(await page.locator('.profile-design-cover-preview,.profile-preview-cover').count(),0);assert.equal(await page.getByLabel('カバー画像を選択').count(),0);assert.equal(await page.getByRole('heading',{name:'テーマカラー（アクセント）'}).count(),0);assert.equal(await page.locator('.profile-presets button').count(),16);for(const button of await page.locator('.profile-presets button').all()){await button.locator('img').evaluate(el=>el.decode());assert.ok(await button.locator('img').evaluate(el=>el.naturalWidth>0));}await page.getByRole('button',{name:'マットブラック'}).click();await page.locator('.profile-design-preview .profile-design-backdrop').evaluate(el=>el.decode());if(output){await page.locator('.profile-presets').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-new-presets.png')});}if(output)await page.screenshot({path:resolve(output,width+'-profile-cover-guidance.png')});
     await page.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();await page.locator('.toast').waitFor({state:'hidden'});
-    assert.equal((await db.prepare("SELECT cover_key FROM profile_designs WHERE member_id='owner'").first()).cover_key,coverKey);
+    assert.equal((await db.prepare("SELECT cover_key FROM profile_designs WHERE member_id='owner'").first()).cover_key,coverKey);const designRow=await db.prepare("SELECT preset,theme FROM profile_designs WHERE member_id='owner'").first();assert.equal(designRow.preset,'matte-black');assert.equal(designRow.theme,'orange','saved legacy theme unchanged');await page.locator('.member-social-profile .profile-design-backdrop[src$="matte-black.svg"]').waitFor();if(output){await page.locator('.app-shell').evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));await page.screenshot({path:resolve(output,width+'-profile-dark-applied.png')});}
     assert.deepEqual(Buffer.from(await (await bucket.get(coverKey)).arrayBuffer()),coverBytes);
     assert.equal(coverRequests.length,0,'旧カバー画像はプロフィールでも編集でも取得されない');
     await page.locator('.nav-feed').click();await page.getByRole('heading',{name:'新しい仕事の取り組み'}).waitFor();await page.getByRole('heading',{name:'新しい仕事の取り組み'}).click();
     await page.getByRole('button',{name:/架空担当者/}).click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
     assert.equal(await page.getByText('ステータスカード・自分のみ').count(),0);
-    assert.equal(await page.locator('.profile-own-settings').count(),0);
+    assert.equal(await page.locator('.profile-own-settings').count(),0);assert.equal(await page.locator('.own-profile-tools').count(),0);assert.equal(await page.locator('.member-social-profile').getByRole('button',{name:'メッセージ',exact:true}).count(),1);
     assert.equal(await page.locator('.member-social-profile .member-rank').count(),0);
     assert.equal(await page.locator('.member-social-profile').getByText(/ステータスカード|招待 [0-9]+人|オファー/).count(),0);
     await assertCompactProfile();const otherThumb=await assertThumb('一般公開の活動ブログ','新しい仕事の取り組み');if(output){await page.screenshot({path:resolve(output,width+'-profile-other-design.png')});await otherThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-blog-thumbs.png')});}
-    console.log('PASS own/other profile design and settings');await browser.close();browser=undefined;
+    await page.getByRole('button',{name:'仕事の依頼',exact:true}).click();await assertThumb('Web開発で一緒に働く人を探しています','イベント運営のご相談');if(output){await page.locator('.member-requests').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-requests.png')});}console.log('PASS own/other profile design and settings');await browser.close();browser=undefined;
   }
 }finally{await browser?.close();await mf.dispose();}

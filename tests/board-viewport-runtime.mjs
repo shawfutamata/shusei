@@ -132,7 +132,7 @@ try {
       await page.locator('.modal-back').click();
       await page.locator('.nav-feed').click();await page.getByRole('button',{name:'投稿・検索メニューを開く'}).click();await page.getByRole('group',{name:'アクションメニュー'}).getByRole('button',{name:'ブログを書く'}).click();
       await keyboard(page.getByPlaceholder('会社の活動や新商品、イベントなどを紹介しましょう。'),'blog');
-      await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.locator('.nav-ads').click();
+      await page.locator('.nav-mypage').click();await page.locator('.own-profile-tools .nav-ads').click();
       await page.getByRole('button',{name:/無料で広告を申し込む/}).click();await page.getByRole('button',{name:'次へ：掲載内容'}).click();
       await keyboard(page.locator('.ad-fields textarea'),'ad');
       await page.locator('.modal-back').click();

@@ -140,20 +140,21 @@ export default function MessagesScreen() {
       <Modal transparent animationType="fade" visible={dialog !== null} onRequestClose={() => { if (!busy) setDialog(null); }}>
         {dialog ? (
           <View style={styles.modalOverlay}>
-            <View style={styles.modalCard} accessibilityViewIsModal>
-              <Text accessibilityRole="header" style={styles.modalTitle}>{dialog.intent === 'hide' ? '一覧から削除しますか？' : `${dialog.thread.partnerName}さんとの会話`}</Text>
+            <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="キャンセル" onPress={()=>{if(!busy)setDialog(null)}}/><View style={[styles.modalCard,dialog.intent==='menu'&&styles.compactModal]} accessibilityViewIsModal>
+              {dialog.intent==='hide'&&<Text accessibilityRole="header" style={styles.modalTitle}>一覧から削除しますか？</Text>}
               {dialog.intent === 'hide' ? (
                 <>
                   <Text style={styles.lead}>相手の画面には残ります。新しいメッセージが届くと、また一覧に表示されます。</Text>
                   <DialogButton label={busy ? '削除中…' : '一覧から削除'} danger disabled={busy} onPress={() => void hideThread(dialog.thread)} />
                 </>
               ) : (
-                <>
-                  <DialogButton label={pins?.keys.includes(dialog.thread.key) ? '固定を解除' : '固定する'} disabled={!pins || busy} onPress={() => void changePin(dialog.thread)} />
-                  <DialogButton label="一覧から削除…" danger disabled={busy} onPress={() => setDialog({ thread: dialog.thread, intent: 'hide' })} />
-                </>
+                <View style={styles.compactRows}>
+                  <DialogButton compact label={pins?.keys.includes(dialog.thread.key) ? '固定を解除' : '固定する'} disabled={!pins || busy} onPress={() => void changePin(dialog.thread)} />
+                  <DialogButton compact label="一覧から削除…" danger disabled={busy} onPress={() => setDialog({ thread: dialog.thread, intent: 'hide' })} />
+                  <DialogButton compact label="キャンセル" disabled={busy} onPress={() => setDialog(null)} />
+                </View>
               )}
-              <DialogButton label="キャンセル" disabled={busy} onPress={() => setDialog(null)} />
+              {dialog.intent==='hide'&&<DialogButton label="キャンセル" disabled={busy} onPress={() => setDialog(null)} />}
             </View>
           </View>
         ) : null}
@@ -162,9 +163,9 @@ export default function MessagesScreen() {
   );
 }
 
-function DialogButton({ label, danger = false, disabled, onPress }: { label: string; danger?: boolean; disabled: boolean; onPress: () => void }) {
-  return <Pressable style={[styles.dialogButton, danger && styles.dangerButton, disabled && styles.disabled]} accessibilityRole="button" disabled={disabled} onPress={onPress}>
-    <Text style={[styles.dialogText, danger && styles.dangerText]}>{label}</Text>
+function DialogButton({ label, danger = false, disabled, onPress,compact=false }: { compact?:boolean;label: string; danger?: boolean; disabled: boolean; onPress: () => void }) {
+  return <Pressable style={[styles.dialogButton, danger && styles.dangerButton, compact&&styles.compactButton, disabled && styles.disabled]} accessibilityRole="button" disabled={disabled} onPress={onPress}>
+    <Text style={[styles.dialogText,compact&&styles.compactText,danger && styles.dangerText]}>{label}</Text>
   </Pressable>;
 }
 
@@ -297,6 +298,7 @@ const styles = StyleSheet.create({
   actionText: { color: '#FFF', textAlign: 'center', fontSize: 13, fontWeight: '800', flexShrink: 1 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(21,41,67,0.45)', alignItems: 'center', justifyContent: 'center', padding: 20 },
   modalCard: { width: '100%', maxWidth: 420, padding: 18, gap: 10, borderRadius: 16, backgroundColor: '#FFF' },
+  compactModal:{width:'86%',maxWidth:340,padding:0,gap:0,overflow:'hidden'},compactRows:{gap:0},compactButton:{borderRadius:0,backgroundColor:'#fff',borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:AppColors.line},compactText:{fontWeight:'500',color:AppColors.muted},
   modalTitle: { color: AppColors.ink, fontSize: 18, fontWeight: '900' },
   dialogButton: { minHeight: 49, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center', borderRadius: 10, backgroundColor: '#EEF5FF' },
   dialogText: { color: AppColors.blueDark, fontSize: 15, fontWeight: '800' },

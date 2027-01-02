@@ -118,7 +118,7 @@ export default function SettingsScreen() {
     <Screen>
       <BackBar title="設定" onBack={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/profile')} />
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>会員情報</Text><SettingsRow title="会員機能・その他" description="ステータス・広告管理・招待・お気に入り" icon="grid-outline" onPress={()=>router.push('/account')}/>
+        <Text style={styles.sectionTitle}>会員情報</Text>
         <SettingsRow title="プロフィールを編集" icon="color-palette-outline" onPress={()=>router.push('/profile-design')}/>
         <SettingsRow title="基本情報を編集" icon="person-outline" onPress={() => router.push('/profile-edit')} />
         <SettingsRow title="プラン" description={board.stats ? planLabel(board.stats.plan, board.stats.campaignPlan) : undefined} icon="ribbon-outline" onPress={() => router.push('/plan')} />

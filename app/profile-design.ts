@@ -1,5 +1,5 @@
 export const profileThemes = [{id:'blue',color:'#0756a8',label:'ブルー'},{id:'sky',color:'#55bcec',label:'空色'},{id:'orange',color:'#ed6625',label:'オレンジ'},{id:'white',color:'#718096',label:'ホワイト'}] as const;
-export const profilePresets=[{id:'blue',label:'ブルーウェーブ'},{id:'leaf',label:'木漏れ日'},{id:'stars',label:'星空'},{id:'silver',label:'シルバー'}] as const;
+export const profilePresets=[{id:'blue',label:'ブルーウェーブ'},{id:'leaf',label:'木漏れ日'},{id:'stars',label:'星空'},{id:'silver',label:'シルバー'},{id:'rose-wave',label:'ローズウェーブ'},{id:'sakura',label:'さくら'},{id:'lavender',label:'ラベンダーミスト'},{id:'sky',label:'ブルースカイ'},{id:'navy-lines',label:'ネイビーライン'},{id:'fog',label:'スモーキーグレー'},{id:'sage',label:'セージグリーン'},{id:'botanical',label:'ボタニカル'},{id:'pearl',label:'パールホワイト'},{id:'sunset',label:'コーラルサンセット'},{id:'matte-black',label:'マットブラック'},{id:'charcoal',label:'チャコールライン'}] as const;
 export type ProfileTheme=typeof profileThemes[number]['id'];
 export type ProfilePreset=typeof profilePresets[number]['id']|'custom';
 export type ProfileDesign={coverUrl:string;backgroundUrl:string;preset:ProfilePreset;theme:ProfileTheme;version:string};
