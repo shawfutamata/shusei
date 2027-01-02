@@ -4,7 +4,7 @@ import { getAdmin } from '../app/admin-auth';
 import { GET as catalogGet } from '../app/api/admin/records/route';
 import { GET as listGet } from '../app/api/admin/records/[kind]/route';
 import { DELETE, GET as readGet, PATCH, POST } from '../app/api/admin/records/[kind]/[id]/route';
-import { recordKinds } from '../db/admin-record-catalog';
+import { recordKinds, internalRecordTables } from '../db/admin-record-catalog';
 import { getMobileSessionAccess, hashMobileSecret } from '../db/data';
 import { GET as auditGet } from '../app/api/admin/record-audit/route';
 import { withAdminRecordAudit } from '../db/admin-record-audit';
@@ -68,10 +68,16 @@ export default { async fetch() {
 
   const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all<{ name: string }>();
   const known = new Set(recordKinds.map((kind) => kind.table));
-  const internal = new Set(['admin_media_refs', 'admin_media_cleanup', 'admin_record_audit', 'admin_history_annotations']);
+  const internal = new Set<string>(internalRecordTables);
   const missing = tables.results.map((row) => row.name).filter((name) => !known.has(name) && !internal.has(name));
-  ok([...internal].every(name => !known.has(name)), 'internal audit and media bookkeeping are not exposed as editable records');
+  ok([...internal].every(name => !known.has(name)), 'internal audit, media and community tables are not exposed as records');
   ok(missing.length === 0, `every table is in the ledger: ${missing.join(',')}`);
+  for (const table of internalRecordTables.filter(name => name.startsWith('social_'))) {
+    for (const key of [table, table.replace(/_/g, '-')]) {
+      ok((await call('platform@example.com', key)).status === 404, `community ${key} is not exposed by the generic ledger`);
+      ok((await call('platform@example.com', `${key}/1`)).status === 404, `community ${key} detail is not exposed by the generic ledger`);
+    }
+  }
 
   for (const sql of String(auditSchema).split(';').map((sql) => sql.trim()).filter(Boolean)) {
     await env.DB.prepare(sql).run();

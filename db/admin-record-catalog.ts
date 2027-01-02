@@ -112,6 +112,17 @@ export const columnLabels: Record<string, string> = {
 
 const gone = '削除すると元に戻せません。';
 
+/**
+ * 台帳に公開しない、専用機能でのみ扱う内部表。
+ * コミュニティの下書き・画像・コメント・フォロー等は本人と公開範囲を
+ * 守る必要があるため、汎用台帳から原本を読み出したり変更・削除したりしない。
+ * 運営上必要な公開記事、通報、特集の操作は /admin/social の専用経路だけ。
+ */
+export const internalRecordTables = [
+  'admin_media_refs', 'admin_media_cleanup', 'admin_record_audit', 'admin_history_annotations',
+  'social_images', 'social_posts', 'social_reactions', 'social_follows', 'social_comments', 'social_reports', 'social_features',
+] as const;
+
 export const recordKinds: RecordKind[] = [
   { key: 'members', table: 'members', group: '会員', label: '会員プロフィール', access: 'content', order: 'created_at', remove: 'member',
     note: '氏名、会社、業種、プラン、メールの受け取り、Stripeの顧客番号を直せます。利用停止は会員一覧のボタンもそのまま使えます。',
