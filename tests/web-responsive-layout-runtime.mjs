@@ -58,7 +58,7 @@ try {
     const hydrating=page.waitForResponse(r=>r.url().endsWith('/api/recommendation-keywords'));
     await page.goto(base+'/?tab=mypage',{waitUntil:'domcontentloaded'});await hydrating;
     await page.locator('.nav-home').click();await page.locator('.hero-carousel').waitFor();
-    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.app-shell')).overflow==='hidden',{},{timeout:15000});
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.app-shell')).overflowY==='auto',{},{timeout:15000});
     await check('home','.app-shell');
     assert.equal(await page.locator('.home-ad-campaign').count(),0);
     assert.equal(await page.locator('.hero-image-slide').count(),1);

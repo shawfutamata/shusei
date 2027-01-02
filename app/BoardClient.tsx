@@ -1,5 +1,6 @@
 'use client';
 
+import { scrollBoardToTop,watchBoardViewport } from './board-viewport';
 import { requestLinkUrl, requestLinkPath } from './request-link';
 import LineConnectionCard from './LineConnectionCard';
 import ProfileDesignEditor, { ProfileDesignBackdrop } from './ProfileDesignEditor';
@@ -959,14 +960,17 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
    * 上を向いているコマと、下に出ている結果が食い違うと、どちらが本当なのか
    * 分からなくなる。ここは動かさず、いきなりその向きにする。
    */
+  useEffect(()=>watchBoardViewport(),[]);
   useEffect(() => {
     if (activeTab !== 'home') return;
+    const shell=document.querySelector<HTMLElement>('.app-shell');
+    if(!shell)return;
     function onScroll() {
-      if (window.innerHeight + window.scrollY < document.documentElement.scrollHeight - 280) return;
+      if (!shell || shell.clientHeight + shell.scrollTop < shell.scrollHeight - 280) return;
       setHomeVisibleCount((current) => Math.min(requests.length, current + 8));
     }
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    shell.addEventListener('scroll', onScroll, { passive: true });
+    return () => shell.removeEventListener('scroll', onScroll);
   }, [activeTab, requests.length]);
 
   useEffect(() => {
@@ -1989,7 +1993,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   function showHome() {
     setModal(null);
     setActiveTab('home');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollBoardToTop();
   }
 
   function showRecommend() { goTab('recommend'); }
@@ -1999,7 +2003,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     setModal(null);
     // 一覧は activeTab が変わったところで読み直される。ここでは呼ばない。
     setActiveTab('messages');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollBoardToTop();
   }
 
   /**
@@ -2112,14 +2116,14 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     setModal(null);
     setIndustryFilter(industry);
     setActiveTab('search');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollBoardToTop();
   }
 
   /** ランク・プラン・招待・広告のページ。下のメニューの「マイページ」。 */
   function showMyPage() {
     setModal(null);
     setActiveTab('mypage');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollBoardToTop();
   }
 
   /** マイページの中の画面へ移る。どのタイルからも同じ道を通す。 */
@@ -2127,7 +2131,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     setModal(null);
     if (tab === 'recommend-members' && activeTab !== tab) setMemberRecommendations(null);
     setActiveTab(tab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollBoardToTop();
   }
 
   function showMyPosts() { goTab('posts'); }
@@ -2144,7 +2148,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     setModal(null);
     setActiveTab('profile');
     setProfileFocus(focus);
-    if (!focus) window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!focus) scrollBoardToTop();
   }
 
   // 広告は出す場所で分かれる。バナーはカルーセル、一覧は掲示板の先頭。

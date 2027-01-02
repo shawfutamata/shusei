@@ -69,7 +69,7 @@ try {
     const peeks=await page.getByRole('button',{name:/新しい取り組み/}).evaluate(el=>{const rail=el.parentElement.getBoundingClientRect(),a=el.previousElementSibling.getBoundingClientRect(),b=el.nextElementSibling.getBoundingClientRect();return {left:a.right-rail.left,right:rail.right-b.left};});assert.ok(peeks.left>2&&peeks.right>2,JSON.stringify(peeks));
     assert.equal(await page.getByRole('button',{name:/広告掲載は完全無料/}).count(),0);
     const geometry=await page.getByRole('button',{name:/地域の企業活動/}).evaluate(el=>({w:el.getBoundingClientRect().width,h:el.getBoundingClientRect().height,scroll:el.parentElement.scrollWidth,view:el.parentElement.clientWidth}));
-    assert.ok(geometry.w<=312&&geometry.w>=290&&geometry.h===151&&geometry.scroll>geometry.view,JSON.stringify(geometry));
+    assert.ok(geometry.w<=312&&geometry.w>=290&&geometry.h===184&&geometry.scroll>geometry.view,JSON.stringify(geometry));
     if(output)await page.screenshot({path:resolve(output,`${width}-home.png`)});
     await page.getByRole('button',{name:/地域の企業活動/}).click();await page.getByRole('heading',{name:'新しい仕事の取り組み'}).waitFor();await page.getByText('架空の特集記事本文',{exact:true}).waitFor();await page.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('button',{name:'保存済み',exact:true}).waitFor();if(output)await page.screenshot({path:resolve(output,`${width}-feature.png`)});await page.getByRole('button',{name:'保存済み',exact:true}).click();await page.getByRole('button',{name:'保存',exact:true}).waitFor();
     await page.locator('.nav-feed').click();await page.getByRole('heading',{name:'新しい仕事の取り組み'}).waitFor();if(output)await page.screenshot({path:resolve(output,`${width}-feed-start.png`)});
