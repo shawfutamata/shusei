@@ -275,6 +275,8 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 .ad-entry-open:active { filter:brightness(.94); }
 .ad-entry-open { margin-bottom:14px; }
 .home-ad-campaign { width:calc(100% - 28px); margin-inline:14px; }
+/* バナー1枚でも広告告知と密着させない。複数枚の時はドットが余白を担う。 */
+.hero-carousel:not(:has(.carousel-dots)) + .home-ad-campaign { margin-top:12px; }
 .ad-panel { display:grid; gap:14px; }
 .ad-heading p { margin:0 0 4px; color:var(--accent-ink); font-size:9px; font-weight:900; letter-spacing:.16em; }
 .ad-heading h2 { margin:0; font-size:19px; }
@@ -3125,9 +3127,13 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .photo-upload.is-overlay { display:block; width:72px; padding:0; border:0; background:transparent; }
 .photo-upload.is-overlay .photo-upload-preview { position:relative; width:72px; height:72px; }
 .photo-upload.is-overlay .photo-upload-preview b { position:absolute; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.48); color:#fff; font-size:32px; font-weight:400; }
-.profile-industry-entry { display:flex; gap:8px; align-items:center; }
-.profile-industry-entry input { flex:1; min-height:48px; }
-.profile-industry-entry button { min-height:48px; padding:0 14px; border:0; border-radius:10px; background:#0f5fc4; color:#fff; font-weight:800; }
+.profile-industry-entry { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; min-width:0; }
+.profile-industry-entry input { width:100%; min-width:0; min-height:48px; }
+.profile-form .profile-industry-entry button { width:auto; min-height:48px; padding:0 14px; border:0; border-radius:10px; background:#0f5fc4; color:#fff; font-weight:800; white-space:nowrap; }
+/* フォームの保存ボタン用 width:100% を個々の業種タグに適用しない。 */
+.profile-form .selected-industry-list button { width:auto; min-height:40px; max-width:100%; padding:7px 12px; border-radius:999px; font-size:13px; white-space:normal; overflow-wrap:anywhere; }
+.profile-form .profile-industry-free legend { max-width:100%; overflow-wrap:anywhere; }
+.profile-form .profile-industry-free legend small { display:inline-block; max-width:100%; white-space:normal; }
 .messages-swipe-help { margin:0 0 10px; color:#4a5c76; font-size:13px; line-height:1.6; }
 .message-swipe { position:relative; overflow:hidden; border-radius:12px; }
 .message-swipe-pin, .message-swipe-hide { position:absolute; top:0; bottom:0; width:92px; border:0; color:#fff; font-size:13px; font-weight:800; }
@@ -3244,3 +3250,28 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .request-purpose label { min-width:0; }
 .request-purpose label span { min-width:0; }
 .request-purpose label b { display:block; line-height:1.35; white-space:nowrap; }
+
+/* 広告画像・リンク・長い文章の固有幅でグリッドを横に広げない。
+   スクロール枠の overflow:hidden だけでは内容が欠けるため、各段で縮める。 */
+.ad-panel, .ad-slot-list, .ad-slot, .ad-flow, .ad-step, .ad-fields, .ad-preview, .ad-extend, .ad-analytics, .ad-quote {
+  min-width:0; max-width:100%; grid-template-columns:minmax(0,1fr);
+}
+.ad-panel > *, .ad-slot > *, .ad-flow > *, .ad-step > *, .ad-fields > *, .ad-fields label, .ad-fields input, .ad-fields textarea, .ad-banner, .ad-banner-copy, .ad-banner-copy > *, .ad-entry-open > span {
+  min-width:0; max-width:100%;
+}
+.ad-entry-open { grid-template-columns:minmax(0,1fr) auto; }
+.ad-quote small, .ad-placement-copy, .ad-banner-copy b, .ad-banner-copy span, .ad-analytics-lead { overflow-wrap:anywhere; }
+.ad-quote { text-align:center; }
+.ad-slot-head { flex-wrap:wrap; }
+.ad-preview, .ad-fields input, .ad-fields textarea { width:100%; }
+/* 確認画面でも200文字のURLを折り返して判読可能にする。iPhoneの入力時拡大も防ぐ。 */
+.ad-check, .ad-check > div, .ad-check dd { min-width:0; max-width:100%; }
+.ad-check > div { grid-template-columns:76px minmax(0,1fr); }
+.ad-check dd { overflow-wrap:anywhere; }
+@media (max-width:480px) {
+  .ad-fields input, .ad-fields textarea { font-size:16px; }
+}
+/* 最終確認の3ボタン。戻る・下書き保存は並べ、申込ボタンは次の行を使う。 */
+.ad-step-actions:has(>button:nth-child(3)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.ad-step-actions:has(>button:nth-child(3)) > button:nth-child(2) { min-height:52px; padding:8px 12px; border:1px solid var(--line); border-radius:11px; background:#fff; color:var(--blue-dark); font-weight:800; }
+.ad-step-actions:has(>button:nth-child(3)) > .submit-button { grid-column:1/-1; }
