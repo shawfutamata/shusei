@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 const dir=mkdtempSync(join(tmpdir(),'tasuki-account-test-'));
 const {build}=await import('esbuild');
-await build({entryPoints:[resolve('tests/meeting-account-worker.ts')],outfile:join(dir,'meeting-account-worker.js'),bundle:true,format:'esm',platform:'node',external:['cloudflare:workers'],tsconfig:resolve('tsconfig.json'),define:{'import.meta.env.DEV':'false'}});
+await build({entryPoints:[resolve('tests/meeting-account-worker.ts')],outfile:join(dir,'meeting-account-worker.js'),bundle:true,format:'esm',platform:'node',alias:{'next/server':'vinext/shims/server'},external:['cloudflare:workers'],tsconfig:resolve('tsconfig.json'),define:{'import.meta.env.DEV':'false'}});
 let deliveredCode='',deliveryFails=false;
 const mf=new Miniflare({modules:true,modulesRoot:dir,scriptPath:join(dir,'meeting-account-worker.js'),compatibilityDate:'2026-05-22',compatibilityFlags:['nodejs_compat'],d1Databases:{DB:'meeting-account-test'},bindings:{AUTH_CODE_PEPPER:'isolated-test-pepper',RESEND_API_KEY:'test-only',AUTH_FROM_EMAIL:'test@example.com'},outboundService:async request=>{assert.equal(new URL(request.url).hostname,'api.resend.com');const data=await request.json();deliveredCode=data.html.match(/>(\d{6})</)[1];return new Response('{}',{status:deliveryFails?500:200});}});
 try {
@@ -18,7 +18,11 @@ try {
  const otp=deliveredCode;
  assert.equal((await call('verify','new@example.com',otp,'event-b')).status,400,'wrong event');
  assert.equal((await call('verify','new@example.com','xxxxxx')).status,400);
- const verified=await call('verify','new@example.com',otp);assert.equal(verified.status,200,JSON.stringify(verified.body));
+ const missingConsent=await call('verify','new@example.com',otp);assert.equal(missingConsent.status,400);assert.equal(await db.prepare("SELECT id FROM members WHERE email='new@example.com'").first(),null);
+ await db.prepare("INSERT INTO members(id,email,display_name,membership_status,created_at,terms_agreed_at) VALUES('existing','new@example.com','Existing','invited',?,'2026-12-01')").bind(new Date().toISOString()).run();
+ await call('request');const existingOtp=deliveredCode;
+ const verified=await call('verify','new@example.com',existingOtp);assert.equal(verified.status,200,JSON.stringify(verified.body));
+ assert.deepEqual(await db.prepare("SELECT terms_agreed_at,feature_material_consent_at,feature_material_consent_version FROM members WHERE id='existing'").first(),{terms_agreed_at:'2026-12-01',feature_material_consent_at:'',feature_material_consent_version:''});
  const session=await call('access','','','',verified.body.token);assert.equal(session.body.user.email,'new@example.com');assert.equal(session.body.membership.status,'invited');
  assert.equal((await call('verify','new@example.com',otp)).status,400,'single use');
  const existing=await call('google');assert.equal(existing.status,200);assert.equal((await db.prepare('SELECT id FROM members WHERE email=?').bind('new@example.com').all()).results.length,1,'reuse account');

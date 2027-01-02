@@ -12,7 +12,7 @@ const worker = { async fetch(request: Request) {
     const body = await request.json() as Record<string, unknown>;
     await ensureDatabase();
     switch (body.action) {
-      case 'start': return Response.json(await startLineSignup({ name: body.name, email: body.email, invite: body.invite, consent: body.consent, lineConsent: body.lineConsent, mailConsent: body.mailConsent, draftId: body.draftId }, typeof body.browserToken === 'string' ? body.browserToken : undefined));
+      case 'start': return Response.json(await startLineSignup({ name: body.name, email: body.email, invite: body.invite, consent: body.consent, featureMaterialConsentVersion:body.featureMaterialConsentVersion, lineConsent: body.lineConsent, mailConsent: body.mailConsent, draftId: body.draftId }, typeof body.browserToken === 'string' ? body.browserToken : undefined));
       case 'verified': return Response.json(await verifiedLineSignup(String(body.draftId || ''), typeof body.browserToken === 'string' ? body.browserToken : undefined));
       case 'issue': return Response.json({ ticket: await issueLineSignupHandoff(String(body.draftId || '')) });
       case 'consume': return Response.json({ draftId: await consumeLineSignupHandoff(String(body.ticket || '')) });

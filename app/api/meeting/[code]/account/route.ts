@@ -1,3 +1,4 @@
+import {requireFeatureMaterialConsent} from '@/app/feature-material-consent';
 import {getMeetingAccess} from '@/app/meeting/auth';
 import {NextResponse} from 'next/server';
 import {SESSION_COOKIE} from '@/app/app-auth';
@@ -22,6 +23,7 @@ export async function POST(request:Request,{params}:{params:Promise<{code:string
   const body=JSON.parse(text);
   if(body.consent!==true)throw new Error('入力を確認してください。');
   if(body.action==='profile'){const access=await getMeetingAccess();if(!access)return NextResponse.json({error:'先に認証してください。'},{status:401,headers});await saveMeetingProfile(code,access.user.userId,body,true);return NextResponse.json({ok:true},{headers});}
+  requireFeatureMaterialConsent(body.featureMaterialConsentVersion);
   if(body.action==='draft')return NextResponse.json({draft:await createSignupDraft(code,body)},{headers});
   if(typeof body.email!=='string')throw new Error('メールアドレスを入力してください。');
   if(body.action==='request'){const draft=await createSignupDraft(code,body);await requestMeetingCode(code,body.email,draft);return NextResponse.json({ok:true},{headers});}

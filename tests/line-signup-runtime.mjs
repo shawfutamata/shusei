@@ -20,17 +20,17 @@ try {
   const worker = await mf.getWorker(), db = await mf.getD1Database('DB'), base = (await mf.ready).origin;
   const call = async (action, data = {}) => { const r = await worker.fetch('https://test.example/', { method: 'POST', body: JSON.stringify({ action, ...data }) }); return { status: r.status, body: await r.json() }; };
   const good = async (action, data = {}) => { const r = await call(action, data); assert.equal(r.status, 200, JSON.stringify(r)); return r.body; };
-  const input = { name: '本人の入力名', email: 'new@example.com', consent: true, lineConsent: true };
+  const input = { name: '本人の入力名', email: 'new@example.com', consent: true, featureMaterialConsentVersion: '2027-01-02-v1', lineConsent: true };
   await good('init');
   assert.deepEqual(await (await worker.fetch(base + '/api/auth/line/config')).json(), { login: true, signup: true, liff: true, liffId: bindings.LINE_LIFF_ID });
-  for (const extra of [{ consent: false }, { lineConsent: false }, { name: '' }, { name: 'a'.repeat(121) }, { email: 'invalid' }, { invite: 'x'.repeat(17) }]) assert.equal((await call('start', { ...input, ...extra })).status, 400);
+  for (const extra of [{ consent: false }, { featureMaterialConsentVersion: '' }, { lineConsent: false }, { name: '' }, { name: 'a'.repeat(121) }, { email: 'invalid' }, { invite: 'x'.repeat(17) }]) assert.equal((await call('start', { ...input, ...extra })).status, 400);
   assert.equal(mails.length, 0, 'invalid input never mails');
   await db.prepare("INSERT INTO members(id,email,display_name,membership_status,created_at) VALUES('existing','Existing@Example.com','既存会員','active',?)").bind(new Date().toISOString()).run();
   assert.match((await call('start', { ...input, email: ' EXISTING@example.com ' })).body.error, /登録済み/);
   assert.equal(mails.length, 0, 'existing account never overwritten or merged');
   const draft = await good('start', input);
   const stored = await db.prepare('SELECT * FROM line_signup_drafts WHERE id=?').bind(draft.draftId).first();
-  assert.equal(stored.name, input.name); assert.equal(stored.email, input.email); assert.equal(stored.mail_consent, 0);
+  assert.equal(stored.name, input.name); assert.equal(stored.email, input.email); assert.equal(stored.mail_consent, 0); assert.equal(stored.feature_material_consent_version,'2027-01-02-v1');
   assert.notEqual(stored.browser_hash, draft.browserToken); assert.equal(stored.code_hash, ''); assert.ok(stored.verified_at > 0);
   assert.equal(stored.expires_at - stored.requested_at, 1200000);
   const profile = await good('verified', draft);
@@ -111,10 +111,12 @@ async function verifyUI() {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
+  const launch=()=>chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox','--disable-dev-shm-usage','--no-zygote','--single-process'] });
+  let browser;
   const shots = resolve('artifacts/line-signup'); mkdirSync(shots, { recursive: true });
   try {
     for (const width of [360, 390, 430]) {
+      browser=await launch();
       const context = await browser.newContext({ viewport: { width, height: 900 } });
       const page = await context.newPage();
       let requests = [], delayed = false, release;
@@ -132,33 +134,36 @@ async function verifyUI() {
       assert.equal(await page.getByRole('button', { name: 'Googleで登録', exact: true }).isEnabled(), true, 'Google needs no extra name/email');
       const googleButton = page.getByRole('button', { name: 'Googleで登録', exact: true });
       assert.equal(await googleButton.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(18, 107, 195)', 'Google stays TASUKI blue');
+      assert.match(await page.locator('body').innerText(),/掲載停止を希望する場合は当社へ申し出ることができます/);
+      await page.screenshot({path:join(shots,`signup-choose-${width}.png`),fullPage:true});
       await page.getByRole('button', { name: 'LINEで登録', exact: true }).click();
       await page.getByRole('heading', { name: 'LINEで登録' }).waitFor();
       assert.equal(await page.getByText('確認コード').count(), 0, 'OTP step is gone');
       assert.equal(await page.getByLabel(/おすすめ案件のお知らせ/).isChecked(), false);
       await page.locator('#line-register-name').fill('入力した本人'); await page.locator('#line-register-email').fill('person@example.com');
-      await page.getByRole('checkbox').nth(0).check();
+      await page.getByRole('checkbox').nth(1).check();
       const lineButton = page.getByRole('button', { name: 'LINEへ進む' });
       assert.equal(await lineButton.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(18, 107, 195)', 'continue stays TASUKI blue');
       assert.ok(await lineButton.evaluate(el => el.getBoundingClientRect().height >= 44));
       await page.screenshot({ path: join(shots, `signup-${width}.png`), fullPage: true });
       delayed = true;
       await lineButton.click(); await page.getByRole('button', { name: 'LINEへ進んでいます…' }).waitFor();
-      assert.equal(requests.length, 1); assert.equal(requests[0].action, 'start'); assert.equal(await page.getByRole('button', { name: 'LINEへ進んでいます…' }).isDisabled(), true);
+      assert.equal(requests.length, 1); assert.equal(requests[0].action, 'start'); assert.equal(requests[0].featureMaterialConsentVersion,'2027-01-02-v1'); assert.equal(await page.getByRole('button', { name: 'LINEへ進んでいます…' }).isDisabled(), true);
       await page.getByRole('button', { name: '‹ 戻る' }).click();
       release(); delayed = false;
       await page.getByRole('button', { name: 'LINEで登録', exact: true }).click();
       await page.locator('#line-register-name').fill('入力した本人'); await page.locator('#line-register-email').fill('person@example.com');
-      await page.getByRole('checkbox').nth(0).check();
+      await page.getByRole('checkbox').nth(1).check();
       await Promise.all([page.waitForURL('**/api/auth/line/start**'), page.getByRole('button', { name: 'LINEへ進む' }).click()]);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}: no horizontal overflow`);
-      await context.close();
+      await context.close();await browser.close();
     }
+    browser=await launch();
     const context = await browser.newContext(); const page = await context.newPage();
     await page.route('**/api/auth/line/config', route => route.fulfill({ json: { login: false, signup: false } }));
     await page.goto(base); await page.getByRole('button', { name: 'Googleで登録' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'LINEで登録' }).count(), 0, 'OFF gate keeps Google signup only');
     await context.close();
     console.log('PASS: Actual RegisterForm at 360/390/430px: blue 44px+ action, no OTP step, optional notice OFF, pending/cancel, no overflow, unchanged Google payload, and hidden LINE when OFF. Screenshots: artifacts/line-signup/.');
-  } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
+  } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
 }

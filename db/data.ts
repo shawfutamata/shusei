@@ -830,6 +830,8 @@ export async function ensureDatabase() {
     // 2件目以降はその日の夜にまとめて送るための目印（sendOfferNotification）。
     ['offer_notified_day', "ALTER TABLE members ADD COLUMN offer_notified_day TEXT NOT NULL DEFAULT ''"],
     // 利用規約への同意日時。登録時の同意記録として残す。投稿のたびに聞き直さない。
+    ['feature_material_consent_version', "ALTER TABLE members ADD COLUMN feature_material_consent_version TEXT NOT NULL DEFAULT ''"],
+    ['feature_material_consent_at', "ALTER TABLE members ADD COLUMN feature_material_consent_at TEXT NOT NULL DEFAULT ''"],
     ['terms_agreed_at', "ALTER TABLE members ADD COLUMN terms_agreed_at TEXT NOT NULL DEFAULT ''"],
   ];
   for (const [columnName, sql] of missingColumns) {
@@ -991,6 +993,13 @@ export async function ensureDatabase() {
     } catch (error) {
       const current = await env.DB.prepare('PRAGMA table_info(line_signup_drafts)').all<{ name: string }>();
       if (!current.results.some((column) => column.name === 'app_state')) throw error;
+    }
+  }
+  if (!lineSignupColumns.results.some(column => column.name === 'feature_material_consent_version')) {
+    try { await env.DB.prepare("ALTER TABLE line_signup_drafts ADD COLUMN feature_material_consent_version TEXT NOT NULL DEFAULT ''").run(); }
+    catch (error) {
+      const current=await env.DB.prepare('PRAGMA table_info(line_signup_drafts)').all<{name:string}>();
+      if (!current.results.some(column=>column.name==='feature_material_consent_version')) throw error;
     }
   }
   // 会員番号は、すでに振った人を動かさず、0の人へ最大値の次を振る。
@@ -4910,22 +4919,22 @@ export async function registerEarlyAccessMember(rawEmail: string, displayName: s
 }
 
 /** 本人認証後の登録。通常登録だけ即時利用にし、例会の参加確認は維持する。 */
-export async function registerDirectMember(rawEmail: string, displayName: string, activate = false) {
+export async function registerDirectMember(rawEmail: string, displayName: string, activate = false, materialConsent?:{version:string;at:string}) {
   await ensureDatabase();
   const email = normalizeAuthEmail(rawEmail);
   if (!email) return null;
 
   const now = new Date().toISOString();
   const result = await env.DB.prepare(`INSERT INTO members
-    (id, email, display_name, venue, membership_status, membership_source, activated_at, created_at)
-    SELECT ?, ?, ?, '', ?, 'lp_signup', ?, ?
+    (id, email, display_name, venue, membership_status, membership_source, activated_at, created_at, feature_material_consent_version, feature_material_consent_at)
+    SELECT ?, ?, ?, '', ?, 'lp_signup', ?, ?, ?, ?
     WHERE NOT EXISTS (SELECT 1 FROM members WHERE email = ?)`)
-    .bind(`signup-${crypto.randomUUID()}`, email, displayName.trim() || email.split('@')[0], activate ? 'active' : 'invited', activate ? now : '', now, email)
+    .bind(`signup-${crypto.randomUUID()}`, email, displayName.trim() || email.split('@')[0], activate ? 'active' : 'invited', activate ? now : '', now, materialConsent?.version||'', materialConsent?.at||'', email)
     .run();
   return result.meta.changes > 0 ? { email } : null;
 }
 
-export async function registerInvitedMember(rawEmail: string, displayName: string, code: string) {
+export async function registerInvitedMember(rawEmail: string, displayName: string, code: string, materialConsent?:{version:string;at:string}) {
   await ensureDatabase();
   const email = rawEmail.trim().toLowerCase();
   const inviter = await findInviterByCode(code);
@@ -4939,9 +4948,9 @@ export async function registerInvitedMember(rawEmail: string, displayName: strin
   }
 
   const now = new Date().toISOString();
-  await env.DB.prepare(`INSERT INTO members (id, email, display_name, venue, membership_status, invited_by, activated_at, created_at)
-    VALUES (?, ?, ?, '', 'active', ?, ?, ?)`)
-    .bind(`invited-${crypto.randomUUID()}`, email, displayName.trim() || email.split('@')[0], inviter.id, now, now).run();
+  await env.DB.prepare(`INSERT INTO members (id, email, display_name, venue, membership_status, invited_by, activated_at, created_at, feature_material_consent_version, feature_material_consent_at)
+    VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?, ?)`)
+    .bind(`invited-${crypto.randomUUID()}`, email, displayName.trim() || email.split('@')[0], inviter.id, now, now, materialConsent?.version||'', materialConsent?.at||'').run();
   return { alreadyMember: false, inviterName: inviter.displayName };
 }
 

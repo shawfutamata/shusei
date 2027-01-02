@@ -1,3 +1,4 @@
+import { FEATURE_MATERIAL_CONSENT_VERSION, FEATURE_MATERIAL_CONSENT_RETRY, requireFeatureMaterialConsent, type FeatureMaterialConsent } from '@/app/feature-material-consent';
 import {meeting,ensureMeetings,selectedRoster} from './meetings';
 import {validateAnswer,type RosterPerson} from '@/app/meeting/types';
 import {rosterAnswer} from '@/app/meeting/roster';
@@ -40,11 +41,16 @@ export async function startMeetingAccount(rawEmail:string,name='',eventId='',dra
  await ensureDatabase();const email=emailOf(rawEmail);
  const draft=draftId?await signupDraft(eventId,draftId):null;
  if(draftId&&!draft)throw new Error('会社情報を確認し直してください。');
- const directProfile=eventId==='direct'&&draft?JSON.parse(draft.profile):null;
+ const draftProfile=draft?JSON.parse(draft.profile):null;
+ const materialConsent=draftProfile?.featureMaterialConsent as FeatureMaterialConsent|undefined;
+ const existing=await env.DB.prepare('SELECT id FROM members WHERE email=?').bind(email).first();
+ // 新規作成だけを制約し、既存会員の例会ログインは妨げない。旧下書きの同意は流用しない。
+ if(!existing&&(materialConsent?.version!==FEATURE_MATERIAL_CONSENT_VERSION||!materialConsent.at))throw new Error(FEATURE_MATERIAL_CONSENT_RETRY);
+ const directProfile=eventId==='direct'?draftProfile:null;
  if(draft?.rosterId&&eventId!=='direct'){await ensureMeetings();const owner=await env.DB.prepare('SELECT m.email FROM meeting_member_links l JOIN members m ON m.id=l.member_id WHERE l.event_id=? AND l.roster_id=?').bind(eventId,draft.rosterId).first<{email:string}>();if(owner&&owner.email!==email)throw new Error('この方は登録済みです。登録したアカウントでお進みください。');}
  if(directProfile?.invite&&!await findInviterByCode(directProfile.invite))throw new Error('紹介リンクを確認してください。');
- const invited=directProfile?.invite?await registerInvitedMember(email,name,directProfile.invite):null;
- const registered=invited&&!invited.alreadyMember?invited:await registerDirectMember(email,name,eventId==='direct'&&Boolean(draft));
+ const invited=directProfile?.invite?await registerInvitedMember(email,name,directProfile.invite,materialConsent):null;
+ const registered=existing?null:invited&&!invited.alreadyMember?invited:await registerDirectMember(email,name,eventId==='direct'&&Boolean(draft),materialConsent);
  if(registered&&eventId&&eventId!=='direct')await env.DB.prepare("UPDATE members SET membership_source='meeting_signup' WHERE email=? AND membership_source='lp_signup'").bind(email).run();
  const member=await env.DB.prepare('SELECT id,membership_status AS status FROM members WHERE email=?').bind(email).first<{id:string;status:string}>();
  if(!member)throw new Error('登録できませんでした。もう一度お試しください。');
@@ -104,6 +110,7 @@ async function checkedProfile(eventId:string,input:Record<string,unknown>) {
 /** LPでは同じ会社情報を二度入力させず、認証後のプロフィール設定にまとめる。 */
 export async function createDirectSignupDraft(input:Record<string,unknown>) {
  if(input.consent!==true)throw new Error('規約への同意をご確認ください。');
+ requireFeatureMaterialConsent(input.featureMaterialConsentVersion);
  if(input.authProvider==='line'&&input.lineConsent!==true)throw new Error('LINE情報の取得・保存への同意をご確認ください。');
  await schema();
  const invite=typeof input.invite==='string'?input.invite.trim().toUpperCase().slice(0,16):'';
@@ -112,18 +119,22 @@ export async function createDirectSignupDraft(input:Record<string,unknown>) {
  // 同意と紹介コードだけを短期間預かる。会員作成は従来どおり本人認証後に限る。
  await env.DB.batch([
   env.DB.prepare('DELETE FROM meeting_signup_drafts WHERE expires_at<?').bind(new Date().toISOString()),
-  env.DB.prepare('INSERT INTO meeting_signup_drafts VALUES(?,?,?,?,?,?)').bind(id,'direct','',JSON.stringify({profileDeferred:true,invite,lineConsent:input.authProvider==='line'&&input.lineConsent===true,mailConsent:input.authProvider==='line'&&input.mailConsent===true}),1,new Date(Date.now()+1200000).toISOString()),
+  env.DB.prepare('INSERT INTO meeting_signup_drafts VALUES(?,?,?,?,?,?)').bind(id,'direct','',JSON.stringify({profileDeferred:true,invite,featureMaterialConsent:{version:FEATURE_MATERIAL_CONSENT_VERSION,at:new Date().toISOString()},lineConsent:input.authProvider==='line'&&input.lineConsent===true,mailConsent:input.authProvider==='line'&&input.mailConsent===true}),1,new Date(Date.now()+1200000).toISOString()),
  ]);
  return id;
 }
 export async function createSignupDraft(eventId:string,input:Record<string,unknown>) {
+ if(input.consent!==true)throw new Error('規約への同意をご確認ください。');
+ requireFeatureMaterialConsent(input.featureMaterialConsentVersion);
  await schema();const data=await checkedProfile(eventId,input),id=crypto.randomUUID();
- await env.DB.batch([env.DB.prepare('DELETE FROM meeting_signup_drafts WHERE expires_at<?').bind(new Date().toISOString()),env.DB.prepare('INSERT INTO meeting_signup_drafts VALUES(?,?,?,?,?,?)').bind(id,eventId,data.rosterId,JSON.stringify(data.profile),data.walkIn?1:0,new Date(Date.now()+1200000).toISOString())]);
+ await env.DB.batch([env.DB.prepare('DELETE FROM meeting_signup_drafts WHERE expires_at<?').bind(new Date().toISOString()),env.DB.prepare('INSERT INTO meeting_signup_drafts VALUES(?,?,?,?,?,?)').bind(id,eventId,data.rosterId,JSON.stringify({...data.profile,featureMaterialConsent:{version:FEATURE_MATERIAL_CONSENT_VERSION,at:new Date().toISOString()}}),data.walkIn?1:0,new Date(Date.now()+1200000).toISOString())]);
  return id;
 }
 export async function signupDraft(eventId:string,id:string) {
  await schema();
- return env.DB.prepare('SELECT roster_id AS rosterId,profile,walk_in AS walkIn FROM meeting_signup_drafts WHERE event_id=? AND id=? AND expires_at>?').bind(eventId,id,new Date().toISOString()).first<{rosterId:string;profile:string;walkIn:number}>();
+ const draft=await env.DB.prepare('SELECT roster_id AS rosterId,profile,walk_in AS walkIn FROM meeting_signup_drafts WHERE event_id=? AND id=? AND expires_at>?').bind(eventId,id,new Date().toISOString()).first<{rosterId:string;profile:string;walkIn:number}>();
+ if(!draft)return null;
+ try{const consent=JSON.parse(draft.profile).featureMaterialConsent;return consent?.version===FEATURE_MATERIAL_CONSENT_VERSION&&typeof consent.at==='string'&&consent.at?draft:null;}catch{return null;}
 }
 export async function saveMeetingProfile(eventId:string,memberId:string,input:Record<string,unknown>,consent:boolean) {
  if(!consent)throw new Error('会社情報の保存に同意してください。');

@@ -28,7 +28,7 @@ export async function GET(request: Request) {
   if (!env.GOOGLE_CLIENT_ID) {
     return NextResponse.redirect(new URL(surveyBack?surveyBack+'?login=unconfigured':memberLoginPath(new URL(request.url).searchParams.get('return_to') ?? '', 'unconfigured'), request.url));
   }
-  if(draft&&!await signupDraft(survey?.id||'direct',draft))return NextResponse.redirect(new URL(surveyBack+'?login=failed',request.url));
+  if(draft&&!await signupDraft(survey?.id||'direct',draft))return NextResponse.redirect(new URL(surveyBack?surveyBack+'?login=failed':'/register?login=failed',request.url));
   const state = crypto.randomUUID();
   const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   authorize.searchParams.set('client_id', env.GOOGLE_CLIENT_ID);

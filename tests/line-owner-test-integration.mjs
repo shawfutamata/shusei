@@ -40,7 +40,7 @@ try{
 
  assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false,liff:false,liffId:''});
  assert.equal((await fetch('/api/admin/line-test')).status,404);
- await post('/api/register',{action:'draft',consent:true});
+ await post('/api/register',{action:'draft',consent: true, featureMaterialConsentVersion: '2027-01-02-v1'});
  for(const [id,email] of [['existing','existing@example.com'],['other','other@example.com']]) await db.prepare("INSERT INTO members(id,email,display_name,membership_status,created_at,company) VALUES(?,?,'既存会員','active',?,'既存の会社')").bind(id,email,new Date().toISOString()).run();
  googleEmail='other@example.com';const otherCookie=await google();
  assert.equal((await fetch('/api/admin/line-test',{headers:{cookie:otherCookie}})).status,404);

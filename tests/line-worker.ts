@@ -36,15 +36,15 @@ const worker = { async fetch(request: Request) {
       case 'webhook': await processLineWebhook(body.events as Parameters<typeof processLineWebhook>[0]); break;
       case 'signature': result = await validLineSignature(String(body.raw), String(body.signature)); break;
       case 'exchange': result = await exchangeLineCode('fake', 'v'.repeat(64), 'nonce'); break;
-      case 'legacyDraft': result = await createDirectSignupDraft({ consent: true, authProvider: 'google' }); break;
+      case 'legacyDraft': result = await createDirectSignupDraft({ consent: true, featureMaterialConsentVersion: '2027-01-02-v1', authProvider: 'google' }); break;
       case 'draft': {
         // account単体試験の確認済みfixture。実OTPとbrowser拘束はline-signup-runtimeで検証する。
         if (body.lineConsent !== true) throw new Error('line_consent');
         const id = crypto.randomUUID(), now = Date.now();
-        await env.DB.prepare(`INSERT INTO line_signup_drafts(id,name,email,invite,mail_consent,consent_version,consent_at,browser_hash,code_hash,code_expires_at,expires_at,requested_at,verified_at)
-          VALUES(?,?,?,?,?,?,?,'fixture-browser','',0,?,?,?)`)
+        await env.DB.prepare(`INSERT INTO line_signup_drafts(id,name,email,invite,mail_consent,consent_version,consent_at,browser_hash,code_hash,code_expires_at,expires_at,requested_at,verified_at,feature_material_consent_version)
+          VALUES(?,?,?,?,?,?,?,'fixture-browser','',0,?,?,?,?)`)
           .bind(id, String(body.name || '本人が入力した名前'), String(body.email || 'new@example.com'), String(body.invite || ''), body.mailConsent === true ? 1 : 0,
-            LINE_DATA_CONSENT_VERSION, new Date(now).toISOString(), now + 600000, now, body.verified === false ? 0 : now).run();
+            LINE_DATA_CONSENT_VERSION, new Date(now).toISOString(), now + 600000, now, body.verified === false ? 0 : now, '2027-01-02-v1').run();
         result = id; break;
       }
       case 'register': result = await registerWithLine(identity, String(body.draft)); break;

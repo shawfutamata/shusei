@@ -41,7 +41,7 @@ try{
 
  assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:false,signup:false,liff:false,liffId:''});
  assert.equal((await fetch('/settings/line/check')).status,404);
- await post('/api/register',{action:'draft',consent:true});
+ await post('/api/register',{action:'draft',consent: true, featureMaterialConsentVersion: '2027-01-02-v1'});
  for(const [id,email] of [['existing','existing@example.com'],['other','other@example.com']]) await db.prepare("INSERT INTO members(id,email,display_name,membership_status,created_at,company) VALUES(?,?,'既存会員','active',?,'既存の会社')").bind(id,email,new Date().toISOString()).run();
  await db.prepare("INSERT INTO line_test_budget(test_id,owner_member_id,linked_at,authorization_revision,closed,slot1,slot2,retry1,retry2) VALUES('tasuki-owner-line-test-v1','','','',1,'accepted','unused','old1','old2')").run();
  const oldBudget=await db.prepare('SELECT * FROM line_test_budget').first();

@@ -40,10 +40,10 @@ try{
  const jsonStart=async(jar,action='link',consent='yes',origin=base)=>fetch('/api/auth/line/start',{method:'POST',headers:{origin,cookie:jar,accept:'application/json','content-type':'application/x-www-form-urlencoded','cf-connecting-ip':'test-'+ip++},body:new URLSearchParams({action,consent,message:'yes',offer:'yes'}).toString()});
  const parseJsonStart=async response=>{assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');const setCookie=response.headers.getSetCookie().join(';');assert.match(setCookie,/HttpOnly/i);assert.match(setCookie,/Secure/i);assert.match(setCookie,/SameSite=Lax/i);const body=await response.json();assert.deepEqual(Object.keys(body),['authorizeUrl']);const url=new URL(body.authorizeUrl);assert.equal(url.origin,'https://access.line.me');assert.equal(url.pathname,'/oauth2/v2.1/authorize');assert.equal(url.searchParams.get('scope'),'openid');assert.equal(url.searchParams.get('code_challenge_method'),'S256');nonce=url.searchParams.get('nonce');challenge=url.searchParams.get('code_challenge');return{state:url.searchParams.get('state'),cookie:cookie(response,'line_oauth_browser'),url};};
  const google=async()=>{const first=await fetch('/api/auth/google/start');const url=new URL(first.headers.get('location'));const result=await fetch('/api/auth/google/callback?state='+url.searchParams.get('state')+'&code=fake',{headers:{cookie:first.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ')}});return cookie(result,'member_session');};
- const requestSignup=async(email='own-input@example.com',name='自分で入力した名前')=>{const response=await post('/api/auth/line/registration',{action:'start',name,email,consent:true,lineConsent:true,mailConsent:false});assert.equal(response.status,200,await response.clone().text());return{...(await response.json()),cookie:cookie(response,'line_signup_browser')};};
+ const requestSignup=async(email='own-input@example.com',name='自分で入力した名前')=>{const response=await post('/api/auth/line/registration',{action:'start',name,email,consent: true, featureMaterialConsentVersion: '2027-01-02-v1',lineConsent:true,mailConsent:false});assert.equal(response.status,200,await response.clone().text());return{...(await response.json()),cookie:cookie(response,'line_signup_browser')};};
  assert.deepEqual(await(await fetch('/api/auth/line/config')).json(),{login:true,signup:true,liff:false,liffId:''});
  assert.equal((await fetch('/api/line/settings')).status,401);
- await post('/api/register',{action:'draft',consent:true});
+ await post('/api/register',{action:'draft',consent: true, featureMaterialConsentVersion: '2027-01-02-v1'});
  await db.prepare("INSERT INTO members(id,email,display_name,membership_status,created_at,company) VALUES('existing','existing@example.com','既存会員','active',?,'既存の会社')").bind(new Date().toISOString()).run();
  googleEmail='unknown@example.com';assert.equal(await google(),undefined);assert.equal(await db.prepare('SELECT id FROM members WHERE email=?').bind(googleEmail).first(),null);googleEmail='existing@example.com';const googleCookie=await google();assert.ok(googleCookie);
  for(const action of ['link','preferences']) {
@@ -71,7 +71,7 @@ try{
  flow=await start(next,signup.cookie);result=await callback(flow,signup.cookie);const newCookie=cookie(result,'member_session');assert.ok(newCookie, result.headers.get('location'));assert.match(result.headers.get('location'),/register\/complete/);
  const member=await db.prepare("SELECT * FROM members WHERE email='own-input@example.com'").first();assert.equal(member.display_name,'自分で入力した名前');assert.equal(member.membership_source,'line_verified_signup');assert.equal(member.mail_on_message,0);assert.equal(member.mail_on_newsletter,0);assert.equal(member.company,'');assert.doesNotMatch(JSON.stringify(member),/DO_NOT_COPY|do-not-copy/);
  assert.equal(await db.prepare('SELECT * FROM line_signup_drafts WHERE id=?').bind(signup.draftId).first(),null,'consumed signup removed');
- assert.equal((await post('/api/auth/line/registration',{action:'start',name:'上書き不可',email:'EXISTING@example.com',consent:true,lineConsent:true})).status,400);
+ assert.equal((await post('/api/auth/line/registration',{action:'start',name:'上書き不可',email:'EXISTING@example.com',consent: true, featureMaterialConsentVersion: '2027-01-02-v1',lineConsent:true})).status,400);
  assert.equal((await fetch('/register/complete',{headers:{cookie:newCookie}})).status,307);
  // LINE session is invalidated on expiry, while independent Google remains usable.
  await db.prepare("UPDATE line_authorizations SET expires_at=0 WHERE member_id='existing'").run();assert.equal((await fetch('/api/line/settings',{headers:{cookie:lineCookie}})).status,401);assert.equal((await fetch('/api/line/settings',{headers:{cookie:googleCookie}})).status,200);
@@ -116,11 +116,11 @@ try{
  const tampered=pendingCookie.replace(/\.[0-9a-f]{64}$/, '.'+'0'.repeat(64));
  assert.doesNotMatch(await (await fetch('/register?from=line',{headers:{cookie:tampered}})).text(),/LINE認証が完了しました/);
  assert.match(await (await fetch('/register?from=line')).text(),/LINE認証の有効期限が切れました/);
- const existingComplete=await post('/api/auth/line/registration',{action:'complete',name:'別名',email:'existing@example.com',consent:true,lineConsent:true,mailConsent:false},pendingCookie);
+ const existingComplete=await post('/api/auth/line/registration',{action:'complete',name:'別名',email:'existing@example.com',consent: true, featureMaterialConsentVersion: '2027-01-02-v1',lineConsent:true,mailConsent:false},pendingCookie);
  assert.equal(existingComplete.status,400);assert.match((await existingComplete.json()).error,/登録済み/);
  assert.equal((await db.prepare("SELECT id FROM members WHERE email='existing@example.com'").first()).id,'existing');
  assert.equal(await db.prepare('SELECT member_id FROM line_accounts WHERE line_user_id=?').bind(C).first(),null);
- const complete=await post('/api/auth/line/registration',{action:'complete',name:'ログインから登録',email:'login-then-signup@example.com',consent:true,lineConsent:true,mailConsent:false},pendingCookie);
+ const complete=await post('/api/auth/line/registration',{action:'complete',name:'ログインから登録',email:'login-then-signup@example.com',consent: true, featureMaterialConsentVersion: '2027-01-02-v1',lineConsent:true,mailConsent:false},pendingCookie);
  assert.equal(complete.status,200,await complete.clone().text());assert.equal((await complete.json()).next,'/register/complete');
  const completedCookie=cookie(complete,'member_session');assert.ok(completedCookie);
  assert.equal(complete.headers.getSetCookie().some(item=>item.startsWith('line_login_signup=')&&/Max-Age=0/i.test(item)),true);
@@ -129,7 +129,7 @@ try{
  assert.equal((await db.prepare('SELECT line_user_id FROM line_accounts WHERE member_id=?').bind(created.id).first()).line_user_id,C);
  assert.ok(await db.prepare("SELECT 1 FROM line_authorizations WHERE member_id=? AND status='active'").bind(created.id).first());
  assert.equal((await fetch('/register/complete',{headers:{cookie:completedCookie}})).status,307);
- const replay=await post('/api/auth/line/registration',{action:'complete',name:'再送',email:'replay@example.com',consent:true,lineConsent:true},pendingCookie);
+ const replay=await post('/api/auth/line/registration',{action:'complete',name:'再送',email:'replay@example.com',consent: true, featureMaterialConsentVersion: '2027-01-02-v1',lineConsent:true},pendingCookie);
  assert.equal(replay.status,400);
  subject=C;flow=await start('/api/auth/line/start');result=await callback(flow);assert.ok(cookie(result,'member_session'));assert.equal(result.headers.get('location'),base+'/');
  const appState='A'.repeat(43);subject=E;
@@ -137,7 +137,7 @@ try{
  const appFlow=parseStart(appStart);result=await callback(appFlow);
  const appRegister=new URL(result.headers.get('location'));assert.equal(appRegister.pathname,'/register');assert.equal(appRegister.searchParams.get('from'),'line');assert.equal(appRegister.searchParams.get('client'),'app');assert.equal(appRegister.searchParams.get('app_state'),appState);
  const appPending=cookie(result,'line_login_signup');assert.ok(appPending);
- const appComplete=await post('/api/auth/line/registration',{action:'complete',name:'アプリから登録',email:'app-login-signup@example.com',consent:true,lineConsent:true,mailConsent:false},appPending);
+ const appComplete=await post('/api/auth/line/registration',{action:'complete',name:'アプリから登録',email:'app-login-signup@example.com',consent: true, featureMaterialConsentVersion: '2027-01-02-v1',lineConsent:true,mailConsent:false},appPending);
  assert.equal(appComplete.status,200,await appComplete.clone().text());
  const appNext=new URL((await appComplete.json()).next,base);assert.equal(appNext.pathname,'/register/app-return');assert.equal(appNext.searchParams.get('state'),appState);assert.match(appNext.searchParams.get('code')||'',/^[A-Za-z0-9_-]{43,128}$/);
  assert.equal(appComplete.headers.getSetCookie().some(item=>item.startsWith('member_session=')),false);

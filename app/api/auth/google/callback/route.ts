@@ -52,7 +52,7 @@ export async function GET(request: Request) {
       const response=redirectHome(request,undefined,destination);
       response.cookies.set(SESSION_COOKIE,started.token,{httpOnly:true,secure:true,sameSite:'lax',path:'/',expires:new Date(started.expiresAt)});
       return response;
-    }catch{return redirectHome(request,'denied',destination);}
+    }catch{return redirectHome(request,'failed',destination);}
   }
   if(directSignup&&jar.get(GOOGLE_PROFILE_COOKIE)?.value) {
     try{const started=await startMeetingAccount(account.email,account.name,'direct',jar.get(GOOGLE_PROFILE_COOKIE)!.value);

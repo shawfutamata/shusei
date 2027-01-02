@@ -89,7 +89,7 @@ try {
   const appHtml = await appRegister.text();
   assert.match(appHtml, /新規会員登録/);
 
-  const draftResponse = await postJson('/api/register', { action: 'draft', consent: true, authProvider: 'google' });
+  const draftResponse = await postJson('/api/register', { action: 'draft', consent: true, featureMaterialConsentVersion: '2027-01-02-v1', authProvider: 'google' });
   assert.equal(draftResponse.status, 200, await draftResponse.clone().text());
   const draft = (await draftResponse.json()).draft;
   const googleStart = await fetch(`/api/auth/google/start?signup=1&draft=${draft}&client=app&app_state=${state}`);
@@ -110,7 +110,7 @@ try {
   assert.equal((await db.prepare('SELECT email FROM members WHERE email=?').bind(googleEmail).first()).email, googleEmail);
 
   googleEmail = 'web-google-new@example.com';
-  const webDraftResponse = await postJson('/api/register', { action: 'draft', consent: true, authProvider: 'google' }, { ip: 'web-google' });
+  const webDraftResponse = await postJson('/api/register', { action: 'draft', consent: true, featureMaterialConsentVersion: '2027-01-02-v1', authProvider: 'google' }, { ip: 'web-google' });
   const webDraft = (await webDraftResponse.json()).draft;
   const webGoogleStart = await fetch(`/api/auth/google/start?signup=1&draft=${webDraft}`);
   const webGoogleAuthorize = new URL(webGoogleStart.headers.get('location'));
@@ -123,7 +123,7 @@ try {
 
   const lineState = appState(3);
   const lineStartBody = await postJson('/api/auth/line/registration', {
-    action: 'start', name: 'アプリからLINE', email: 'app-line-new@example.com', consent: true, lineConsent: true, client: 'app', appState: lineState,
+    action: 'start', name: 'アプリからLINE', email: 'app-line-new@example.com', consent: true, featureMaterialConsentVersion: '2027-01-02-v1', lineConsent: true, client: 'app', appState: lineState,
   }, { ip: 'app-line', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' });
   assert.equal(lineStartBody.status, 200, await lineStartBody.clone().text());
   const lineNext = await lineStartBody.json();
@@ -158,7 +158,7 @@ try {
 
   lineSubject = `U${'d'.repeat(32)}`;
   const webLine = await postJson('/api/auth/line/registration', {
-    action: 'start', name: 'ウェブLINE', email: 'web-line-new@example.com', consent: true, lineConsent: true,
+    action: 'start', name: 'ウェブLINE', email: 'web-line-new@example.com', consent: true, featureMaterialConsentVersion: '2027-01-02-v1', lineConsent: true,
   }, { ip: 'web-line' });
   assert.equal(webLine.status, 200, await webLine.clone().text());
   const webLineBody = await webLine.json();
@@ -173,7 +173,7 @@ try {
   assert.ok(webLineCallback.headers.getSetCookie().some((item) => item.startsWith('member_session=') && !item.includes('Max-Age=0')));
 
   const badIntent = await postJson('/api/auth/line/registration', {
-    action: 'start', name: '不正', email: 'bad-app-state@example.com', consent: true, lineConsent: true, client: 'app', appState: 'short',
+    action: 'start', name: '不正', email: 'bad-app-state@example.com', consent: true, featureMaterialConsentVersion: '2027-01-02-v1', lineConsent: true, client: 'app', appState: 'short',
   }, { ip: 'bad-intent' });
   assert.equal(badIntent.status, 400);
 

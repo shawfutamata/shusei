@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GoogleMark } from '@/app/login/LoginForm';
 import { useLineAvailability } from '@/app/LineLoginButton';
+import { FEATURE_MATERIAL_CONSENT_TEXT, FEATURE_MATERIAL_CONSENT_VERSION } from '@/app/feature-material-consent';
 import { LINE_DATA_DISCLOSURE } from '@/app/line-data-consent';
 import { serviceName } from '@/app/brand';
 import './register.css';
@@ -54,10 +55,10 @@ export default function RegisterForm({ invite, initialMessage = '', appState = '
       const response = await fetch(action === 'google' ? '/api/register' : '/api/auth/line/registration', {
         method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal, credentials: 'same-origin',
         body: JSON.stringify(action === 'google'
-          ? { action: 'draft', consent, invite, authProvider: 'google' }
+          ? { action: 'draft', consent, featureMaterialConsentVersion: consent ? FEATURE_MATERIAL_CONSENT_VERSION : '', invite, authProvider: 'google' }
           : action === 'complete'
-            ? { action: 'complete', consent, invite, name, email, lineConsent, mailConsent }
-            : { action: 'start', consent, invite, name, email, lineConsent, mailConsent, ...(appState ? { client: 'app', appState } : {}) }),
+            ? { action: 'complete', consent, featureMaterialConsentVersion: consent ? FEATURE_MATERIAL_CONSENT_VERSION : '', invite, name, email, lineConsent, mailConsent }
+            : { action: 'start', consent, featureMaterialConsentVersion: consent ? FEATURE_MATERIAL_CONSENT_VERSION : '', invite, name, email, lineConsent, mailConsent, ...(appState ? { client: 'app', appState } : {}) }),
       });
       const result = await response.json() as { draft?: string; next?: string; error?: string };
       if (pending.current !== controller) return;
@@ -102,7 +103,7 @@ export default function RegisterForm({ invite, initialMessage = '', appState = '
 
     {step === 'choose' && <>
       <h1>新規会員登録</h1>
-      <label className="tasuki-register-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} /><span><a href="/terms" target="_blank" rel="noreferrer">利用規約</a>・<a href="/privacy" target="_blank" rel="noreferrer">プライバシーポリシー</a>に同意して登録します。</span></label>
+      <label className="tasuki-register-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} /><span><a href="/terms" target="_blank" rel="noreferrer">利用規約</a>・<a href="/privacy" target="_blank" rel="noreferrer">プライバシーポリシー</a>に同意して登録します。<br/><br/><strong>特集素材の利用（利用規約 第7条）</strong><br/>{FEATURE_MATERIAL_CONSENT_TEXT}</span></label>
       {error && <p role="alert" className="tasuki-register-error">{error}</p>}
       <button type="button" className="tasuki-register-google" aria-label="Googleで登録" disabled={!consent || busy} onClick={() => void run('google')}>
         <span className="tasuki-register-google-label"><span className="tasuki-register-google-mark"><GoogleMark /></span>{busyAction === 'google' ? '確認中…' : 'Googleで登録'}</span>
@@ -123,6 +124,7 @@ export default function RegisterForm({ invite, initialMessage = '', appState = '
         <fieldset disabled={busy} className="tasuki-register-fields">
           <label className="tasuki-register-field" htmlFor="line-register-name"><span>お名前 <b className="tasuki-register-required">必須</b></span><input id="line-register-name" ref={nameInput} type="text" autoComplete="name" value={name} maxLength={120} required onChange={event => setName(event.target.value)} /></label>
           <label className="tasuki-register-field" htmlFor="line-register-email"><span>メールアドレス <b className="tasuki-register-required">必須</b></span><input id="line-register-email" type="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} maxLength={254} required onChange={event => setEmail(event.target.value)} /></label>
+          <label className="tasuki-register-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span><a href="/terms" target="_blank" rel="noreferrer">利用規約</a>・<a href="/privacy" target="_blank" rel="noreferrer">プライバシーポリシー</a>に同意して登録します。<br/><br/><strong>特集素材の利用（利用規約 第7条）</strong><br/>{FEATURE_MATERIAL_CONSENT_TEXT}</span></label>
           <label className="tasuki-register-consent"><input type="checkbox" checked={lineConsent} onChange={event => setLineConsent(event.target.checked)} /><span>{LINE_DATA_DISCLOSURE}</span></label>
           <label className="tasuki-register-consent"><input type="checkbox" checked={mailConsent} onChange={event => setMailConsent(event.target.checked)} /><span>メッセージ・オファー・おすすめ案件のお知らせをメールで受け取る（任意）</span></label>
         </fieldset>
@@ -138,7 +140,7 @@ export default function RegisterForm({ invite, initialMessage = '', appState = '
         <fieldset disabled={busy} className="tasuki-register-fields">
           <label className="tasuki-register-field" htmlFor="line-verified-name"><span>お名前 <b className="tasuki-register-required">必須</b></span><input id="line-verified-name" ref={nameInput} type="text" autoComplete="name" value={name} maxLength={120} required onChange={event => setName(event.target.value)} /></label>
           <label className="tasuki-register-field" htmlFor="line-verified-email"><span>メールアドレス <b className="tasuki-register-required">必須</b></span><input id="line-verified-email" type="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} maxLength={254} required onChange={event => setEmail(event.target.value)} /></label>
-          <label className="tasuki-register-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span><a href="/terms" target="_blank" rel="noreferrer">利用規約</a>・<a href="/privacy" target="_blank" rel="noreferrer">プライバシーポリシー</a>に同意して登録します。</span></label>
+          <label className="tasuki-register-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span><a href="/terms" target="_blank" rel="noreferrer">利用規約</a>・<a href="/privacy" target="_blank" rel="noreferrer">プライバシーポリシー</a>に同意して登録します。<br/><br/><strong>特集素材の利用（利用規約 第7条）</strong><br/>{FEATURE_MATERIAL_CONSENT_TEXT}</span></label>
           <label className="tasuki-register-consent"><input type="checkbox" checked={lineConsent} onChange={event => setLineConsent(event.target.checked)} /><span>{LINE_DATA_DISCLOSURE}</span></label>
           <label className="tasuki-register-consent"><input type="checkbox" checked={mailConsent} onChange={event => setMailConsent(event.target.checked)} /><span>メッセージ・オファー・おすすめ案件のお知らせをメールで受け取る（任意）</span></label>
         </fieldset>

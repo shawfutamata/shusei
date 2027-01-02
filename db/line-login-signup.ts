@@ -43,7 +43,7 @@ export async function readLineLoginSignupPending(cookieValue: string | undefined
 }
 
 export async function completeLineLoginSignup(cookieValue: string | undefined, input: {
-  name: unknown; email: unknown; invite?: unknown; consent: unknown; lineConsent: unknown; mailConsent?: unknown;
+  name: unknown; email: unknown; invite?: unknown; consent: unknown; featureMaterialConsentVersion?:unknown; lineConsent: unknown; mailConsent?: unknown;
 }) {
   const pending = await loadPending(cookieValue);
   if (!pending) throw new Error(LINE_LOGIN_SIGNUP_EXPIRED);
@@ -56,7 +56,7 @@ export async function completeLineLoginSignup(cookieValue: string | undefined, i
     pendingBinding(pending.tokenHash, pending.subject),
   );
   const draft = await startLineSignup({
-    name: input.name, email: input.email, invite: input.invite, consent: input.consent,
+    name: input.name, email: input.email, invite: input.invite, consent: input.consent, featureMaterialConsentVersion: input.featureMaterialConsentVersion,
     lineConsent: input.lineConsent, mailConsent: input.mailConsent, appState: pending.appState,
   });
   try {

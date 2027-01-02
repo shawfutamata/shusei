@@ -1,3 +1,4 @@
+import { requireFeatureMaterialConsent } from '@/app/feature-material-consent';
 import { NextResponse } from 'next/server';
 import { SESSION_COOKIE } from '@/app/app-auth';
 import { isMobileLineSignupClient, lineLiffId, lineLiffReady, lineSignupReady } from '@/app/line-auth';
@@ -14,13 +15,14 @@ export async function POST(request: Request) {
   if (!lineSignupReady()) return NextResponse.json({ error: 'LINE登録は現在ご利用いただけません。' }, { status: 503, headers });
   try {
     const body = await boundedJson(request);
+    requireFeatureMaterialConsent(body.featureMaterialConsentVersion);
     if (body.action === 'complete') return completeFromLogin(request, body);
     if (body.action !== 'start' && body.action !== 'request') throw new Error('登録操作を確認してください。');
     if (!await allowLineSignupSubmission(request.headers.get('cf-connecting-ip') || 'local', 'start')) return NextResponse.json({ error: '操作が集中しています。10分ほど待ってから再試行してください。' }, { status: 429, headers });
     const browser = cookieValue(request, LINE_SIGNUP_BROWSER_COOKIE);
     const appState = mobileSignupAppState(typeof body.client === 'string' ? body.client : '', typeof body.appState === 'string' ? body.appState : '');
     if ((body.client === 'app' || body.appState) && !appState) throw new Error('登録を最初からやり直してください。');
-    const result = await startLineSignup({ name: body.name, email: body.email, invite: body.invite, consent: body.consent, lineConsent: body.lineConsent, mailConsent: body.mailConsent, draftId: body.draftId, appState }, browser);
+    const result = await startLineSignup({ name: body.name, email: body.email, invite: body.invite, consent: body.consent, featureMaterialConsentVersion: body.featureMaterialConsentVersion, lineConsent: body.lineConsent, mailConsent: body.mailConsent, draftId: body.draftId, appState }, browser);
     const mobile = isMobileLineSignupClient(request.headers.get('user-agent') || '');
     const liffId = lineLiffId();
     const next = mobile && lineLiffReady()
@@ -42,7 +44,7 @@ async function completeFromLogin(request: Request, body: Record<string, unknown>
   const pendingCookie = cookieValue(request, LINE_LOGIN_SIGNUP_COOKIE);
   try {
     const result = await completeLineLoginSignup(pendingCookie, {
-      name: body.name, email: body.email, invite: body.invite, consent: body.consent, lineConsent: body.lineConsent, mailConsent: body.mailConsent,
+      name: body.name, email: body.email, invite: body.invite, consent: body.consent, featureMaterialConsentVersion: body.featureMaterialConsentVersion, lineConsent: body.lineConsent, mailConsent: body.mailConsent,
     });
     if (result.appState) {
       try {

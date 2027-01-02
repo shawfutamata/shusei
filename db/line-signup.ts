@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { ensureDatabase, findInviterByCode, hashMobileSecret } from './data';
 import { ensureMeetings } from './meetings';
 import { randomLineSecret } from '@/app/line-auth';
+import { FEATURE_MATERIAL_CONSENT_VERSION,requireFeatureMaterialConsent } from '@/app/feature-material-consent';
 import { LINE_DATA_CONSENT_VERSION } from '@/app/line-data-consent';
 import { isMobileAppState } from '@/app/mobile-oauth';
 
@@ -11,8 +12,8 @@ const HANDOFF_LIFETIME = 10 * 60 * 1000;
 const existingEmail = 'このメールアドレスは登録済みです。ログイン画面から既存のアカウントでログインしてください。';
 export const LINE_LIFF_HANDOFF_ERROR = 'LINEアプリへの引き継ぎができませんでした。新規会員登録からやり直してください。';
 
-type SignupInput = { name: unknown; email: unknown; invite?: unknown; consent: unknown; lineConsent: unknown; mailConsent?: unknown; draftId?: unknown; appState?: unknown };
-export type VerifiedLineSignup = { name: string; email: string; invite: string; mailConsent: boolean; consentVersion: string; consentAt: string };
+type SignupInput = { name: unknown; email: unknown; invite?: unknown; consent: unknown; featureMaterialConsentVersion?:unknown; lineConsent: unknown; mailConsent?: unknown; draftId?: unknown; appState?: unknown };
+export type VerifiedLineSignup = { name: string; email: string; invite: string; mailConsent: boolean; consentVersion: string; consentAt: string; featureMaterialConsentVersion:string };
 
 /** 生のIPを残さず、登録開始を小さな枠で制限する。 */
 export async function allowLineSignupSubmission(ip: string, action: 'start' | 'request' | 'verify' = 'start') {
@@ -26,6 +27,7 @@ export async function allowLineSignupSubmission(ip: string, action: 'start' | 'r
 
 export async function startLineSignup(input: SignupInput, browserToken?: string) {
   if (input.consent !== true || input.lineConsent !== true) throw new Error('利用規約・プライバシーポリシーとLINE情報の保存・利用への同意をご確認ください。');
+  requireFeatureMaterialConsent(input.featureMaterialConsentVersion);
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
   const invite = typeof input.invite === 'string' ? input.invite.trim().toUpperCase() : '';
@@ -51,15 +53,15 @@ export async function startLineSignup(input: SignupInput, browserToken?: string)
   const boundBrowser = await browserHash(browser);
   // 確認コードは使わない。入力と同意が揃った時点でLINE本人確認へ進める。
   const saved = await env.DB.prepare(`INSERT INTO line_signup_drafts
-    (id,name,email,invite,mail_consent,consent_version,consent_at,browser_hash,code_hash,code_expires_at,expires_at,requested_at,attempts,verified_at,consumed_at,app_state)
-    VALUES(?,?,?,?,?,?,?,?, '',0,?,?,0,?,0,?)
+    (id,name,email,invite,mail_consent,consent_version,consent_at,browser_hash,code_hash,code_expires_at,expires_at,requested_at,attempts,verified_at,consumed_at,app_state,feature_material_consent_version)
+    VALUES(?,?,?,?,?,?,?,?, '',0,?,?,0,?,0,?,?)
     ON CONFLICT(email) DO UPDATE SET id=excluded.id,name=excluded.name,invite=excluded.invite,mail_consent=excluded.mail_consent,
       consent_version=excluded.consent_version,consent_at=excluded.consent_at,browser_hash=excluded.browser_hash,code_hash='',
       code_expires_at=0,expires_at=excluded.expires_at,requested_at=excluded.requested_at,attempts=0,verified_at=excluded.verified_at,consumed_at=0,
-      app_state=excluded.app_state
+      app_state=excluded.app_state,feature_material_consent_version=excluded.feature_material_consent_version
     WHERE line_signup_drafts.consumed_at=0 RETURNING id`)
     .bind(draftId, name, email, invite, input.mailConsent === true ? 1 : 0, LINE_DATA_CONSENT_VERSION, new Date(now).toISOString(), boundBrowser,
-      now + DRAFT_LIFETIME, now, now, appState).first();
+      now + DRAFT_LIFETIME, now, now, appState,FEATURE_MATERIAL_CONSENT_VERSION).first();
   if (!saved) throw new Error('登録を最初からやり直してください。');
   await env.DB.prepare('DELETE FROM line_signup_handoffs WHERE draft_id=? OR expires_at<=? OR consumed_at>0').bind(draftId, now).run();
   await env.DB.prepare('DELETE FROM line_signup_drafts WHERE expires_at<=?').bind(now).run();
@@ -72,10 +74,10 @@ export async function verifiedLineSignup(draftId: string, browserToken?: string)
   await ensureDatabase();
   if (!validId(draftId) || (browserToken !== undefined && !validBrowser(browserToken))) return null;
   const browserCondition = browserToken === undefined ? '' : ' AND browser_hash=?';
-  const values: (string | number)[] = [draftId, Date.now(), LINE_DATA_CONSENT_VERSION];
+  const values: (string | number)[] = [draftId, Date.now(), LINE_DATA_CONSENT_VERSION,FEATURE_MATERIAL_CONSENT_VERSION];
   if (browserToken !== undefined) values.push(await browserHash(browserToken));
-  const row = await env.DB.prepare(`SELECT name,email,invite,mail_consent AS mailConsent,consent_version AS consentVersion,consent_at AS consentAt
-    FROM line_signup_drafts WHERE id=? AND expires_at>? AND verified_at>0 AND consumed_at=0 AND consent_version=?${browserCondition}`)
+  const row = await env.DB.prepare(`SELECT name,email,invite,mail_consent AS mailConsent,consent_version AS consentVersion,consent_at AS consentAt,feature_material_consent_version AS featureMaterialConsentVersion
+    FROM line_signup_drafts WHERE id=? AND expires_at>? AND verified_at>0 AND consumed_at=0 AND consent_version=? AND feature_material_consent_version=?${browserCondition}`)
     .bind(...values).first<Omit<VerifiedLineSignup, 'mailConsent'> & { mailConsent: number }>();
   return row ? { ...row, mailConsent: row.mailConsent === 1 } : null;
 }

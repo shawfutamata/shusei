@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { serviceName } from '../brand';
 import { company } from '../company';
 import LegalPage, { LegalSection } from '../LegalPage';
+import { FEATURE_MATERIAL_CONSENT_TEXT } from '../feature-material-consent';
 
 export const metadata: Metadata = { title: `利用規約｜${serviceName}`, description: `${serviceName}のご利用条件` };
 
@@ -34,6 +35,7 @@ const articles: [string, string | string[]][] = [
     '会員が投稿した案件、オファー、リファラルその他の情報（以下「投稿内容」）についての責任は、投稿した会員が負います。',
     '当社は、投稿内容が本規約に違反すると判断した場合、または運営上必要と判断した場合、事前の通知なく投稿内容の全部または一部を削除し、公開を停止することができます。',
     '会員は、当社に対し、本サービスの提供、改善および広報のために必要な範囲で投稿内容を利用することを、無償で許諾するものとします。',
+    FEATURE_MATERIAL_CONSENT_TEXT,
   ]],
   ['第8条（オファーについて）', [
     '本サービスは、会員どうしが人・会社をオファーし合う場を提供するものであり、当社はオファーの成立、オファーされた方の適格性、その後の取引の内容・履行・成果について、いかなる保証も行いません。',
@@ -86,6 +88,10 @@ export default function TermsPage() {
     lead={`本規約は、${serviceName}のご利用条件を定めるものです。ご登録の前にお読みください。`}
     updatedAt="2026年9月28日"
   >
+    <LegalSection heading="第7条への追記のお知らせ（2027年1月2日）" body={[
+      FEATURE_MATERIAL_CONSENT_TEXT,
+      '新規会員は登録時に今回の追記内容を確認・同意して登録します。既存会員への改定の施行は2027年1月17日を予定し、相当な告知期間と必要な手続を確保します。既存会員については明示の同意または必要な手続が完了するまで、今回の追記による新たな利用許諾に依拠しません。従来の同意履歴を変更せず、会員の素材を外部公開・広告利用する許諾を追加するものではありません。',
+    ]} />
     {articles.map(([heading, body]) => <LegalSection key={heading} heading={heading} body={body} />)}
     <LegalSection heading="活動ブログのご案内（2027年1月2日）" body="活動ブログとコメントも投稿内容に含まれます。活動ブログの公開範囲の初期設定は会員限定で、投稿者本人が一般公開を選んで公開した記事に限り、会員以外への表示・外部SNSでの共有ができます。公開範囲や第三者への表示についてはプライバシーポリシーをご確認ください。" />
     <LegalSection heading="コミュニティ安全基準（2027年1月2日）" body={[

@@ -28,7 +28,7 @@ try {
   assert.doesNotMatch(html, /確認コードを送る/);
   assert.match(await (await fetch('/register?from=line')).text(), /LINE認証の有効期限が切れました/);
   assert.doesNotMatch(html, /static\.line-scdn\.net|liff\/edge/);
-  const started = await post({ action: 'start', name: '自分で入力した名前', email: 'liff-own@example.com', consent: true, lineConsent: true, mailConsent: false });
+  const started = await post({ action: 'start', name: '自分で入力した名前', email: 'liff-own@example.com', consent: true, featureMaterialConsentVersion: '2027-01-02-v1', lineConsent: true, mailConsent: false });
   assert.equal(started.status, 200, await started.clone().text());
   const body = await started.json();
   assert.match(body.next, /^https:\/\/liff\.line\.me\/2012557414-abcd1234\?t=[a-f0-9]{64}$/);
@@ -43,11 +43,11 @@ try {
   assert.equal((await db.prepare('SELECT consumed_at FROM line_signup_handoffs WHERE token_hash=?').bind(stored.token_hash).first()).consumed_at > 0, true);
   const reused = await fetch('/register/liff?t=' + ticket);
   assert.match(reused.headers.get('location'), /\/register\?login=line_liff/);
-  const expiredStart = await post({ action: 'start', name: '期限切れ', email: 'expired-liff@example.com', consent: true, lineConsent: true }, { ip: 'expired-ip' });
+  const expiredStart = await post({ action: 'start', name: '期限切れ', email: 'expired-liff@example.com', consent: true, featureMaterialConsentVersion: '2027-01-02-v1', lineConsent: true }, { ip: 'expired-ip' });
   const expiredTicket = new URL((await expiredStart.json()).next).searchParams.get('t');
   await db.prepare('UPDATE line_signup_handoffs SET expires_at=0 WHERE consumed_at=0').run();
   assert.match((await fetch('/register/liff?t=' + expiredTicket)).headers.get('location'), /login=line_liff/);
-  const desktop = await post({ action: 'start', name: 'パソコン', email: 'pc-liff@example.com', consent: true, lineConsent: true }, { ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', ip: 'pc-ip' });
+  const desktop = await post({ action: 'start', name: 'パソコン', email: 'pc-liff@example.com', consent: true, featureMaterialConsentVersion: '2027-01-02-v1', lineConsent: true }, { ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', ip: 'pc-ip' });
   assert.match((await desktop.json()).next, /^\/api\/auth\/line\/start\?signup=1&draft=/);
   const page = await fetch('/register?login=line_liff');
   assert.match(await page.text(), /LINEアプリへの引き継ぎができませんでした/);
