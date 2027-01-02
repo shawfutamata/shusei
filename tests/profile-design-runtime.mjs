@@ -36,10 +36,16 @@ try{
  const withoutCover=await data(await upload('owner',{version:saved.version,theme:'orange',preset:'custom'},{}));
  ok(withoutCover.coverUrl.includes('/cover')&&(await db.prepare("SELECT cover_key FROM profile_designs WHERE member_id='owner'").first()).cover_key===originalKey,'save without cover field preserves existing cover object');
  ok((await get(withoutCover.coverUrl,'reader')).status===200,'preserved cover remains retrievable for older clients');
+ const coverOnly=await data(await upload('owner',{version:withoutCover.version,theme:'orange',preset:'custom',removeBackground:'1'}));
+ ok(coverOnly.preset==='custom'&&!coverOnly.backgroundUrl&&coverOnly.coverUrl.includes('/cover'),'legacy cover-only custom fallback retained');
+ const switched=await data(await upload('owner',{version:coverOnly.version,theme:'orange',preset:'silver'}));
+ ok(switched.preset==='silver'&&switched.coverUrl.includes('/cover'),'switch to pattern preserves uploaded cover');
+ const restored=await data(await upload('owner',{version:switched.version,theme:'orange',preset:'custom'}));
+ ok(restored.preset==='custom'&&restored.coverUrl.includes('/cover'),'restore legacy uploaded image from pattern');
  const other=await data(await get(path,'reader'));ok(other.coverUrl==='','own editable account only');
  await data(await json('/api/blocks','owner',{memberId:'reader'}));
  ok((await get(saved.coverUrl,'reader')).status===404,'blocked image denied');
- const next=await data(await upload('owner',{version:withoutCover.version,theme:'sky',preset:'silver',removeCover:'1',removeBackground:'1'}));
+ const next=await data(await upload('owner',{version:restored.version,theme:'sky',preset:'silver',removeCover:'1',removeBackground:'1'}));
  ok(!next.coverUrl&&!next.backgroundUrl&&next.theme==='sky','reset fields');
  ok((await get(saved.coverUrl,'other')).status===404,'removed image unavailable');
  let current=next;for(const preset of ['blue','leaf','stars','silver','rose-wave','sakura','lavender','sky','navy-lines','fog','sage','botanical','pearl','sunset','matte-black','charcoal']){const asset=readFileSync('dist/client/profile-design/presets/'+preset+'.svg','utf8');ok(asset.startsWith('<svg')&&asset.includes('viewBox'),'built preset asset '+preset);current=await data(await upload('owner',{version:current.version,theme:current.theme,preset}));ok(current.preset===preset&&current.theme==='sky','accepted preset, prior theme unchanged '+preset)}

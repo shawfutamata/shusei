@@ -30,3 +30,19 @@ test('reads have a timeout and caller abort propagates to fetch',async()=>{
  await assert.rejects(hanging.apiFetch('/fixture',{},10),/通信に時間/);
  const source=new AbortController();const pending=hanging.memberApi.search({q:'a'},source.signal);setTimeout(()=>source.abort(),1);await assert.rejects(pending,/aborted/);
 });
+
+test('DM mutation responses preserve the unsent draft if status 2xx has no valid message list',async()=>{
+ const malformed=api(async()=>Response.json({ok:true}));
+ for(const call of [()=>malformed.messageApi.send('chat','text'),()=>malformed.messageApi.sendForm('chat',new FormData()),()=>malformed.messageApi.markRead('key'),()=>malformed.messageApi.hide('key')])await assert.rejects(call,/応答/);
+ const invalid=api(async()=>Response.json({messages:[null]}));
+ await assert.rejects(invalid.messageApi.send('chat','text'),/応答/);
+ const valid=api(async()=>Response.json({messages:[{id:'x',body:'text',createdAt:'2027-01-02',mine:true,imageUrl:'',imageExpired:false,senderName:'fixture',senderAvatarUrl:''}]}));
+ assert.equal((await valid.messageApi.send('chat','text')).messages[0].body,'text');
+});
+test('notification inbox rejects malformed success responses',async()=>{
+ const code=ts.transpileModule(readFileSync('mobile/src/lib/follow-notifications.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+ let value={ok:true};const out={};new Function('exports','require',code)(out,()=>({apiFetch:async()=>value}));
+ await assert.rejects(out.followNoticeApi.load(),/応答/);
+ await assert.rejects(out.followNoticeApi.change({action:'readAll'}),/応答/);
+ value={requests:true,blogs:false,notices:[],unread:0};assert.deepEqual(await out.followNoticeApi.load(),value);
+});

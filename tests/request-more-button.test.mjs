@@ -22,7 +22,9 @@ assert.doesNotMatch(css, /\.request-more \{[^}]*border:1px dashed/);
 assert.match(css, /\.modal \.form > \*, \.modal \.form label, \.modal fieldset, \.modal \.request-detail \{ min-width:0; max-width:100%; \}/);
 
 assert.match(mobile, /詳しく書く/);
-assert.match(mobile, /業種・予算・期限・写真　どれも任意です/);
+assert.match(mobile, /業種・予算・期限・写真/);
+assert.doesNotMatch(mobile, /投稿ルール|任意|上限なし/);
+assert.match(mobile, /description\.slice\(0, textLimit\)/);
 assert.match(mobile, /detail \? '閉じる' : '開く'/);
 assert.match(mobile, /moreButton: \{[^}]*backgroundColor: '#1E3A5F'/);
 assert.match(mobile, /moreTitle: \{ color: '#FFFFFF'/);

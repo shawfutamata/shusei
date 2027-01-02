@@ -6,3 +6,11 @@ export type ProfileDesign={coverUrl:string;backgroundUrl:string;preset:ProfilePr
 export const defaultProfileDesign:ProfileDesign={coverUrl:'',backgroundUrl:'',preset:'blue',theme:'blue',version:''};
 export const themeColor=(theme:string)=>profileThemes.find(x=>x.id===theme)?.color??profileThemes[0].color;
 export const presetImage=(preset:string)=>profilePresets.some(x=>x.id===preset)?'/profile-design/presets/'+preset+'.svg':'';
+
+// Preset selection must not implicitly remove saved images. The older cover
+// field is a fallback only when the member deliberately selects their own image.
+export function profileBackdrop(design:ProfileDesign=defaultProfileDesign) {
+  const custom=design.backgroundUrl||design.coverUrl;
+  if(design.preset==='custom'&&custom&&/^\/api\/profile\/design\/image\/[A-Za-z0-9_-]+\/(?:cover|background)(?:\?v=[A-Za-z0-9_-]+)?$/.test(custom))return {kind:'member' as const,path:custom};
+  return {kind:'preset' as const,path:presetImage(design.preset)||presetImage('blue')};
+}

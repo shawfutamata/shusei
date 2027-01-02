@@ -14,8 +14,6 @@ import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 import { canPostVideo, descriptionLimit, PHOTO_LIMIT_TOP, workIntentKeys, workIntentOptions, type WorkIntent } from '@/lib/board-view';
 import { MAX_REQUEST_KEYWORD_LENGTH, MAX_REQUEST_KEYWORDS, hasIndustryControlCharacter, normalizeIndustryKeyword, parseRequestKeywords } from '@/lib/industry-keywords';
 
-const postingRule = '皆さまが安心して利用できる場を守るため、宗教・ネットワークビジネスへの勧誘、外部コミュニティへの誘導、ほかの会員を不安・不快にさせる行為は禁止です。';
-
 export type RequestDraft = {
   intent: WorkIntent;
   title: string;
@@ -125,7 +123,6 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
         ))}
       </Field>
       <TextField label="タイトル" value={draft.title} onChangeText={(title) => patch({ title })} placeholder="例：採用に強い動画制作会社" />
-      <View style={styles.rule}><Text style={styles.intentTitle}>投稿ルール</Text><Text style={styles.hint}>{postingRule}</Text></View>
       <Pressable
         style={({ pressed }) => [styles.moreButton, detail && styles.moreButtonOpen, pressed && styles.moreButtonPressed]}
         onPress={() => setDetail((open) => !open)}
@@ -135,32 +132,32 @@ export function RequestForm({ initial, requestId, draftId, photoLimit, level = 1
       >
         <View style={styles.moreCopy}>
           <Text style={styles.moreTitle}>詳しく書く</Text>
-          <Text style={styles.moreHint}>業種・予算・期限・写真　どれも任意です</Text>
+          <Text style={styles.moreHint}>業種・予算・期限・写真</Text>
         </View>
         <Text style={styles.moreAction}>{detail ? '閉じる' : '開く'}</Text>
       </Pressable>
       {detail && <>
-        <TextField label={textLimit > 600 ? '詳しい内容（任意・上限なし）' : `詳しい内容（任意・${textLimit}文字まで）`} value={draft.description} onChangeText={(description) => patch({ description: description.slice(0, textLimit) })} placeholder="どんな課題があり、どんな人に声をかけてほしいか" multiline />
-        <Text style={styles.hint}>{textLimit > 600 ? `${draft.description.length}文字（上限なし）` : `${draft.description.length} / ${textLimit}`}</Text>
-        <MobileIndustryPicker label="関連する業種（任意・3個まで）" description="選ぶと、その業種の会員にお知らせが届きます。" selected={draft.industryTags} limit={3} onToggle={toggleIndustry} />
-        <TextField label={`具体的なキーワード（任意・${MAX_REQUEST_KEYWORDS}個まで）`} value={keywordInput} onChangeText={(value) => { setKeywordInput(value); setKeywordError(''); }} placeholder="例：動画制作、採用支援" />
+        <TextField label="詳しい内容" value={draft.description} onChangeText={(description) => patch({ description: description.slice(0, textLimit) })} placeholder="どんな課題があり、どんな人に声をかけてほしいか" multiline />
+        {textLimit<=600&&<Text style={styles.hint}>{draft.description.length} / {textLimit}</Text>}
+        <MobileIndustryPicker label="関連する業種（3個まで）" description="選ぶと、その業種の会員にお知らせが届きます。" selected={draft.industryTags} limit={3} onToggle={toggleIndustry} />
+        <TextField label={`具体的なキーワード（${MAX_REQUEST_KEYWORDS}個まで）`} value={keywordInput} onChangeText={(value) => { setKeywordInput(value); setKeywordError(''); }} placeholder="例：動画制作、採用支援" />
         <Text style={styles.hint}>よりマッチング精度を高めるために、具体的なキーワードをご記入ください。読点（、）やカンマで区切っても追加できます。</Text>
         <Pressable style={styles.add} onPress={() => addKeywords()}><Text style={styles.addText}>追加する</Text></Pressable>
         {!!keywordError && <Text style={styles.remove}>{keywordError}</Text>}
         {draft.keywords.length > 0 && <View style={styles.tags}>{draft.keywords.map((keyword) => <Pressable key={keyword} style={[styles.tag, styles.tagOn]} onPress={() => patch({ keywords: draft.keywords.filter((item) => item !== keyword) })}><Text style={[styles.tagText, styles.tagTextOn]}>{keyword} ×</Text></Pressable>)}</View>}
-        <ChoicePicker label="予算（任意）" value={draft.budgetBand} onChange={(budgetBand) => patch({ budgetBand })} options={[{ value: '', label: '選ばない（応相談）' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
-        <TextField label="予算のくわしい書き方（任意）" value={draft.budgetLabel} onChangeText={(budgetLabel) => patch({ budgetLabel })} placeholder="例：月額20〜40万円" />
-        <ChoicePicker label="希望エリア（任意）" value={draft.area} onChange={(area) => patch({ area })} options={[{ value: '', label: '指定しない' }, ...requestAreaOptions.map((area) => ({ value: area, label: area }))]} />
-        <Field label="募集期限（任意・決めないと期限なし。過ぎても投稿は残ります）">
+        <ChoicePicker label="予算" value={draft.budgetBand} onChange={(budgetBand) => patch({ budgetBand })} options={[{ value: '', label: '選ばない（応相談）' }, ...Object.entries(budgetBands).map(([value, label]) => ({ value, label }))]} />
+        <TextField label="予算のくわしい書き方" value={draft.budgetLabel} onChangeText={(budgetLabel) => patch({ budgetLabel })} placeholder="例：月額20〜40万円" />
+        <ChoicePicker label="希望エリア" value={draft.area} onChange={(area) => patch({ area })} options={[{ value: '', label: '指定しない' }, ...requestAreaOptions.map((area) => ({ value: area, label: area }))]} />
+        <Field label="募集期限（決めないと期限なし。過ぎても投稿は残ります）">
           <Pressable style={styles.add} onPress={() => setDateOpen(true)}><Text style={styles.addText}>{draft.deadline && draft.deadline !== '9999-12-31' ? draft.deadline : '期限なし'}</Text></Pressable>
         </Field>
         <DatePicker visible={dateOpen} value={draft.deadline} onClose={() => setDateOpen(false)} onPick={(deadline) => { patch({ deadline }); setDateOpen(false); }} />
         {!!requestId && <ChoicePicker label="募集状況" value={draft.status} onChange={(status) => patch({ status: status === 'closed' ? 'closed' : 'open' })} options={[{ value: 'open', label: '募集中' }, { value: 'closed', label: '募集を終了する' }]} />}
-        <Field label="写真を付ける（任意）">
+        <Field label="写真を付ける">
           <Text style={styles.hint}>{photoLimit > 1 ? `写真は${photoLimit}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります。'}{'\n'}横長（3:2）を推奨します。</Text>
           <View style={styles.photos}>{photos.map((photo, index) => <View key={photo.full}><Image source={{ uri: photo.thumb }} style={styles.photo} alt="" /><Pressable onPress={() => setPhotos((current) => current.filter((_, at) => at !== index))}><Text style={styles.remove}>削除</Text></Pressable></View>)}{photos.length < photoLimit && <Pressable style={styles.add} onPress={addPhoto}><Text style={styles.addText}>{photos.length ? 'もう1枚' : '写真を選ぶ'}</Text></Pressable>}{Array.from({ length: Math.max(0, PHOTO_LIMIT_TOP - photoLimit) }, (_, index) => <View key={`locked-${index}`} style={styles.locked}><Text style={styles.addText}>＋</Text><Text style={styles.hint}>有料会員向け</Text></View>)}</View>
         </Field>
-        <Field label="動画を付ける（任意）">
+        <Field label="動画を付ける">
           {videoOk ? (
             video ? <View><Text style={styles.hint}>動画を選びました</Text><Pressable onPress={() => setVideo('')}><Text style={styles.remove}>動画を外す</Text></Pressable></View>
               : <Pressable style={styles.add} onPress={async () => { const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'] }); if (!picked.canceled && picked.assets[0]) setVideo(picked.assets[0].uri); }}><Text style={styles.addText}>動画を選ぶ</Text></Pressable>

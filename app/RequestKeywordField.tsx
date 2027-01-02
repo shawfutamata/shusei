@@ -12,7 +12,7 @@ export default function RequestKeywordField({ selected, draft, error, onDraft, o
   onRemove: (value: string) => void;
 }) {
   return <fieldset className="tag-field profile-tag-field request-keyword-field">
-    <legend>具体的なキーワード <small>任意・{MAX_REQUEST_KEYWORDS}個まで</small></legend>
+    <legend>具体的なキーワード <small>{MAX_REQUEST_KEYWORDS}個まで</small></legend>
     <p>よりマッチング精度を高めるために、具体的なキーワードをご記入ください。読点（、）やカンマで区切っても追加できます。</p>
     <div className="profile-industry-entry">
       <input type="text" value={draft} maxLength={MAX_REQUEST_KEYWORD_LENGTH * 2} placeholder="例：動画制作、採用支援"

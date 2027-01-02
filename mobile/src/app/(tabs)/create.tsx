@@ -1,7 +1,6 @@
 import { membershipFeatures } from '@/lib/membership-plan';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Text } from 'react-native';
 import { EmptyState, PageHeading, Screen } from '@/components/chrome';
 import { RequestForm } from '@/components/request-form';
 import { requestQuotaReached } from '@/lib/request-quota';
@@ -44,7 +43,6 @@ export default function CreateScreen() {
   return (
     <Screen header>
       <PageHeading eyebrow="POST" title="こんな人を探しています" />
-      <Text style={{ color: '#4A5C76', fontSize: 14, lineHeight: 22 }}>ひとことで大丈夫です。「〇〇できる方いませんか」だけでも出せます。</Text>
       <RequestForm key={`${draftId || 'new'}-${draftInitial ? 'ready' : 'blank'}`} initial={draftInitial} draftId={typeof draftId === 'string' ? draftId : undefined} level={board.stats?.level ?? 1} photoLimit={photoLimit} onDone={() => { void board.refresh(); router.navigate('/(tabs)'); }} />
     </Screen>
   );

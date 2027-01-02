@@ -11,27 +11,28 @@ import { useBoard } from '@/lib/board-store';
 import { useAuth } from '@/lib/auth';
 export function SocialReplies({post:initial,onChange}:{post:SocialPost;onChange?:()=>void|Promise<void>}){
  const {stats}=useBoard(),{user}=useAuth();
- const [open,setOpen]=useState(false),[current,setCurrent]=useState<SocialPost|null>(null);
- const post=current??initial,c=post.latestComment;
+ const [open,setOpen]=useState(false),[current,setCurrent]=useState<{source:SocialPost;post:SocialPost}|null>(null);
+ const post=current?.source===initial?current.post:initial,c=post.latestComment;
  const selfName=stats?.displayName||user?.displayName||'会員',selfAvatar=stats?.avatarUrl||'';
  return <View style={s.preview}>
  <Pressable style={s.row} accessibilityRole="button" onPress={()=>setOpen(true)}>{c&&<Avatar name={c.authorName} path={c.avatarUrl} size={27}/>}<Text style={s.link}>{post.commentCount}件の返信</Text>{c&&<Text style={s.meta}>{socialDate(c.createdAt).key} {socialDate(c.createdAt).time}</Text>}</Pressable>
  {c&&<Pressable style={s.row} accessibilityRole="button" onPress={()=>setOpen(true)}><Avatar name={c.authorName} path={c.avatarUrl} size={27}/><Text numberOfLines={1} style={[s.meta,{flex:1}]}><Text style={{fontWeight:'800'}}>{c.authorName}</Text> {c.body}</Text></Pressable>}
  <Pressable style={s.row} accessibilityRole="button" onPress={()=>setOpen(true)}><Avatar name={selfName} path={selfAvatar} size={27}/><Text style={s.meta}>返信する...</Text></Pressable>
- {open&&<ReplySheet initial={post} selfName={selfName} selfAvatar={selfAvatar} close={()=>setOpen(false)} onChange={next=>{setCurrent(next);void onChange?.()}}/>}
+ {open&&<ReplySheet key={post.id} initial={post} selfName={selfName} selfAvatar={selfAvatar} close={()=>setOpen(false)} onChange={next=>{setCurrent({source:initial,post:next});void onChange?.()}}/>}
  </View>
 }
 function ReplySheet({initial,selfName,selfAvatar,close,onChange}:{initial:SocialPost;selfName:string;selfAvatar:string;close:()=>void;onChange:(next:SocialPost)=>void}){
  const {height}=useWindowDimensions();const [post,setPost]=useState<SocialPost|null>(null),[comments,setComments]=useState<SocialComment[]>([]),[body,setBody]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reportId,setReportId]=useState(''),[menuComment,setMenuComment]=useState<SocialComment|null>(null),[reason,setReason]=useState(''),[details,setDetails]=useState('');
  const lock=useRef(false),sequence=useRef(0);
  const load=useCallback(async()=>{const gen=++sequence.current;const result=await socialApi.detail(initial.id);if(sequence.current!==gen)return;setPost(result.post);setComments(result.comments);return result.post},[initial.id]);
- useEffect(()=>{void load().catch(e=>setError(e instanceof Error?e.message:'読み込めませんでした。'));return()=>{sequence.current++}},[load]);
+ const retry=useCallback(async()=>{const gen=sequence.current+1;setError('');try{await load()}catch(e){if(sequence.current===gen)setError(e instanceof Error?e.message:'読み込めませんでした。')}},[load]);
+ useEffect(()=>{const gen=sequence.current+1;void load().catch(e=>{if(sequence.current===gen)setError(e instanceof Error?e.message:'読み込めませんでした。')});return()=>{sequence.current++}},[load]);
  function dismiss(){if(lock.current)return;if(body.trim()||details.trim()){Alert.alert('入力中の内容を破棄しますか？','',[{text:'戻る',style:'cancel'},{text:'閉じる',style:'destructive',onPress:close}]);return}close()}
  async function action(input:Parameters<typeof socialApi.act>[0]){if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await socialApi.act(input);if(input.action==='comment')setBody('');if(input.action==='report'){setReportId('');setReason('');setDetails('');Alert.alert('報告を受け付けました');}const next=await load();if(next)onChange(next)}catch(e){setError(e instanceof Error?e.message:'操作に失敗しました。')}finally{lock.current=false;setBusy(false)}}
  return <Modal visible transparent animationType="slide" onRequestClose={dismiss}><KeyboardAvoidingView style={s.overlay} behavior={Platform.OS==='ios'?'padding':undefined}><Pressable style={StyleSheet.absoluteFill} accessibilityLabel="返信を閉じる" onPress={dismiss}/><SafeAreaView edges={['bottom','left','right']} style={[s.sheet,{height:height*.84}]} accessibilityViewIsModal onAccessibilityEscape={dismiss}>
  <View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel="閉じる" style={s.close} onPress={dismiss}><Ionicons name="close" size={25} color={C.ink}/></Pressable><Text style={s.heading}>返信</Text><Text style={s.meta}>活動ブログ</Text></View>
  <ScrollView style={{flex:1}} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
- {!post?<Text style={s.meta}>{error||'返信を読み込んでいます…'}</Text>:<>
+ {!post?<><Text style={s.meta}>{error||'返信を読み込んでいます…'}</Text>{!!error&&<Pressable accessibilityRole="button" onPress={()=>void retry()}><Text style={s.link}>再試行</Text></Pressable>}</>:<>
  <View style={s.row}><Avatar name={post.authorName} path={post.avatarUrl} size={35}/><Text style={s.name}>{post.authorName}</Text><Text style={[s.meta,{marginLeft:'auto'}]}>{socialDate(post.createdAt).key} {socialDate(post.createdAt).time}</Text></View>
  <View style={s.original}><Text style={s.name}>{post.title}</Text><Text style={s.body}>{post.body}</Text>{!!post.imageUrl&&<RemoteImage path={post.imageUrl} cachePolicy="none" contentFit="contain" alt="記事添付画像" style={{height:230,borderRadius:10}}/>}</View>
  <SocialReactions post={post} onChange={async()=>{const next=await load();if(next)onChange(next)}}/>

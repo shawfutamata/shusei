@@ -10,7 +10,7 @@ const validKey=(value:string)=>/^profile-designs\/[0-9a-f-]{36}$/.test(value);
 const mediaPath=(id:string,kind:'cover'|'background',version:string)=>'/api/profile/design/image/'+encodeURIComponent(id)+'/'+kind+'?v='+encodeURIComponent(version);
 function shaped(id:string,row:Row|null):ProfileDesign {
   if(!row)return defaultProfileDesign;
-  return {coverUrl:validKey(row.coverKey)?mediaPath(id,'cover',row.version):'',backgroundUrl:validKey(row.backgroundKey)?mediaPath(id,'background',row.version):'',theme:profileThemes.some(x=>x.id===row.theme)?row.theme:'blue',preset:row.preset==='custom'&&validKey(row.backgroundKey)||profilePresets.some(x=>x.id===row.preset)?row.preset:'blue',version:row.version};
+  return {coverUrl:validKey(row.coverKey)?mediaPath(id,'cover',row.version):'',backgroundUrl:validKey(row.backgroundKey)?mediaPath(id,'background',row.version):'',theme:profileThemes.some(x=>x.id===row.theme)?row.theme:'blue',preset:row.preset==='custom'&&(validKey(row.backgroundKey)||validKey(row.coverKey))||profilePresets.some(x=>x.id===row.preset)?row.preset:'blue',version:row.version};
 }
 export async function getProfileDesign(id:string){await ensureDatabase();return shaped(id,await env.DB.prepare(select).bind(id).first<Row>());}
 export async function profileDesignKeys(id:string){const row=await env.DB.prepare(select).bind(id).first<Row>();return [row?.coverKey||'',row?.backgroundKey||''].filter(validKey);}
@@ -45,7 +45,7 @@ export async function saveProfileDesign(id:string,form:FormData){
   if(form.get('removeBackground')==='1')background='';
   const c=await upload(form.get('cover'));if(c){created.push(c);cover=c;}
   const b=await upload(form.get('background'));if(b){created.push(b);background=b;}
-  if(preset==='custom'&&!background)throw new ProfileDesignError('背景画像を選択してください。');
+  if(preset==='custom'&&!background&&!cover)throw new ProfileDesignError('背景画像を選択してください。');
   const nextVersion=crypto.randomUUID();
   const result=previous?await env.DB.prepare('UPDATE profile_designs SET cover_key=?,background_key=?,preset=?,theme=?,updated_at=? WHERE member_id=? AND updated_at=?').bind(cover,background,preset,theme,nextVersion,id,old.version).run():await env.DB.prepare('INSERT OR IGNORE INTO profile_designs (member_id,cover_key,background_key,preset,theme,updated_at) VALUES (?,?,?,?,?,?)').bind(id,cover,background,preset,theme,nextVersion).run();
   if(!result.meta.changes)throw new ProfileDesignError('別の端末で設定が変更されました。読み込み直してください。',409);

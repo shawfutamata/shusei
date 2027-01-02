@@ -86,9 +86,9 @@ try {
     await waitSrc(last,'friends-50.png');assert.ok((await src(last)).endsWith('.png'));
     if(output)await page.screenshot({path:resolve(output,`${width}-stamp74-top.png`)});
     await first.click();await page.getByRole('button',{name:/ねこスタンプ ありがとう 1件/}).waitFor();
-    await show();await newFirst.scrollIntoViewIfNeeded();await waitSrc(newFirst,'friends-01.gif');await waitSrc(first,'cat-01.png');
+    await show();await newFirst.scrollIntoViewIfNeeded();await waitSrc(newFirst,'friends-01.gif');
     await newFirst.click();await page.getByRole('button',{name:/スタンプ いつも感謝 1件/}).waitFor();
-    await show();await last.scrollIntoViewIfNeeded();await waitSrc(last,'friends-50.gif');
+    await show();await last.scrollIntoViewIfNeeded();await waitSrc(last,'friends-50.gif');await waitSrc(first,'cat-01.png');
     await page.emulateMedia({reducedMotion:'reduce'});await waitSrc(last,'friends-50.png');
     if(output)await page.screenshot({path:resolve(output,`${width}-stamp74-last.png`)});
     await page.emulateMedia({reducedMotion:'no-preference'});await waitSrc(last,'friends-50.gif');

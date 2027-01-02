@@ -253,8 +253,8 @@ button,a,input,select,textarea { font:inherit; } button { cursor:pointer; } a { 
 .invite-stats dt { color:#7f8da1; font-size:12px; font-weight:800; line-height:1.6; white-space:nowrap; }
 .invite-stats dd { display:flex; align-items:baseline; justify-content:center; gap:3px; margin:5px 0 0; color:var(--navy); font-size:22px; font-weight:900; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .invite-stats dd small { font-size:12px; font-weight:800; }
-.invite-stats>div:last-child { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; text-align:left; }
-.invite-stats>div:last-child dd { margin:0; }
+.invite-stats>div:nth-child(3):last-child { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; text-align:left; }
+.invite-stats>div:nth-child(3):last-child dd { margin:0; }
 .invite-note { margin:0; padding:0; list-style:none; display:grid; gap:6px; }
 .invite-note li { display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:9px; }
 .invite-note b { color:var(--navy); font-size:12px; font-weight:900; white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -3471,3 +3471,31 @@ body.tasuki-board-mounted .bottom-nav.is-four .nav-badge{background:#d73745;colo
 .member-plan-badge{display:inline-block;border-radius:12px;padding:4px 9px;background:#e8f3ff;color:#184f89;font-size:11px;font-weight:750;margin-top:4px}
 
 .profile-safety-link{display:flex;justify-content:flex-end;margin:-8px 12px 8px}.profile-safety-link>button{width:44px;min-height:44px;display:grid;place-items:center;padding:0;background:transparent;border:0;color:#526d87;font-weight:700;font-size:11px;cursor:pointer}
+
+/* Facebook風プロフィール：背景は上部のみ、書き込み/管理機能は白いカードに。 */
+.member-social-profile.facebook-profile{background:#f4f7fa;min-height:0;border-radius:16px;overflow:hidden;isolation:isolate}
+.facebook-profile .member-profile-cover{position:relative;height:176px;flex:none;background:#e3eefb;overflow:hidden;isolation:isolate}
+.facebook-profile .member-profile-cover .profile-design-backdrop,.profile-preview-cover .profile-design-backdrop{position:absolute;inset:0;z-index:0;width:100%;height:100%;object-fit:cover;object-position:center}
+.facebook-profile .member-social-card{margin:-20px 0 12px;padding:0 14px 14px;border-radius:24px 24px 14px 14px;background:#fff;box-shadow:none;gap:8px}
+.facebook-profile .member-social-card .member-head{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:-62px;text-align:center}
+.facebook-profile .member-social-card .member-head .member-avatar{width:116px;height:116px;flex:none;border:5px solid #fff;border-radius:50%;object-fit:cover;font-size:32px;z-index:1}
+.facebook-profile .member-social-card .member-head-identity{width:100%;flex:none;display:grid;justify-items:center;gap:3px}
+.facebook-profile .member-identity-top{width:100%;display:block;min-height:0;text-align:center}
+.facebook-profile .member-social-card .member-head b{font-size:22px;line-height:1.25}
+.facebook-profile .member-head-actions{position:absolute;right:10px;top:-145px;gap:6px}
+.facebook-profile.is-other .member-head-actions{right:60px}
+.facebook-profile .member-social-card .member-head-actions .profile-facebook-icon,.facebook-profile .member-social-card .member-head-actions .profile-own-settings{background:#fff;border:1px solid #dbe6f0;box-shadow:0 2px 7px #18243b22}
+.facebook-profile .profile-safety-link{position:absolute;top:10px;right:10px;z-index:3;margin:0}
+.facebook-profile .profile-safety-link>button{background:#fff;color:#526d87;border:1px solid #dbe6f0;border-radius:50%;height:44px;box-shadow:0 2px 7px #18243b22}
+.facebook-profile .member-company-name{display:block;text-align:center;max-width:100%;word-break:normal;overflow-wrap:anywhere;font-size:13px}
+.facebook-profile .member-pr{text-align:center;white-space:pre-wrap;line-height:1.6}
+.facebook-profile .member-social-counts{max-width:390px;width:100%;justify-self:center}
+.facebook-profile .member-social-content,.facebook-profile .profile-business-card,.facebook-profile .own-profile-tools{margin-left:10px;margin-right:10px}
+.profile-design-preview{padding:0;background:#fff}
+.profile-preview-cover{height:176px;position:relative;overflow:hidden;background:#e3eefb}
+.profile-design-preview .profile-preview-card{position:relative;margin:-20px 0 0;background:#fff;display:flex;flex-direction:column;align-items:center;text-align:center;border-radius:24px 24px 0 0;padding:0 14px 16px;gap:7px}
+.profile-design-preview .profile-preview-avatar{width:116px;height:116px;border:5px solid #fff;border-radius:50%;margin-top:-62px;flex:none;overflow:hidden}
+.profile-design-preview .profile-preview-avatar img{width:100%;height:100%;object-fit:cover}
+
+/* 案件投稿の補足文を省いた場合にも見出し直下の余白を確保。 */
+.modal-scroll:has(>.form .request-purpose)>h2+.form{margin-top:16px}

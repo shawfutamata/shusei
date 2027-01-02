@@ -16,7 +16,7 @@ const mockModules={
  'react':mockReact,'react/jsx-runtime':require('react/jsx-runtime'),'react-native':mockNative,
  'expo-secure-store':{getItemAsync:fail,setItemAsync:fail},'react-native-gesture-handler':{Gesture:{Pan:()=>mockGesture},GestureDetector:({children})=>children,GestureHandlerRootView:RN.View},'react-native-reanimated':{default:{View:RN.View},__esModule:true,cancelAnimation:noop,Easing:{cubic:noop,out:()=>noop},ReduceMotion:{System:0},runOnJS:f=>f,useAnimatedStyle:f=>f(),useSharedValue:value=>({get:()=>value,set:noop}),withTiming:v=>v},
  'expo-router':routing,'@expo/vector-icons':icons,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:0,bottom:0,left:0,right:0})},
- 'expo-image':{Image:empty},'expo-web-browser':{openBrowserAsync:fail},'expo-clipboard':{setStringAsync:fail},
+ 'react-native-svg':{__esModule:true,default:({children,...props})=>h('svg',props,children),Path:props=>h('path',props)},'expo-image':{Image:empty},'expo-web-browser':{openBrowserAsync:fail},'expo-clipboard':{setStringAsync:fail},
  '@/lib/board-store':{useBoard:fakeBoard},'@/lib/auth':{useAuth:()=>({user:{userId:'owner',email:'fixture@example.test'},membership:{canUseApp:true},loading:false})},
  '@/lib/api':{memberApi:{profile:fail},safetyApi:{block:fail},apiBaseUrl:'',lineApi:{load:fail},inviteApi:{load:fail}},
  '@/lib/ad-sheet':{useAdSheet:()=>({openAdSheet:noop})},'@/lib/social':{socialApi:{act:fail}},
@@ -106,3 +106,15 @@ for(const id of ['owner','other']){
 console.log('PASS native membership: 7 contract/temporary/legacy branches, benefit availability, plan/settings/profile render and privacy, no billing CTA or obsolete rank UI');
 
 const Messages=evaluate('app/(tabs)/messages.tsx').default;isMessageRender=true;const dm=renderToStaticMarkup(h(Messages));isMessageRender=false;assert.match(dm,/メッセージを検索/);assert.match(dm,/未読/);assert.match(dm,/すべて/);assert.match(dm,/架空の会話本文/);assert.match(dm,/架空の相手さんとの会話/);assert.ok(!/新規メッセージ|create-outline/.test(dm));persist('messages-no-new-button',dm);console.log('PASS native messages: new entry hidden, existing message, search and unread controls retained');
+
+const {profileBackdrop,profilePresets,defaultProfileDesign}=evaluate('constants/profile-design.ts');
+const customCover='/api/profile/design/image/fixture-member/cover?v=xyz',customBackground='/api/profile/design/image/fixture-member/background?v=xyz';
+for(const preset of profilePresets)assert.deepEqual(profileBackdrop({...defaultProfileDesign,preset:preset.id,coverUrl:customCover,backgroundUrl:customBackground}),{kind:'preset',path:'/profile-design/presets/'+preset.id+'.svg'});
+assert.deepEqual(profileBackdrop({...defaultProfileDesign,preset:'custom',coverUrl:customCover,backgroundUrl:customBackground}),{kind:'member',path:customBackground});
+assert.deepEqual(profileBackdrop({...defaultProfileDesign,preset:'custom',coverUrl:customCover}),{kind:'member',path:customCover});
+assert.deepEqual(profileBackdrop({...defaultProfileDesign,preset:'custom',coverUrl:'https://evil.invalid/cover.jpg'}),{kind:'preset',path:'/profile-design/presets/blue.svg'});
+assert.ok(!/form.append\('remove(?:Cover|Background)'/.test(read('app/profile-design.tsx')));
+assert.match(read('app/member/[id].tsx'),/cover:\{height:176/);assert.match(read('app/member/[id].tsx'),/avatarOverlap:\{width:116,height:116/);
+console.log('PASS native profile 16 presets, custom image precedence/legacy cover fallback, no implicit image deletion, protected URL and geometry');
+
+assert.match(read('app/member/[id].tsx'),/tile.label==='ブログ管理'\?<Svg width=\{27\} height=\{27\}/);

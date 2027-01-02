@@ -45,6 +45,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, timeoutM
 function ensureArray(value: unknown): asserts value is unknown[] {
   if (!Array.isArray(value)) throw new Error('サーバーの応答を読み込めませんでした。');
 }
+function validateChatMessages(value: { messages: ChatMessage[] }) {
+  ensureArray(value.messages);
+  if (value.messages.some(m => !m || typeof m.id !== 'string' || typeof m.body !== 'string' || typeof m.createdAt !== 'string' || typeof m.mine !== 'boolean')) throw new Error('メッセージの応答を読み込めませんでした。');
+  return value;
+}
 function validateThreads(result: { threads: MessageThread[]; unread: number }) {
   ensureArray(result.threads);
   if (!Number.isFinite(result.unread)) throw new Error('メッセージの応答を読み込めませんでした。');
@@ -152,11 +157,11 @@ export const boardApi = {
 
 export const messageApi = {
   list: () => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages').then(validateThreads),
-  markRead: (key: string) => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages', { method: 'POST', body: JSON.stringify({ key }) }),
-  hide: (key: string) => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages', { method: 'DELETE', body: JSON.stringify({ key }) }),
-  read: async (chatId: string) => { const value = await apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`); ensureArray(value.messages); return value; },
-  send: (chatId: string, body: string) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`, { method: 'POST', body: JSON.stringify({ body }) }),
-  sendForm: (chatId: string, body: FormData) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`, { method: 'POST', body }),
+  markRead: (key: string) => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages', { method: 'POST', body: JSON.stringify({ key }) }).then(validateThreads),
+  hide: (key: string) => apiFetch<{ threads: MessageThread[]; unread: number }>('/api/messages', { method: 'DELETE', body: JSON.stringify({ key }) }).then(validateThreads),
+  read: async (chatId: string) => { const value = await apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`); return validateChatMessages(value); },
+  send: (chatId: string, body: string) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`, { method: 'POST', body: JSON.stringify({ body }) }).then(validateChatMessages),
+  sendForm: (chatId: string, body: FormData) => apiFetch<{ messages: ChatMessage[] }>(`/api/introductions/${encodeURIComponent(chatId)}/messages`, { method: 'POST', body }).then(validateChatMessages),
   remove: (id: string) => apiFetch<{ ok: true }>(`/api/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 

@@ -32,6 +32,7 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
   const [expandedId, setExpandedId] = useState('');
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
   const mutation = useRef({ pending: false, revision: 0 });
+  const picking = useRef(false);
   const shouldFollow = useRef(true);
   const [body, setBody] = useState('');
   const [photo, setPhoto] = useState('');
@@ -88,16 +89,23 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
   }, [locked, readKey]));
 
   async function pickPhoto() {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) return Alert.alert('写真へのアクセスを許可してください。');
-    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
-    if (picked.canceled || !picked.assets[0]) return;
-    const ready = await ImageManipulator.manipulateAsync(picked.assets[0].uri, [{ resize: { width: 1400 } }], { compress: 0.82, format: ImageManipulator.SaveFormat.JPEG });
-    setPhoto(ready.uri);
+    if (locked || picking.current || mutation.current.pending) return;
+    picking.current = true;
+    setBusy(true);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) return Alert.alert('写真へのアクセスを許可してください。');
+      const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+      if (picked.canceled || !picked.assets[0]) return;
+      const ready = await ImageManipulator.manipulateAsync(picked.assets[0].uri, [{ resize: { width: Math.min(1400,picked.assets[0].width) } }], { compress: 0.82, format: ImageManipulator.SaveFormat.JPEG });
+      setPhoto(ready.uri);
+    } catch (cause) {
+      Alert.alert('写真を選べませんでした',cause instanceof Error?cause.message:'もう一度お試しください。');
+    } finally { picking.current=false;setBusy(false); }
   }
 
   async function send() {
-    if (locked || (!body.trim() && !photo) || mutation.current.pending) return;
+    if (locked || (!body.trim() && !photo) || mutation.current.pending || picking.current) return;
     mutation.current = { pending: true, revision: mutation.current.revision + 1 };
     setBusy(true);
     setError('');
@@ -123,7 +131,7 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
     Alert.alert('このメッセージを削除しますか？', '削除すると元に戻せません。相手の画面からも消えます。', [
       { text: 'やめる', style: 'cancel' },
       { text: '削除する', style: 'destructive', onPress: async () => {
-        if (mutation.current.pending) return;
+        if (mutation.current.pending || picking.current) return;
         mutation.current = { pending: true, revision: mutation.current.revision + 1 };
         setBusy(true);
         setError('');
@@ -213,9 +221,9 @@ function Conversation({ chat, threadKey, name }: { chat: string; threadKey?: str
         </ScrollView>
         {!locked && (
           <View style={styles.composer}>
-            {!!photo && <View style={styles.draft}><Image source={{ uri: photo }} style={styles.draftImage} alt="" /><Pressable onPress={() => setPhoto('')}><Text style={styles.delete}>×</Text></Pressable></View>}
+            {!!photo && <View style={styles.draft}><Image source={{ uri: photo }} style={styles.draftImage} alt="" /><Pressable disabled={busy} onPress={() => setPhoto('')}><Text style={styles.delete}>×</Text></Pressable></View>}
             <ComposerRow body={body} partner={partner} onChangeText={setBody}
-              onPickPhoto={pickPhoto} onSend={send} sendDisabled={busy || (!body.trim() && !photo)} />
+              onPickPhoto={pickPhoto} onSend={send} busy={busy} sendDisabled={busy || (!body.trim() && !photo)} />
             <Text style={styles.count}>{body.length}/1000　画像は{IMAGE_DAYS}日で消えます</Text>
           </View>
         )}
@@ -231,9 +239,9 @@ function ThreadSafeArea({ children, style }: { children: React.ReactNode; style?
   return <View style={[styles.safe, style, { paddingTop: top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>{children}</View>;
 }
 
-function ComposerRow({ body, partner, onChangeText, onPickPhoto, onSend, sendDisabled }: {
+function ComposerRow({ body, partner, onChangeText, onPickPhoto, onSend, busy, sendDisabled }: {
   body: string; partner: string; onChangeText: (value: string) => void;
-  onPickPhoto: () => void; onSend: () => void; sendDisabled: boolean;
+  onPickPhoto: () => void; onSend: () => void; busy: boolean; sendDisabled: boolean;
 }) {
   const { fontScale } = useWindowDimensions();
   const [measuredHeight, setMeasuredHeight] = useState(0);
@@ -244,7 +252,7 @@ function ComposerRow({ body, partner, onChangeText, onPickPhoto, onSend, sendDis
 
   return (
     <View style={[styles.bar, { height }]}>
-      <Pressable style={styles.pick} onPress={onPickPhoto} accessibilityRole="button" accessibilityLabel="画像を追加">
+      <Pressable style={styles.pick} disabled={busy} onPress={onPickPhoto} accessibilityRole="button" accessibilityLabel="画像を追加">
         <Text style={styles.pickPlus}>＋</Text>
       </Pressable>
       <View style={styles.inputBox}>
@@ -253,7 +261,7 @@ function ComposerRow({ body, partner, onChangeText, onPickPhoto, onSend, sendDis
           onLayout={(event) => setMeasuredHeight(Math.ceil(event.nativeEvent.layout.height))}
         >{measureText}</Text>
         <TextInput accessibilityLabel="メッセージ" value={body} onChangeText={onChangeText} placeholder={placeholder}
-          placeholderTextColor="#8A97AB" multiline scrollEnabled maxLength={1000}
+          editable={!busy} placeholderTextColor="#8A97AB" multiline scrollEnabled maxLength={1000}
           style={[styles.inputText, styles.input, { height: Math.min(height - 6, Math.max(line, measuredHeight) + 2) }]} />
       </View>
       <Pressable style={[styles.send, sendDisabled && styles.sendDisabled]} onPress={onSend} disabled={sendDisabled}

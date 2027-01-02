@@ -11,6 +11,9 @@ import { socialApi } from '@/lib/social';
 
 export default function SocialEditScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  return <SocialEditor key={id??'new'} id={id}/>;
+}
+function SocialEditor({id}:{id?:string}) {
   const [title,setTitle] = useState('');
   const [body,setBody] = useState('');
   const [visibility,setVisibility] = useState<'members'|'public'>('members');
@@ -31,12 +34,15 @@ export default function SocialEditScreen() {
     return () => { alive = false; };
   }, [id]);
   const pick = async () => {
+    if(guard.current)return;
+    guard.current=true;setBusy(true);
     try {
       const chosen = await ImagePicker.launchImageLibraryAsync({ mediaTypes:['images'],quality:1 });
       if (chosen.canceled || !chosen.assets[0]) return;
-      const normalized = await ImageManipulator.manipulateAsync(chosen.assets[0].uri,[{resize:{width:1400}}],{compress:0.82,format:ImageManipulator.SaveFormat.JPEG});
+      const normalized = await ImageManipulator.manipulateAsync(chosen.assets[0].uri,[{resize:{width:Math.min(1400,chosen.assets[0].width)}}],{compress:0.82,format:ImageManipulator.SaveFormat.JPEG});
       setLocal(normalized.uri);
     } catch(e) { Alert.alert('写真を選べませんでした', e instanceof Error ? e.message : ''); }
+    finally {guard.current=false;setBusy(false);}
   };
   async function save(status: 'draft' | 'published') {
     if (guard.current || (status === 'published' && (!title.trim() || !body.trim()))) return;

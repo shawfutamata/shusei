@@ -30,7 +30,7 @@ import { messagePinStorageKey, orderMessageThreads, readMessagePins, toggleMessa
 import { budgetBandLabel, budgetBands } from './budget-options';
 import { UNLIMITED, can, plans, type BillingCycle, type Feature, type Plan } from './entitlements';
 import { feedbackCategories } from './feedback-options';
-import { requestPostingRule, requestReportReasons } from './request-policy';
+import { requestReportReasons } from './request-policy';
 import { adsFreeNow, campaignRunning, campaignUntilLabel, freeCampaign } from './campaign';
 import { gachaDateLabel } from './gacha';
 import type { GachaView } from './gacha-view';
@@ -394,6 +394,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [profileFocus, setProfileFocus] = useState('');
   /** お支払いの情報を読み込めなかったか。「準備中」と混ぜないための印。 */
   const [referralFailed, setReferralFailed] = useState(false);
+  const [referralRetry, setReferralRetry] = useState(0);
+  const [referralPending, setReferralPending] = useState(true);
   /** 中身を見せていない（＝プランが足りない）届いたオファーの数。 */
   const [lockedIntros, setLockedIntros] = useState(0);
   /** プランの案内は1回で足りる。開くたびに出すと、ただの邪魔になる。 */
@@ -512,7 +514,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [surveyIndustryGroup, setSurveyIndustryGroup] = useState('IT・システム');
   const [reportSent, setReportSent] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
-  const [referral, setReferral] = useState<(ReferralSummary & { url: string; billing?: { ready: boolean; yearly: boolean; hasCustomer: boolean; cycle: BillingCycle; creditedYen: number; creditPerReferralYen: number } }) | null>(null);
+  const [referral, setReferral] = useState<(ReferralSummary & { url: string; degraded?: boolean; billing?: { ready: boolean; yearly: boolean; hasCustomer: boolean; cycle: BillingCycle; creditedYen: number; creditPerReferralYen: number } }) | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [adInfo, setAdInfo] = useState<AdOffer | null>(null);
   const [editingAd, setEditingAd] = useState('');
@@ -915,19 +917,16 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   //
   // この応答は資格の判定（DBの書き込み）とStripeへの問い合わせを含むので
   // 遅い。だから ref で押さえて、1回だけにしている。
-  const referralLoading = useRef(false);
+  const referralAvailable=!!referral&&!referral.degraded&&!!referral.code&&!!referral.url&&!referralFailed&&!referralPending;
   useEffect(() => {
-    if (referralLoading.current) return;
-    referralLoading.current = true;
-    fetch('/api/referral').then((response) => response.ok ? response.json() : null)
-      .then((data) => {
-        // 「まだ読んでいない」と「読めなかった」を区別する。どちらも referral が
-        // 空なので、区別しないと申し込みボタンが消えた理由が誰にも分からない。
-        if (data) setReferral(data as ReferralSummary & { url: string });
-        else setReferralFailed(true);
-      })
-      .catch(() => setReferralFailed(true));
-  }, []);
+    const controller=new AbortController();
+    fetch('/api/referral',{signal:controller.signal,cache:'no-store'}).then(response=>response.ok?response.json():null)
+      .then(data=>{if(controller.signal.aborted)return;if(data&&typeof data==='object'){setReferral(data as NonNullable<typeof referral>);setReferralFailed(false)}else setReferralFailed(true)})
+      .catch(()=>{if(!controller.signal.aborted)setReferralFailed(true)})
+      .finally(()=>{if(!controller.signal.aborted)setReferralPending(false)});
+    return()=>controller.abort();
+  }, [referralRetry]);
+  function retryReferral(){if(referralPending)return;setReferralPending(true);setReferralFailed(false);setReferralRetry(n=>n+1)}
 
   // 出稿枠はWebだけの機能。下のメニューからいつでも開けるので、タブに関係なく読む。
   // ガチャは開いた時点で一度だけ読む。期間外なら open:false が返るだけで、
@@ -2159,7 +2158,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const mypageTiles = [
     { key: 'offers', icon: <OfferIcon className="mypage-glyph" />, label: 'オファー', badge: 0, note: '', go: () => goTab('offers') },
     { key: 'posts', icon: <PostsIcon className="mypage-glyph" />, label: '自分の投稿', badge: 0, note: '', go: () => goTab('posts') },
-    { key: 'blogs', icon: <PostsIcon className="mypage-glyph" />, label: '活動ブログ', badge: 0, note: '下書き・投稿管理', go: () => openSocial({kind:'mine'}) },
+    { key: 'blogs', icon: <FeedNavIcon />, label: '活動ブログ', badge: 0, note: '下書き・投稿管理', go: () => openSocial({kind:'mine'}) },
   ];
 
   // 出しすぎない歯止め。枠を押さえるときは日ごとに3件までしか通さないので
@@ -2345,7 +2344,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }
 
   async function copyInviteLink() {
-    if (!referral) return;
+    if (!referral || !referralAvailable) return;
     try {
       await navigator.clipboard.writeText(referral.url);
       setInviteCopied(true);
@@ -2379,7 +2378,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   }
 
   function renderMemberProfile(profile:MemberProfile|null,loading:boolean,tab:'overview'|'blog',setTab:(value:'overview'|'blog')=>void){
-    return loading || !profile ? <p className="member-loading">読み込んでいます…</p> : <div className="member-page member-social-profile" style={{'--profile-accent':themeColor(profile.design?.theme??defaultProfileDesign.theme)} as CSSProperties}><ProfileDesignBackdrop design={profile.design}/><section className="member-social-card"><div className="member-head"><Avatar src={profile.avatarUrl} name={profile.displayName} className="member-avatar" /><div className="member-head-identity"><div className="member-identity-top"><b>{profile.displayName}</b><div className="member-head-actions">{!!profile.facebookUrl&&<FacebookLink url={profile.facebookUrl} name={profile.displayName} iconOnly/>}{profile.id===stats.memberId&&<button className="profile-own-settings" type="button" aria-label="設定" onClick={()=>goTab('settings')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"/></svg></button>}</div></div><small className="member-company-name">{profile.company||'会社名なし'}</small>{profile.id===stats.memberId&&<span className="member-plan-badge">{membershipLabel(stats.contractedPlan,stats.adminPlan)}</span>}</div></div>
+    return loading || !profile ? <p className="member-loading">読み込んでいます…</p> : <div className={`member-page member-social-profile facebook-profile ${profile.id===stats.memberId?"is-own":"is-other"}`} style={{'--profile-accent':themeColor(profile.design?.theme??defaultProfileDesign.theme)} as CSSProperties}><div className="member-profile-cover"><ProfileDesignBackdrop design={profile.design}/></div><section className="member-social-card"><div className="member-head"><Avatar src={profile.avatarUrl} name={profile.displayName} className="member-avatar" /><div className="member-head-identity"><div className="member-identity-top"><b>{profile.displayName}</b><div className="member-head-actions">{!!profile.facebookUrl&&<FacebookLink url={profile.facebookUrl} name={profile.displayName} iconOnly/>}{profile.id===stats.memberId&&<button className="profile-own-settings" type="button" aria-label="設定" onClick={()=>goTab('settings')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"/></svg></button>}</div></div><small className="member-company-name">{profile.company||'会社名なし'}</small>{profile.id===stats.memberId&&<span className="member-plan-badge">{membershipLabel(stats.contractedPlan,stats.adminPlan)}</span>}</div></div>
           {/* 本人が書いたものをそのまま出す。改行も残す（段落で書く人がいる）。 */}
           {!!profile.companyPr && <p className="member-pr">{profile.companyPr}</p>}
           <div className="member-social-counts"><div><b>{profile.followingCount??0}</b><small>フォロー中</small></div><div><b>{profile.followerCount??0}</b><small>フォロワー</small></div><div><b>{profile.postCount??0}</b><small>投稿</small></div></div>
@@ -2761,7 +2760,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       </section> : activeTab === 'invite' ? <section className="profile-page" aria-labelledby="invite-title">
         <button type="button" className="page-back" onClick={() => goTab('settings')} aria-label="戻る">‹</button>
         <header className="profile-page-heading"><p>INVITE</p><h1 id="invite-title">仲間を招待する</h1><span>招待リンクを使って仕事仲間とのつながりを広げましょう。</span></header>
-        {referral && <section className="invite-card" aria-label="仲間を招待する">
+        {!referralAvailable&&<section className="invite-card">{referralPending?<p role="status">招待情報を読み込んでいます…</p>:<><p role="alert">招待情報を読み込めませんでした。</p><button type="button" className="submit-button" onClick={retryReferral}>再読み込み</button></>}</section>}
+        {referralAvailable && referral && <section className="invite-card" aria-label="仲間を招待する">
           <div className="invite-heading"><p>INVITE</p><h2>仲間を招待する</h2><span>{referral.freeMonths
             ? <>あなたの招待リンクから入会して{referral.qualifyDays}日続いた方1人につき、{stats.contractedPlan !== 'free' ? '会費が1ヶ月無料になります' : '有料会員特典が1ヶ月使えます'}（合計{referral.capTotal}ヶ月まで）。</>
             : <>招待リンクから入会した方の人数を確認できます。</>}</span></div>
@@ -3054,19 +3054,19 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
 
       {modal === 'request' && !canPostRequest && !editingRequest && <Modal title="今月分の投稿は完了しています" lead={`${planCatalog[stats.plan].name}プランで投稿できる案件は月${stats.requestLimit}件までです。`} onClose={() => setModal(null)}><div className="quota-block"><p>来月になるとまた投稿できます。今すぐ続けて投稿したい場合は、設定のプラン欄から有料会員特典へお切り替えください。何件でも投稿できるようになります。</p>{referral?.freeMonths && <p>仲間を1人招待して{referral.qualifyDays}日続けてご利用いただくと、有料会員特典を1ヶ月お試しいただけます。プロフィールの「仲間を招待」から招待リンクをお送りください。</p>}<button className="submit-button" onClick={() => { setModal(null); showMyPage(); }}>プロフィールを開く</button></div></Modal>}
 
-      {modal === 'request' && (canPostRequest || editingRequest) && <Modal title={editingRequest ? '案件を編集' : 'こんな人を探しています'} lead={editingRequest ? '直したいところを書き替えて、保存してください。' : 'ひとことで大丈夫です。「〇〇できる方いませんか」だけでも出せます。'} onClose={closeRequestModal}><form className="form" key={editingRequest?.id ?? `new-${requestDraftId || meetingDraft}`} onSubmit={submitRequest}><fieldset className="request-purpose" style={{ padding: 12, borderRadius: 12, minWidth: 0 }}><legend>投稿の種類</legend>{categoryGuide.map((item) => <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', minHeight: 44 }}><input type="radio" name="intent" required value={item.key} defaultChecked={editingRequest ? workIntentFor(editingRequest.workIntent) === item.key : String(requestDraftPayload?.intent ?? '') === item.key} style={{ width: 18, height: 18, minHeight: 18, flex: '0 0 auto', margin: 0 }} /><span><b>{item.formLabel}</b><small style={{display: 'block'}}>{item.summary}</small></span></label>)}</fieldset><label>タイトル<input name="title" required maxLength={90} placeholder="例：採用に強い動画制作会社" defaultValue={editingRequest?.title ?? String(requestDraftPayload?.title ?? meetingDraft).slice(0,90)} /></label><p className="request-policy-note"><b>投稿ルール</b>{requestPostingRule}</p>{/* **ここから下は任意。** 良い投稿の条件ではあるが、投稿がある条件では
+      {modal === 'request' && (canPostRequest || editingRequest) && <Modal title={editingRequest ? '案件を編集' : 'こんな人を探しています'} lead={editingRequest ? '直したいところを書き替えて、保存してください。' : ''} onClose={closeRequestModal}><form className="form" key={editingRequest?.id ?? `new-${requestDraftId || meetingDraft}`} onSubmit={submitRequest}><fieldset className="request-purpose" style={{ padding: 12, borderRadius: 12, minWidth: 0 }}><legend>投稿の種類</legend>{categoryGuide.map((item) => <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', minHeight: 44 }}><input type="radio" name="intent" required value={item.key} defaultChecked={editingRequest ? workIntentFor(editingRequest.workIntent) === item.key : String(requestDraftPayload?.intent ?? '') === item.key} style={{ width: 18, height: 18, minHeight: 18, flex: '0 0 auto', margin: 0 }} /><span><b>{item.formLabel}</b><small style={{display: 'block'}}>{item.summary}</small></span></label>)}</fieldset><label>タイトル<input name="title" required maxLength={90} placeholder="例：採用に強い動画制作会社" defaultValue={editingRequest?.title ?? String(requestDraftPayload?.title ?? meetingDraft).slice(0,90)} /></label>{/* **ここから下は任意。** 良い投稿の条件ではあるが、投稿がある条件では
           ない。予算も期限もまだ決まっていないから探しているので、決めさせない。
           書きたい人だけが開く（直すときは開いた状態で出す）。 */}
         <button type="button" className={`request-more${requestDetail ? ' is-open' : ''}`} aria-expanded={requestDetail} onClick={() => setRequestDetail((open) => !open)}>
-          <b>詳しく書く</b><small>業種・予算・期限・写真　どれも任意です</small><i>{requestDetail ? '閉じる' : '開く'}</i>
+          <b>詳しく書く</b><small>業種・予算・期限・写真</small><i>{requestDetail ? '閉じる' : '開く'}</i>
         </button>
         <div className="request-detail" hidden={!requestDetail}>
-        <label>詳しい内容 <small>任意</small>{descriptionLimit(stats.level) > 600 && <small className="req">最大20,000文字</small>}<textarea name="description" maxLength={Math.max(descriptionLimit(stats.level),editingRequest?.description.length??0)} rows={4} placeholder="どんな課題があり、どんな人をオファーしてほしいか" defaultValue={editingRequest?.description ?? String(requestDraftPayload?.description ?? meetingDraft)} /></label><IndustryPicker legend="関連する業種" note="任意・3個まで。選ぶとその業種の会員にお知らせが届きます" description="大分類を切り替えると、別のジャンルからも選べます。選んだ業種は切り替えても残ります。" selected={requestIndustries} activeGroup={requestIndustryGroup} onGroupChange={setRequestIndustryGroup} onToggle={(industry) => toggleIndustry(industry, requestIndustries, setRequestIndustries, 3)} /><RequestKeywordField selected={requestKeywords} draft={requestKeywordDraft} error={requestKeywordError} onDraft={(value) => { setRequestKeywordDraft(value); setRequestKeywordError(''); }} onAdd={(value) => { const result = addRequestKeywords(requestKeywords, value ?? requestKeywordDraft); setRequestKeywords(result.next); setRequestKeywordError(result.error); if (!result.error) setRequestKeywordDraft(''); }} onRemove={(value) => setRequestKeywords((current) => current.filter((item) => item !== value))} /><label>予算 <small>任意・選ばないと「応相談」</small><select name="budgetBand" defaultValue={editingRequest?.budgetBand ?? String(requestDraftPayload?.budgetBand ?? '')}><option value="">選ばない（応相談）</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>予算のくわしい書き方 <small>任意</small><input name="budgetLabel" maxLength={60} placeholder="例：月額20〜40万円／初回は50万円まで" defaultValue={editingRequest?.budgetLabel ?? String(requestDraftPayload?.budgetLabel ?? '')} /></label><label>希望エリア <small>任意</small><select name="area" defaultValue={editingRequest?.area ?? String(requestDraftPayload?.area ?? '')}><option value="">指定しない</option>{requestAreaOptions.map((area) => <option value={area} key={area}>{area}</option>)}</select></label><label>募集期限 <small>任意・決めないと期限なし。期限を過ぎても投稿は残り、募集終了になります</small><input name="deadline" type="date" min="2026-08-27" defaultValue={editingRequest && !isUnlimitedListingDeadline(editingRequest.deadline) ? editingRequest.deadline : (typeof requestDraftPayload?.deadline === 'string' && !isUnlimitedListingDeadline(requestDraftPayload.deadline) ? requestDraftPayload.deadline : '')} /></label>{editingRequest && <label>募集状況<select name="status" defaultValue={editingRequest.status}><option value="open">募集中</option><option value="closed">募集を終了する</option></select></label>}{/* 写真と動画の枠は、**使えない人にも見せておく**。隠してしまうと
+        <label>詳しい内容 <textarea name="description" maxLength={Math.max(descriptionLimit(stats.level),editingRequest?.description.length??0)} rows={4} placeholder="どんな課題があり、どんな人をオファーしてほしいか" defaultValue={editingRequest?.description ?? String(requestDraftPayload?.description ?? meetingDraft)} /></label><IndustryPicker legend="関連する業種" note="3個まで。選ぶとその業種の会員にお知らせが届きます" description="大分類を切り替えると、別のジャンルからも選べます。選んだ業種は切り替えても残ります。" selected={requestIndustries} activeGroup={requestIndustryGroup} onGroupChange={setRequestIndustryGroup} onToggle={(industry) => toggleIndustry(industry, requestIndustries, setRequestIndustries, 3)} /><RequestKeywordField selected={requestKeywords} draft={requestKeywordDraft} error={requestKeywordError} onDraft={(value) => { setRequestKeywordDraft(value); setRequestKeywordError(''); }} onAdd={(value) => { const result = addRequestKeywords(requestKeywords, value ?? requestKeywordDraft); setRequestKeywords(result.next); setRequestKeywordError(result.error); if (!result.error) setRequestKeywordDraft(''); }} onRemove={(value) => setRequestKeywords((current) => current.filter((item) => item !== value))} /><label>予算 <small>選ばないと「応相談」</small><select name="budgetBand" defaultValue={editingRequest?.budgetBand ?? String(requestDraftPayload?.budgetBand ?? '')}><option value="">選ばない（応相談）</option>{Object.entries(budgetBands).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>予算のくわしい書き方 <input name="budgetLabel" maxLength={60} placeholder="例：月額20〜40万円／初回は50万円まで" defaultValue={editingRequest?.budgetLabel ?? String(requestDraftPayload?.budgetLabel ?? '')} /></label><label>希望エリア <select name="area" defaultValue={editingRequest?.area ?? String(requestDraftPayload?.area ?? '')}><option value="">指定しない</option>{requestAreaOptions.map((area) => <option value={area} key={area}>{area}</option>)}</select></label><label>募集期限 <small>決めないと期限なし。期限を過ぎても投稿は残り、募集終了になります</small><input name="deadline" type="date" min="2026-08-27" defaultValue={editingRequest && !isUnlimitedListingDeadline(editingRequest.deadline) ? editingRequest.deadline : (typeof requestDraftPayload?.deadline === 'string' && !isUnlimitedListingDeadline(requestDraftPayload.deadline) ? requestDraftPayload.deadline : '')} /></label>{editingRequest && <label>募集状況<select name="status" defaultValue={editingRequest.status}><option value="open">募集中</option><option value="closed">募集を終了する</option></select></label>}{/* 写真と動画の枠は、**使えない人にも見せておく**。隠してしまうと
           「そんな機能がある」ことに気づかないので、上のランクへ上がる理由が
           伝わらない。掲示板の絞り込みと同じで、鍵の札を出して押せなくする。 */}
-        <div className="request-photos"><p><b>写真を付ける <em>任意</em></b><small>{photoLimit(stats.level) > 1 ? `写真は${photoLimit(stats.level)}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります'}<br />
+        <div className="request-photos"><p><b>写真を付ける</b><small>{photoLimit(stats.level) > 1 ? `写真は${photoLimit(stats.level)}枚まで付けられます` : '現場や商品の写真があると、一覧で見つけてもらいやすくなります'}<br />
             {/* 一覧のサムネイルは 3:2 の枠。**同じ形なら、切れも余白も出ない。** */}
-            横長（3:2）を推奨します。1200×800ピクセルなどが、一覧にそのまま収まります。</small></p><div className="request-photo-grid">{requestPhotoPreviews.map((preview, index) => <span key={preview} className="request-photo-item"><img src={preview} alt={`添付する写真 ${index + 1}枚目`} /><button type="button" onClick={() => removeRequestPhoto(index)} aria-label={`${index + 1}枚目を削除`}>×</button></span>)}{requestPhotos.length < photoLimit(stats.level) && <label className="request-photo-add"><input name="photo" type="file" accept="image/*" multiple={photoLimit(stats.level) > 1} onChange={chooseRequestPhoto} /><b>＋</b><small>{requestPhotos.length ? 'もう1枚' : '写真を選ぶ'}</small></label>}{photoLimit(stats.level) < PHOTO_LIMIT_TOP && Array.from({ length: PHOTO_LIMIT_TOP - photoLimit(stats.level) }, (_, index) => <span className="request-photo-add is-locked" key={`locked-${index}`} aria-hidden="true"><b>＋</b><small>有料会員特典</small></span>)}</div>{photoLimit(stats.level) < PHOTO_LIMIT_TOP && <p className="request-locked-note"><em>有料会員特典</em>写真を{PHOTO_LIMIT_TOP}枚まで付けられます。設定の会員プラン・特典で確認できます。</p>}</div><div className={canPostVideo(stats.level) ? 'request-video' : 'request-video is-locked'}><p><b>動画を付ける <em>任意</em></b><small>{VIDEO_MAX_SECONDS}秒まで。選ぶと端末の中で自動的に小さくします。</small></p>
+            横長（3:2）を推奨します。1200×800ピクセルなどが、一覧にそのまま収まります。</small></p><div className="request-photo-grid">{requestPhotoPreviews.map((preview, index) => <span key={preview} className="request-photo-item"><img src={preview} alt={`添付する写真 ${index + 1}枚目`} /><button type="button" onClick={() => removeRequestPhoto(index)} aria-label={`${index + 1}枚目を削除`}>×</button></span>)}{requestPhotos.length < photoLimit(stats.level) && <label className="request-photo-add"><input name="photo" type="file" accept="image/*" multiple={photoLimit(stats.level) > 1} onChange={chooseRequestPhoto} /><b>＋</b><small>{requestPhotos.length ? 'もう1枚' : '写真を選ぶ'}</small></label>}{photoLimit(stats.level) < PHOTO_LIMIT_TOP && Array.from({ length: PHOTO_LIMIT_TOP - photoLimit(stats.level) }, (_, index) => <span className="request-photo-add is-locked" key={`locked-${index}`} aria-hidden="true"><b>＋</b><small>有料会員特典</small></span>)}</div>{photoLimit(stats.level) < PHOTO_LIMIT_TOP && <p className="request-locked-note"><em>有料会員特典</em>写真を{PHOTO_LIMIT_TOP}枚まで付けられます。設定の会員プラン・特典で確認できます。</p>}</div><div className={canPostVideo(stats.level) ? 'request-video' : 'request-video is-locked'}><p><b>動画を付ける</b><small>{VIDEO_MAX_SECONDS}秒まで。選ぶと端末の中で自動的に小さくします。</small></p>
         {!canPostVideo(stats.level)
           ? <><span className="request-video-add is-locked" aria-hidden="true"><b>＋</b><small>有料会員特典</small></span>
             <p className="request-locked-note"><em>有料会員特典</em>案件に短い動画を付けられます。設定の会員プラン・特典で確認できます。</p></>
@@ -4137,7 +4137,7 @@ function MessageActionMenu({title,onClose,children}:{title:string;onClose:()=>vo
 
 function Modal({ title, lead, onClose, children, full = false, iconOnly = false, action, identity }: { title: React.ReactNode; lead: string; onClose: () => void; children: React.ReactNode; full?: boolean; iconOnly?: boolean; action?: React.ReactNode; identity?: React.ReactNode }) {
   const compact = iconOnly || !!identity;
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><section className={`modal${full ? ' is-full' : ''}${compact ? ' is-icon-only' : ''}${identity ? ' is-chat' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-top"><button className="modal-back" onClick={onClose} aria-label={compact ? '戻る' : '閉じる'}>‹</button>{identity}{action}</div><div className="modal-scroll">{compact ? <h2 id="modal-title" className="visually-hidden">{title}</h2> : <><h2 id="modal-title">{title}</h2><p className="modal-lead">{lead}</p></>}{children}</div></section></div>;
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}><section className={`modal${full ? ' is-full' : ''}${compact ? ' is-icon-only' : ''}${identity ? ' is-chat' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-top"><button className="modal-back" onClick={onClose} aria-label={compact ? '戻る' : '閉じる'}>‹</button>{identity}{action}</div><div className="modal-scroll">{compact ? <h2 id="modal-title" className="visually-hidden">{title}</h2> : <><h2 id="modal-title">{title}</h2>{lead&&<p className="modal-lead">{lead}</p>}</>}{children}</div></section></div>;
 }
 function Avatar({ src, name, className }: { src: string; name: string; className: string }) { return <span className={className}>{src ? <img src={src} alt={`${name}さんの顔写真`} /> : <span>{name.slice(0, 1)}</span>}</span>; }
 function ThreadIdentity({ thread }: { thread: MessageThread }) {
