@@ -3,16 +3,18 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const React=require('react'),RN=require('react-native-web'),{renderToStaticMarkup}=require('react-dom/server');
 const root=path.resolve(__dirname,'..'),src=path.join(root,'src');
 const read=(file)=>fs.readFileSync(path.join(src,file),'utf8');
-let state,personId='owner',isMemberRender=false,fixtureProfile;
+let state,personId='owner',isMemberRender=false,fixtureProfile,isMessageRender=false;
 const h=React.createElement;
 const empty=()=>null,noop=()=>{},fail=()=>{throw Error('offline test: unexpected network call');};
 const routing={router:{push:noop,replace:noop,back:noop,canGoBack:()=>true},useFocusEffect:noop,useLocalSearchParams:()=>({id:personId})};
-const fakeBoard=()=>({stats:state,requests:[],favoriteIds:[],dashboardHref:'',preferences:null,preferencesError:'',refresh:fail});
+const fakeBoard=()=>({stats:state,requests:[],favoriteIds:[],dashboardHref:'',preferences:null,preferencesError:'',refresh:fail,refreshIfStale:fail,threads:isMessageRender?[{key:'dm:fixture-member',kind:'dm',chatId:'dm:fixture-member',partnerId:'fixture-member',partnerName:'架空の相手',partnerCompany:'架空会社',lastBody:'架空の会話本文',lastAt:'2027-01-02T00:00:00Z',unread:1,locked:false,title:''}]:[]});
 const icons={Ionicons:({name,size=20,color='#1478d6'})=>h(RN.Text,{style:{fontSize:size,color},'aria-hidden':true},name==='chevron-back'?'‹':name==='chevron-forward'?'›':name==='settings-outline'?'⚙':'◇')};
-const mockNative={...RN,useWindowDimensions:()=>({width:390,height:844,fontScale:1,scale:1}),Platform:{...RN.Platform,OS:'ios'}};
+const mockNative={...RN,RefreshControl:({children})=>children??null,useWindowDimensions:()=>({width:390,height:844,fontScale:1,scale:1}),Platform:{...RN.Platform,OS:'ios'}};
 const mockReact={...React,useState:initial=>React.useState(isMemberRender&&initial===null?fixtureProfile:initial)};
+const mockGesture={};for(const key of ['enabled','activeOffsetX','failOffsetY','onStart','onUpdate','onEnd','onFinalize'])mockGesture[key]=()=>mockGesture;
 const mockModules={
  'react':mockReact,'react/jsx-runtime':require('react/jsx-runtime'),'react-native':mockNative,
+ 'expo-secure-store':{getItemAsync:fail,setItemAsync:fail},'react-native-gesture-handler':{Gesture:{Pan:()=>mockGesture},GestureDetector:({children})=>children,GestureHandlerRootView:RN.View},'react-native-reanimated':{default:{View:RN.View},__esModule:true,cancelAnimation:noop,Easing:{cubic:noop,out:()=>noop},ReduceMotion:{System:0},runOnJS:f=>f,useAnimatedStyle:f=>f(),useSharedValue:value=>({get:()=>value,set:noop}),withTiming:v=>v},
  'expo-router':routing,'@expo/vector-icons':icons,'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:0,bottom:0,left:0,right:0})},
  'expo-image':{Image:empty},'expo-web-browser':{openBrowserAsync:fail},'expo-clipboard':{setStringAsync:fail},
  '@/lib/board-store':{useBoard:fakeBoard},'@/lib/auth':{useAuth:()=>({user:{userId:'owner',email:'fixture@example.test'},membership:{canUseApp:true},loading:false})},
@@ -97,8 +99,10 @@ for(const id of ['owner','other']){
  assert.ok(!/ランク|ステータスカード|SILVER|GOLD|PLATINUM|DIAMOND/.test(html));
  if(id==='owner')assert.match(html,/無料会員/);else assert.ok(!/無料会員|有料会員/.test(html));
  assert.match(html,/ブログ/);
- if(id==='owner'){assert.match(html,/会員メニュー/);assert.match(html,/設定/);assert.match(html,/仲間を招待/);}
- else{assert.ok(!/会員メニュー|aria-label="設定"|仲間を招待/.test(html));assert.match(html,/フォローする/);assert.match(html,/メッセージ/);}
+ assert.ok(!/事業情報・その他/.test(html));if(id==='owner'){assert.ok(!/通報・ブロック/.test(html));assert.match(html,/会員メニュー/);assert.match(html,/設定/);assert.match(html,/仲間を招待/);}
+ else{assert.match(html,/通報・ブロック/);assert.ok(!/会員メニュー|aria-label="設定"|仲間を招待/.test(html));assert.match(html,/フォローする/);assert.match(html,/メッセージ/);}
  persist('profile-'+id,html);
 }
 console.log('PASS native membership: 7 contract/temporary/legacy branches, benefit availability, plan/settings/profile render and privacy, no billing CTA or obsolete rank UI');
+
+const Messages=evaluate('app/(tabs)/messages.tsx').default;isMessageRender=true;const dm=renderToStaticMarkup(h(Messages));isMessageRender=false;assert.match(dm,/メッセージを検索/);assert.match(dm,/未読/);assert.match(dm,/すべて/);assert.match(dm,/架空の会話本文/);assert.match(dm,/架空の相手さんとの会話/);assert.ok(!/新規メッセージ|create-outline/.test(dm));persist('messages-no-new-button',dm);console.log('PASS native messages: new entry hidden, existing message, search and unread controls retained');

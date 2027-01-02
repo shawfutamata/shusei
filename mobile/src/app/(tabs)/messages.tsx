@@ -111,7 +111,7 @@ export default function MessagesScreen() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <Screen floatingAction header white refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />}>
-        <View style={styles.heading}><Text style={styles.headingTitle}>メッセージ</Text><Pressable accessibilityRole="button" accessibilityLabel="新規メッセージ" onPress={()=>router.push({pathname:'/search',params:{mode:'members'}})} style={styles.new}><Ionicons name="create-outline" size={23} color={AppColors.blueDark}/><Text style={styles.moreText}>新規</Text></Pressable></View>
+        <View style={styles.heading}><Text style={styles.headingTitle}>メッセージ</Text></View>
         <View style={styles.search}><Ionicons name="search" size={18} color={AppColors.muted}/><TextInput accessibilityLabel="メッセージを検索" placeholder="名前・会社名・メッセージを検索" value={query} onChangeText={setQuery} style={styles.searchInput}/></View><View style={{flexDirection:'row',gap:7,marginTop:12,marginBottom:8}}>{[false,true].map(v=><Pressable key={String(v)} style={[styles.filter,unreadOnly===v&&styles.filterOn]} onPress={()=>setUnreadOnly(v)} accessibilityRole="button" accessibilityState={{selected:unreadOnly===v}}><Text style={styles.moreText}>{v?'未読':'すべて'}</Text></Pressable>)}</View>
         {!!message && <Text style={styles.status} accessibilityLiveRegion="polite">{message}</Text>}
         {failedStorageKey && failedStorageKey === storageKey ? <Pressable style={styles.retry} accessibilityRole="button" onPress={() => setReadAgain((value) => value + 1)}><Text style={styles.status}>固定状態を読み込めませんでした。再試行</Text></Pressable> : null}
@@ -272,7 +272,7 @@ function MessageSwipeRow({ thread, pinned, pinEnabled, busy, onClaim, onClosed, 
 
 const styles = StyleSheet.create({
   root: { flex: 1,backgroundColor:'#fff' },
-  heading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},headingTitle:{fontSize:24,fontWeight:'900',color:AppColors.ink},new:{flexDirection:'row',alignItems:'center',gap:3,padding:7},search:{flexDirection:'row',alignItems:'center',gap:7,backgroundColor:'#f2f4f7',borderRadius:12,paddingHorizontal:10,minHeight:42},searchInput:{flex:1,minWidth:0,color:AppColors.ink,fontSize:13},filter:{borderWidth:1,borderColor:AppColors.line,borderRadius:22,paddingHorizontal:14,paddingVertical:7,backgroundColor:'#fff'},filterOn:{backgroundColor:'#e7eff9',borderColor:'#e7eff9'},unreadText:{fontWeight:'900',color:AppColors.ink},
+  heading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},headingTitle:{fontSize:24,fontWeight:'900',color:AppColors.ink},search:{flexDirection:'row',alignItems:'center',gap:7,backgroundColor:'#f2f4f7',borderRadius:12,paddingHorizontal:10,minHeight:42},searchInput:{flex:1,minWidth:0,color:AppColors.ink,fontSize:13},filter:{borderWidth:1,borderColor:AppColors.line,borderRadius:22,paddingHorizontal:14,paddingVertical:7,backgroundColor:'#fff'},filterOn:{backgroundColor:'#e7eff9',borderColor:'#e7eff9'},unreadText:{fontWeight:'900',color:AppColors.ink},
   lead: { color: '#4A5C76', fontSize: 14, lineHeight: 22 },
   status: { color: AppColors.blueDark, fontSize: 13, lineHeight: 19 },
   retry: { minHeight: 44, justifyContent: 'center' },
