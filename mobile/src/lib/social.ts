@@ -24,13 +24,13 @@ type Action =
 const path = '/api/social/posts';
 export const socialApi = {
   list: ({ scope = 'all', authorId, q, cursor }: { scope?: SocialScope; authorId?: string; q?: string; cursor?: string } = {}, signal?: AbortSignal) => {
-    const query = new URLSearchParams({ scope, limit: '20',stamps:'1' });
+    const query = new URLSearchParams({ scope, limit: '20',stamps:'2' });
     if (authorId) query.set('authorId', authorId);
     if (q) query.set('q', q);
     if (cursor) query.set('cursor', cursor);
     return apiFetch<{ posts: SocialPost[]; nextCursor: string | null; following?: boolean }>(path + '?' + query, { signal });
   },
-  detail: (id: string, signal?: AbortSignal) => apiFetch<{ post: SocialPost; comments: SocialComment[] }>(path + '?stamps=1&id=' + encodeURIComponent(id), { signal }),
+  detail: (id: string, signal?: AbortSignal) => apiFetch<{ post: SocialPost; comments: SocialComment[] }>(path + '?stamps=2&id=' + encodeURIComponent(id), { signal }),
   save: (input: SaveInput) => apiFetch<{ post: SocialPost }>(path, { method: 'POST', body: JSON.stringify({ action: 'save', ...input }) }),
   act: (input: Action) => apiFetch<{ ok: true }>(path, { method: 'POST', body: JSON.stringify(input) }),
   image: (file: string) => {
@@ -40,7 +40,7 @@ export const socialApi = {
   },
   features: () => apiFetch<{ features: SocialFeature[] }>('/api/social/features'),
   saveFeature:(id:string,saved:boolean)=>apiFetch<{ok:boolean;saved:boolean}>('/api/social/features',{method:'POST',body:JSON.stringify({id,saved})}),
-  feature: (id: string) => apiFetch<{ feature: SocialFeature; posts: SocialPost[];members:FeaturedMember[] }>('/api/social/features?stamps=1&id=' + encodeURIComponent(id)),
+  feature: (id: string) => apiFetch<{ feature: SocialFeature; posts: SocialPost[];members:FeaturedMember[] }>('/api/social/features?stamps=2&id=' + encodeURIComponent(id)),
 };
 
 export const canSharePost = (post: SocialPost) => post.visibility === 'public' && post.status === 'published' && /^https:\/\/tasuki\.club\/articles\/[\w-]+$/.test(post.shareUrl);

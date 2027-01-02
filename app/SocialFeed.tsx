@@ -18,7 +18,7 @@ const api='/api/social/posts';
 const featureApi='/api/social/features';
 async function request<T>(url:string, options?:RequestInit):Promise<T> {
   const readSocial=(url.startsWith(api)||url.startsWith(featureApi))&&(!options?.method||options.method==='GET');
-  const response=await fetch(readSocial?url+(url.includes('?')?'&':'?')+'stamps=1':url,{cache:'no-store',...options});
+  const response=await fetch(readSocial?url+(url.includes('?')?'&':'?')+'stamps=2':url,{cache:'no-store',...options});
   const data=await response.json() as T & {error?:string};
   if(!response.ok)throw new Error(typeof data?.error==='string'?data.error:'通信に失敗しました。時間をおいてお試しください。');
   return data as T;
@@ -55,7 +55,21 @@ export function SocialFeaturesShelf({onOpen}:{onOpen:(id?:string)=>void}) {
     {error?<div className={styles.featureEmpty}><span>{error}</span><button type="button" onClick={()=>{setError('');setRetry(n=>n+1)}}>再読み込み</button></div>:features===null?<p className={styles.featureEmpty}>特集を読み込んでいます…</p>:features.length?<><div ref={carousel} className={styles.carousel} tabIndex={0} aria-label="特集バナー（横にスワイプ）" onMouseEnter={()=>setPaused(true)} onMouseLeave={()=>setPaused(false)} onPointerDown={()=>setPaused(true)} onPointerUp={()=>setPaused(false)} onPointerCancel={()=>setPaused(false)} onFocus={()=>setPaused(true)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setPaused(false)}} onScroll={e=>{const rail=e.currentTarget;const cards=Array.from(rail.children) as HTMLElement[];const center=rail.getBoundingClientRect().left+rail.clientWidth/2;const index=cards.reduce((best,card,i)=>Math.abs(card.getBoundingClientRect().left+card.offsetWidth/2-center)<Math.abs(cards[best]!.getBoundingClientRect().left+cards[best]!.offsetWidth/2-center)?i:best,0);setSlide(index)}}>{features.map((feature,i)=><button key={feature.id} type="button" className={`${styles.featureBanner} ${styles[`theme${i%3}`]}`} onClick={()=>onOpen(feature.id)}>{feature.imageUrl&&<img src={feature.imageUrl} alt="" loading="lazy"/>}<span><small>{feature.category||'FEATURE • TASUKI'}</small><b>{feature.title}</b>{feature.subtitle&&<em>{feature.subtitle}</em>}</span><i aria-hidden="true">›</i></button>)}</div>{features.length>1&&<div className={styles.featureDots} aria-label="特集の表示切替">{features.map((f,i)=><button type="button" key={f.id} aria-pressed={slide===i} className={slide===i?styles.selectedDot:''} aria-label={`${i+1}枚目の特集を表示`} onClick={()=>showSlide(i)}/>)}</div>}</>:<div className={styles.featureEmpty}>現在公開中の特集はありません。<button type="button" onClick={()=>onOpen()}>特集一覧</button></div>}
   </section>;
 }
-function ReactionVisual({id}:{id:string}){return isSocialStamp(id)?<picture><source media="(prefers-reduced-motion: reduce)" srcSet={socialStampPath(id,true)}/><img src={socialStampPath(id)} alt="" loading="lazy"/></picture>:<span>{id}</span>;}
+// GIFの同時デコードを避け、スクロールで見えているスタンプだけを動かす。
+function StampVisual({id}:{id:string}){
+  const picture=useRef<HTMLPictureElement>(null);
+  const [visible,setVisible]=useState(false);
+  useEffect(()=>{
+    const element=picture.current;if(!element||typeof IntersectionObserver==='undefined')return;
+    let onScreen=false;
+    const update=()=>setVisible(onScreen&&!document.hidden);
+    const observer=new IntersectionObserver(entries=>{onScreen=!!entries[0]?.isIntersecting;update();},{threshold:.15});
+    observer.observe(element);document.addEventListener('visibilitychange',update);
+    return()=>{observer.disconnect();document.removeEventListener('visibilitychange',update)};
+  },[]);
+  return <picture ref={picture}><source media="(prefers-reduced-motion: reduce)" srcSet={socialStampPath(id,true)}/><img src={socialStampPath(id,!visible)} alt="" loading="lazy" decoding="async" /></picture>;
+}
+function ReactionVisual({id}:{id:string}){return isSocialStamp(id)?<StampVisual id={id}/>:<span>{id}</span>;}
 function PostReactions({post,onChange}:{post:SocialPost;onChange?:(reactions:Reaction[])=>void}) {
   const [reactions,setReactions]=useState(post.reactions??[]);const [picker,setPicker]=useState(false);const [busy,setBusy]=useState('');const [error,setError]=useState('');
   async function toggle(emoji:string){if(busy)return;const previous=reactions.find(r=>r.emoji===emoji);const reacted=!previous?.reacted;setBusy(emoji);setError('');try {await mutate({action:'react',id:post.id,emoji,reacted});const next={emoji,reacted,count:Math.max(0,(previous?.count??0)+(reacted?1:-1))};const updated=[...reactions.filter(r=>r.emoji!==emoji),...(next.count?[next]:[])];setReactions(updated);setPicker(false);onChange?.(updated);}catch(e){setError(e instanceof Error?e.message:'リアクションを変更できませんでした。')}finally{setBusy('')}}

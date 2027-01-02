@@ -3,7 +3,7 @@ import { ensureDatabase, sendMatchingPushNotifications, sendMatchingMobileNotifi
 import { featureImages,adminFeatureImages,adminFeatureRequests,prepareFeatureImages,FeatureImageError } from './feature-images';
 import { recordFollowPublication } from './follow-notifications';
 import { serviceUrl } from '@/app/brand';
-import { isSocialStamp } from '@/app/social-stamps';
+import { isSocialStamp, socialStampVersion } from '@/app/social-stamps';
 import { objectionableContentMessage } from '@/app/request-policy';
 import { socialImageHeader, SOCIAL_IMAGE_HEADER_LIMIT } from './social-image-info';
 
@@ -22,7 +22,7 @@ function asText(v:unknown,max:number,required=false) { if(typeof v!=='string') {
 function checkContent(s:string){const error=objectionableContentMessage(s);if(error)throw new SocialError(error);}
 function idOf(v:unknown){if(typeof v!=='string'||!uuid.test(v))throw new SocialError('対象を確認してください。');return v;}
 function bool(v:unknown){if(typeof v!=='boolean')throw new SocialError('入力内容を確認してください。');return v;}
-async function postShapes(viewer:string, posts:Row[],stamps=false) {
+async function postShapes(viewer:string, posts:Row[],stamps=0) {
   if(!posts.length)return [];
   const ids=posts.map(p=>p.id),placeholders=ids.map((_,i)=>'?'+(i+2)).join(',');
   const [react,comments]=await Promise.all([
@@ -30,7 +30,8 @@ async function postShapes(viewer:string, posts:Row[],stamps=false) {
     env.DB.prepare(`SELECT c.post_id AS postId,COUNT(*) AS n FROM social_comments c JOIN members a ON a.id=c.author_id WHERE c.post_id IN (${placeholders}) AND c.hidden=0 AND ${active('a')} AND ${notBlocked('c.author_id')} GROUP BY c.post_id`).bind(viewer,...ids).all<{postId:string;n:number}>()]);
   const reactionsByPost=new Map<string,{emoji:string;count:number;reacted:boolean}[]>();
   for(const {postId,emoji,count,reacted} of react.results){
-    if(!stamps&&isSocialStamp(emoji))continue;
+    // 旧版アプリは猫24種までしか描画できないため、対応版にだけ新作を渡す。
+    if(isSocialStamp(emoji)&&(stamps===0||(stamps===1&&!emoji.startsWith("stamp:cat-"))))continue;
     const list=reactionsByPost.get(postId)??[];list.push({emoji,count,reacted:!!reacted});reactionsByPost.set(postId,list);
   }
   const commentCount=new Map(comments.results.map(c=>[c.postId,c.n]));
@@ -40,7 +41,7 @@ async function postShapes(viewer:string, posts:Row[],stamps=false) {
     return {...rest,avatarUrl:avatarKey?'/api/avatar/'+encodeURIComponent(p.authorId)+'?v='+avatarVersion:'',imageUrl:imagePath(imageId),following:!!following,likeCount:heart?.count??0,liked:heart?.reacted??false,commentCount:commentCount.get(p.id)??0,reactions,canEdit:p.authorId===viewer,shareUrl:p.visibility==='public'&&p.status==='published'?serviceUrl+'/articles/'+p.id:''};
   });
 }
-async function postShape(viewer:string,p:Row,stamps=false){return (await postShapes(viewer,[p],stamps))[0]!;}
+async function postShape(viewer:string,p:Row,stamps=0){return (await postShapes(viewer,[p],stamps))[0]!;}
 export async function listSocial(viewer:string,query:URLSearchParams) {
   await ensureDatabase();
   const scope=query.get('scope')||'all';
@@ -64,9 +65,9 @@ export async function listSocial(viewer:string,query:URLSearchParams) {
   const rows=(await env.DB.prepare(`${rankedBase} WHERE ${filters.join(' AND ')} ORDER BY ${popular?'popularity DESC,':''}p.created_at DESC,p.id DESC LIMIT ${bind(limit+1)}`).bind(...values).all<Row & {popularity?:number}>()).results;
   const selected=rows.slice(0,limit);const last=selected.at(-1);
   const following=scope==='author'?!!(await env.DB.prepare(`SELECT 1 FROM social_follows f JOIN members m ON m.id=f.author_id WHERE f.follower_id=?1 AND f.author_id=?2 AND ${active('m')} AND ${notBlocked('f.author_id')}`).bind(viewer,author).first()):false;
-  return {posts:await postShapes(viewer,selected,query.get('stamps')==='1'),nextCursor:rows.length>limit&&last?btoa(JSON.stringify([last.createdAt,last.id,last.popularity??0])):null,following};
+  return {posts:await postShapes(viewer,selected,socialStampVersion(query.get('stamps'))),nextCursor:rows.length>limit&&last?btoa(JSON.stringify([last.createdAt,last.id,last.popularity??0])):null,following};
 }
-export async function socialDetail(viewer:string,id:string,stamps=false){
+export async function socialDetail(viewer:string,id:string,stamps=0){
   await ensureDatabase();const p=await required(viewer,id);
   const comments=(await env.DB.prepare(`SELECT c.id,c.author_id AS authorId,a.display_name AS authorName,c.body,c.created_at AS createdAt FROM social_comments c JOIN members a ON a.id=c.author_id WHERE c.post_id=?2 AND c.hidden=0 AND ${active('a')} AND ${notBlocked('c.author_id')} ORDER BY c.created_at ASC LIMIT 200`).bind(viewer,id).all<{id:string;authorId:string;authorName:string;body:string;createdAt:string}>()).results.map(c=>({...c,canDelete:c.authorId===viewer||p.authorId===viewer}));
   return {post:await postShape(viewer,p,stamps),comments};
@@ -142,7 +143,7 @@ const featureBase="SELECT id,title,subtitle,COALESCE(image_id,'') AS imageId,pos
 function featureShape(f:FeatureRow,saved=false){return {id:f.id,title:f.title,subtitle:f.subtitle,imageUrl:imagePath(f.imageId),category:f.category,body:f.body,publishedAt:f.publishedAt,saved};}
 function parseIds(s:string):string[]{try{const x=JSON.parse(s);return Array.isArray(x)?x.filter(v=>typeof v==='string'&&uuid.test(v)):[];}catch{return [];}}
 function parseMemberIds(s:string):string[]{try{const x=JSON.parse(s);return Array.isArray(x)?x.filter(v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(v)).slice(0,40):[];}catch{return [];}}
-export async function socialFeatures(viewer:string,id:string|null,stamps=false){
+export async function socialFeatures(viewer:string,id:string|null,stamps=0){
   await ensureDatabase();
   const saves=(await env.DB.prepare('SELECT feature_id AS id FROM social_feature_saves WHERE member_id=?').bind(viewer).all<{id:string}>()).results;const saved=new Set(saves.map(x=>x.id));
   if(!id){const features=(await env.DB.prepare(featureBase+' WHERE enabled=1 ORDER BY sort_order,id LIMIT 30').all<FeatureRow>()).results;return {features:features.map(f=>featureShape(f,saved.has(f.id)))};}
