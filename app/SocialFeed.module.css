@@ -66,3 +66,39 @@
 }
 .featureArticle .articleFigure{width:100%;min-width:0;margin-inline:0}
 .featureArticle .articleFigure img{width:100%;min-width:0}
+
+/* 端末全体のトップレイヤーに出す、下からのスタンプモーダル。検索中だけkeyboard insetに追随。 */
+.emojiPicker{position:fixed;inset:auto 0 var(--board-occluded,0px);margin:0 auto;width:min(100%,480px);height:min(72dvh,calc(100dvh - var(--board-occluded,0px) - var(--board-keyboard-top,0px) - 12px));max-height:none;max-width:none;overflow:hidden;box-sizing:border-box;border:0;border-radius:22px 22px 0 0;padding:0;background:#fff;color:#192a45;box-shadow:0 -5px 24px #0003}
+.emojiPicker[open]{display:flex;flex-direction:column}
+.emojiPicker::backdrop{background:rgba(13,24,36,.43)}
+.stampSheetHead{flex:none;padding:8px 15px 12px;display:grid;gap:9px;background:white;border-bottom:1px solid #e7edf3}
+.stampGrip{width:34px;height:4px;border-radius:8px;background:#d4dce3;justify-self:center}
+.stampTitle{display:flex;align-items:center;justify-content:space-between;font-size:16px}.stampTitle button{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:50%;font-size:25px;line-height:1;background:#edf1f5;color:#63778b;cursor:pointer}
+.stampTabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.stampTabs button{white-space:nowrap;flex:1;border:0;border-radius:30px;min-height:39px;padding:5px 10px;color:#698291;background:#f4f6f8;font-size:12px;font-weight:800;cursor:pointer}.stampTabs button[aria-pressed=true]{background:#e0ecf7;color:#1767bd}
+.stampSearch{display:flex;gap:7px;align-items:center;background:#eff3f6;border-radius:25px;padding:0 12px;color:#7c91a1;min-height:43px}.stampSearch input{width:100%;min-width:0;border:0;background:transparent;outline:none;font-size:16px;min-height:43px;color:#192a45}.stampSearch:focus-within{outline:2px solid #87b9ef}
+.stampScroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 15px calc(12px + env(safe-area-inset-bottom));scrollbar-width:thin;touch-action:pan-y}
+.stampSection{margin:0 0 19px}.stampSection h3{font-size:13px;color:#67808f;margin:0 0 7px;font-weight:800}
+.emojiPicker .emojiGrid{max-height:none;overflow:visible;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin-top:0}
+.emojiGrid .stampButton{grid-column:span 2;min-height:75px}.emojiGrid .stampButton picture img{width:min(76px,100%);height:76px;object-fit:contain}
+.emojiPicker .emojiGrid button:not(.stampButton){font-size:29px;min-height:46px;display:grid;place-items:center;padding:3px}
+.stampEmpty{color:#63778b;font-size:13px;text-align:center;padding:20px 6px}
+@media(max-width:350px){.stampSheetHead,.stampScroll{padding-inline:10px}.stampTabs button{padding-inline:6px;font-size:11px}.emojiPicker .emojiGrid button:not(.stampButton){font-size:25px}}
+
+/* 同じアイコン枠・数値欄。画像は従来素材の比率を保つ。 */
+.emojiPicker .emojiGrid{grid-template-columns:repeat(6,minmax(0,1fr));align-items:start;gap:5px}
+.emojiPicker .emojiGrid button,.emojiPicker .emojiGrid button:not(.stampButton),.emojiPicker .emojiGrid .stampButton{grid-column:span 1;min-height:0;width:100%;height:auto;aspect-ratio:1;display:grid;place-items:center;padding:3px;box-sizing:border-box;border:1px solid #e2e9ef;border-radius:10px;background:#fff;font-size:29px}
+.emojiPicker .emojiGrid .stampButton picture,.emojiPicker .emojiGrid .stampButton picture img{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;display:block}
+.emojiPicker .emojiGrid button[aria-pressed=true]{background:#e1f0ff;border-color:#87b9ef}
+.emojiPicker .emojiGrid button:hover{background:#e9f3ff}
+.reactionList button:not(.addReaction){width:75px;height:43px;padding:4px 5px;gap:3px;box-sizing:border-box;justify-content:center}
+.reactionList button:not(.addReaction)>span,.reactionList button:not(.addReaction)>picture{display:grid;place-items:center;width:31px;height:31px;flex:none;font-size:24px;line-height:1}
+.reactionList button:not(.addReaction)>picture img{width:31px;height:31px;object-fit:contain}
+.reactionList button:not(.addReaction)>small{width:27px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;flex:none}
+
+.reactionList button.addReaction{width:75px;height:43px;box-sizing:border-box;justify-content:center;padding:4px 5px;font-size:20px}
+.replyPreview{padding:5px 11px 12px;display:grid;gap:7px}.replyPreview button{display:flex;align-items:center;gap:7px;text-align:left;background:none;border:0;color:#526b7c;min-width:0;padding:4px 0;cursor:pointer;font-size:13px}.replyCount{color:#1767bd!important}.replyCount small{font-size:11px;color:#6c8090}.replyLatest span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.replyPrompt{color:#788b99!important}
+.replyAvatar{flex:none;width:27px;height:27px;border-radius:50%;display:grid;place-items:center;background:#e0ecf7;color:#1767bd;font-weight:800;font-size:12px;overflow:hidden}.replyAvatar img{width:100%;height:100%;object-fit:cover}
+.replySheet{position:fixed;inset:auto 0 calc(var(--board-occluded,0px) + 6px);margin:0 auto;width:min(calc(100% - 12px),480px);height:min(84dvh,calc(100dvh - var(--board-occluded,0px) - var(--board-keyboard-top,0px) - 18px));max-height:none;max-width:none;box-sizing:border-box;overflow:hidden;border:0;border-radius:24px;background:#fff;color:#192a45;padding:0;box-shadow:0 -5px 24px #0003}.replySheet[open]{display:flex;flex-direction:column}.replySheet::backdrop{background:#15283f66}
+.replyHeader{display:flex;align-items:center;justify-content:center;position:relative;padding:9px 12px;border-bottom:1px solid #e2e9ef;min-height:62px;flex:none}.replyHeader button{position:absolute;left:12px;width:38px;height:38px;border-radius:50%;border:1px solid #e2e9ef;color:#192a45;background:#fff;font-size:26px;line-height:1;cursor:pointer}.replyHeader div{display:grid;text-align:center;gap:3px}.replyHeader small{font-size:11px;color:#718497}
+.replyScroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 11px}.replyOriginal{border-bottom:1px solid #e4eaf0;padding-bottom:7px}.replyAuthor{display:flex;align-items:center;gap:8px;font-size:13px}.replyAuthor small{margin-left:auto;font-size:10px;color:#718497}.replyAuthor .replyAvatar{width:35px;height:35px}.replyPostBody{margin:7px 0 8px 35px;padding:12px;border:1px solid #e4eaf0;border-radius:12px;overflow-wrap:anywhere}.replyPostBody p{margin:8px 0;white-space:pre-wrap;line-height:1.65;font-size:14px}.replyPostBody img{max-width:100%;max-height:250px;width:auto;object-fit:contain;border-radius:10px;display:block}.replyOriginal .reactions{padding-left:35px}.replyHeading{font-size:13px;color:#718497;margin:12px 0}.replyComment{display:flex;align-items:flex-start;gap:8px;padding:8px 0;border-bottom:1px solid #eef2f6}.replyComment>div{min-width:0;flex:1;display:grid;gap:4px}.replyComment b{font-size:13px}.replyComment small{font-size:10px;color:#718497}.replyComment p{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;line-height:1.6}.replyComment button{border:0;color:#1767bd;background:none;padding:5px;font-size:11px;min-height:36px;cursor:pointer}
+.replyComposer{display:flex;align-items:center;gap:8px;padding:10px 11px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #e2e9ef;flex:none;background:#fff}.replyComposer textarea{flex:1;width:100%;min-width:0;min-height:44px;max-height:95px;resize:vertical;border:1px solid #dce6ef;border-radius:20px;padding:11px 12px;font-size:16px;color:#192a45;background:#f6f8fb}.replyComposer button{flex:none;padding:7px 12px}.replyComposer .replyAvatar{width:33px;height:33px}

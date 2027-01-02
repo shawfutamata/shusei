@@ -2395,15 +2395,10 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     <main className="app-shell" id="home">
       <header className="mobile-header">
         <button className="mobile-brand" onClick={showHome}><BrandMark /><b>{serviceName}</b></button>
-        {/* 「こんにちは 〇〇さん」は毎回同じことしか言わないので、その幅を
-            「探す」に譲った。下のメニューが1つ減る。
-
-            **虫眼鏡だけにしない。** 記号だけで意味が伝わるのは、そういう画面に
-            慣れている人だけ。名前を添えて、押せるものだと分かる形にしてある
-            （下のメニューを5つとも「絵＋名前」に揃えたのと同じ理由）。 */}
+        {/* 検索はアイコンのみ。読み上げ用のラベルを保持する。 */}
         <div className="header-tools">
-          <button className={`header-search${activeTab === 'home' ? ' is-borderless' : ''}${navHere === 'search' ? ' active' : ''}`} onClick={() => {setSearchMode('requests');showSearch()}}>
-            <SearchIcon /><small>案件を探す</small>
+          <button className={`header-search${navHere === 'search' ? ' active' : ''}`} aria-label="案件を探す" onClick={() => {setSearchMode('requests');showSearch()}}>
+            <SearchIcon />
           </button>
           <button className="header-profile" onClick={() => void openMember(stats.memberId)} aria-label="プロフィールを見る">
             <Avatar src={stats.avatarUrl} name={shownName} className="mini-avatar" />
@@ -2629,7 +2624,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <button type="button" className="recommend-settings" onClick={() => showSearch()}>案件を探す</button>
           </div>}
         </div>
-      </section> : activeTab === 'profile-design' ? <section className="profile-page"><button className="page-back" type="button" aria-label="戻る" onClick={()=>goTab('settings')}>‹</button><ProfileDesignEditor name={shownName} avatar={stats.avatarUrl} company={stats.company} onAvatar={()=>showProfileSettings()} onSaved={()=>{showToast('プロフィールデザインを保存しました。');goTab('settings');void openMember(stats.memberId)}}/></section> : activeTab === 'notifications' ? <section className="profile-page"><button type="button" className="page-back" onClick={()=>goTab('settings')} aria-label="戻る">‹</button><FollowNotifications onSettings={()=>goTab('settings')} onOpen={item=>{if(item.kind==='blog'){openSocial({kind:'detail',id:item.subjectId});return;}window.location.assign(requestLinkPath(item.subjectId))}}/></section> : activeTab === 'feed' ? <SocialFeed view={socialView} onView={setSocialView} memberId={stats.memberId} onAuthor={openMember} onManageRequests={showMyPosts}/> : activeTab === 'messages' ? <section className="profile-page messages-page" aria-labelledby="messages-title">
+      </section> : activeTab === 'profile-design' ? <section className="profile-page"><button className="page-back" type="button" aria-label="戻る" onClick={()=>goTab('settings')}>‹</button><ProfileDesignEditor name={shownName} avatar={stats.avatarUrl} company={stats.company} onAvatar={()=>showProfileSettings()} onSaved={()=>{showToast('プロフィールデザインを保存しました。');goTab('settings');void openMember(stats.memberId)}}/></section> : activeTab === 'notifications' ? <section className="profile-page"><button type="button" className="page-back" onClick={()=>goTab('settings')} aria-label="戻る">‹</button><FollowNotifications onSettings={()=>goTab('settings')} onOpen={item=>{if(item.kind==='blog'){openSocial({kind:'detail',id:item.subjectId});return;}window.location.assign(requestLinkPath(item.subjectId))}}/></section> : activeTab === 'feed' ? <SocialFeed view={socialView} onView={setSocialView} memberId={stats.memberId} self={{name:shownName,avatar:stats.avatarUrl}} onAuthor={openMember} onManageRequests={showMyPosts}/> : activeTab === 'messages' ? <section className="profile-page messages-page" aria-labelledby="messages-title">
         <header className="dm-list-heading"><h1 id="messages-title">メッセージ</h1><button type="button" onClick={()=>{setSearchMode('members');showSearch()}} aria-label="新規メッセージ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M14 4H5v15h15v-9M10 12l9-9 3 3-9 9-4 1z" strokeLinejoin="round"/></svg>新規</button></header><div className="dm-search"><SearchIcon/><input aria-label="メッセージを検索" value={messageSearch} onChange={e=>setMessageSearch(e.target.value)} placeholder="名前・会社名・メッセージを検索"/></div><div className="dm-filter"><button type="button" aria-pressed={!messageUnreadOnly} onClick={()=>setMessageUnreadOnly(false)}>すべて</button><button type="button" aria-pressed={messageUnreadOnly} onClick={()=>setMessageUnreadOnly(true)}>未読</button></div>
         {/* 案件へのオファーと広告へのオファーは置き場所が別々だが、会員から
             見ればどちらも「あの人との話」なので、1つの箱にまとめて新しい順に
@@ -3035,14 +3030,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     </main>
 
       <nav className="bottom-nav is-four" aria-label="アプリメニュー">
-        <button className={`nav-home${navHere === 'home' ? ' active' : ''}`} onClick={showHome}><span><HomeIcon /></span><small>ホーム</small></button>
-        <button className={`nav-feed${navHere === 'feed' ? ' active' : ''}`} onClick={()=>openSocial({kind:'all'})}><span><FeedNavIcon /></span><small>ブログ</small></button>
+        <button className={`nav-home${navHere === 'home' ? ' active' : ''}`} aria-label="ホーム" aria-current={navHere==='home'?'page':undefined} onClick={showHome}><span><HomeIcon /></span></button>
+        <button className={`nav-feed${navHere === 'feed' ? ' active' : ''}`} aria-label="ブログ" aria-current={navHere==='feed'?'page':undefined} onClick={()=>openSocial({kind:'all'})}><span><FeedNavIcon /></span></button>
         <button className={`nav-messages${navHere === 'messages' ? ' active' : ''}`} onClick={showMessages}
-          aria-label={unreadMessages ? `メッセージ 未読${unreadMessages}件` : 'メッセージ'}>
-          <span><MessageIcon />{unreadMessages > 0 && <i className="nav-badge">{unreadMessages > 99 ? '99+' : unreadMessages}</i>}</span>
-          <small>メッセージ</small>
+          aria-current={navHere==='messages'?'page':undefined} aria-label={unreadMessages ? `メッセージ 未読${unreadMessages}件` : 'メッセージ'}>
+          <span><MessageIcon />{unreadMessages > 0 && <i className="nav-badge" aria-hidden="true">{unreadMessages > 99 ? '99+' : unreadMessages}</i>}</span>
         </button>
-        <button className={`nav-mypage${navHere === 'mypage' ? ' active' : ''}`} onClick={showOwnProfile}><span><PersonIcon /></span><small>プロフィール</small></button>
+        <button className={`nav-mypage${navHere === 'mypage' ? ' active' : ''}`} aria-label="プロフィール" aria-current={navHere==='mypage'?'page':undefined} onClick={showOwnProfile}><span><PersonIcon /></span></button>
       </nav>
       {!modal && (isHomeBoardTab(activeTab)||['feed','messages','mypage','search'].includes(activeTab)) && <SocialSpeedDial onAction={socialAction}/>}
 

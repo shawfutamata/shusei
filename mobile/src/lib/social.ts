@@ -5,9 +5,9 @@ export type SocialPost = {
   id: string; authorId: string; authorName: string; company: string; industry: string; avatarUrl: string;
   title: string; body: string; imageUrl: string; visibility: 'members' | 'public'; status: 'draft' | 'published';
   createdAt: string; updatedAt: string; likeCount: number; commentCount: number; liked: boolean;
-  following: boolean; reactions: {emoji: string; count: number; reacted: boolean}[]; canEdit: boolean; shareUrl: string;
+  latestComment?: Omit<SocialComment,'canDelete'> | null; following: boolean; reactions: {emoji: string; count: number; reacted: boolean}[]; canEdit: boolean; shareUrl: string;
 };
-export type SocialComment = { id: string; authorId: string; authorName: string; body: string; createdAt: string; canDelete: boolean };
+export type SocialComment = { id: string; authorId: string; authorName: string; avatarUrl?: string; body: string; createdAt: string; canDelete: boolean };
 export type SocialFeature = {id:string;title:string;subtitle:string;imageUrl:string;category:string;body:string;publishedAt:string;saved:boolean;bodyImages?:FeatureBodyImage[]};
 export type FeaturedMember={id:string;name:string;company:string;summary:string;avatarUrl:string};
 export type SocialScope = 'all' | 'following' | 'popular' | 'mine' | 'author';

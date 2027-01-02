@@ -73,7 +73,18 @@ try{
  let detail=await data(await get('/api/social/posts?id='+p.id,'reader'));
  ok(detail.post.reactions.length===2&&detail.post.reactions.every(r=>r.count===1&&r.reacted),'multiple idempotent emoji');
  ok(detail.comments.length===1&&detail.post.commentCount===1,'comment count');
+ ok(detail.post.latestComment?.body==='Great!'&&detail.post.latestComment.authorName===detail.comments[0].authorName&&!('avatarKey' in detail.post.latestComment),'latest real preview, no avatar key');
+ ok((await data(await get('/api/social/posts?scope=all','reader'))).posts.find(x=>x.id===p.id).latestComment?.id===detail.comments[0].id,'batched feed preview');
  const c=detail.comments[0];
+ await data(await act('third',{action:'comment',id:p.id,body:'Blocked preview fixture'}));
+ await db.prepare('INSERT INTO member_blocks VALUES (?,?,?)').bind('reader','third',now).run();
+ const filtered=await data(await get('/api/social/posts?id='+p.id,'reader'));
+ ok(filtered.comments.length===1&&filtered.post.latestComment?.id===c.id&&filtered.post.commentCount===1,'blocked commenter excluded from latest preview and count');
+ await db.prepare('DELETE FROM member_blocks WHERE blocker_id=? AND blocked_id=?').bind('reader','third').run();
+ const thirdComment=(await data(await get('/api/social/posts?id='+p.id,'third'))).comments.find(x=>x.authorId==='third');
+ await data(await act('third',{action:'deleteComment',commentId:thirdComment.id}));
+ ok((await data(await get('/api/social/posts?id='+p.id,'reader'))).post.latestComment?.id===c.id,'deleted latest preview does not leak');
+
  await data(await act('reader',{action:'react',id:p.id,emoji:'😊',reacted:false}));
  ok((await data(await get('/api/social/posts?id='+p.id,'reader'))).post.reactions.length===1,'remove stamp');
  await data(await act('reader',{action:'follow',authorId:'owner',following:true}));
@@ -88,7 +99,7 @@ try{
  const admin=await data(await get('/api/social/admin','admin'));
  ok(admin.reports.length===1,'report queue');
  await data(await post('/api/social/admin','admin',{action:'resolve',id:admin.reports[0].id,hide:true}));
- ok((await data(await get('/api/social/posts?id='+p.id,'reader'))).comments.length===0,'admin hides comment');
+ {const hidden=await data(await get('/api/social/posts?id='+p.id,'reader'));ok(hidden.comments.length===0&&hidden.post.latestComment===null&&hidden.post.commentCount===0,'admin hides comment and preview');}
  await data(await post('/api/social/admin','admin',{action:'feature',title:'Food',subtitle:'Featured',enabled:true,sortOrder:0,postIds:[p.id,p2.id]}));
  const features=await data(await get('/api/social/features','reader'));
  ok(features.features.length===1,'feature list');

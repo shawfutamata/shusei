@@ -27,18 +27,18 @@ async function postShapes(viewer:string, posts:Row[],stamps=0) {
   const ids=posts.map(p=>p.id),placeholders=ids.map((_,i)=>'?'+(i+2)).join(',');
   const [react,comments]=await Promise.all([
     env.DB.prepare(`SELECT r.post_id AS postId,r.emoji,COUNT(*) AS count,MAX(r.member_id=?1) AS reacted FROM social_reactions r JOIN members a ON a.id=r.member_id WHERE r.post_id IN (${placeholders}) AND ${active('a')} AND ${notBlocked('r.member_id')} GROUP BY r.post_id,r.emoji ORDER BY count DESC,r.emoji`).bind(viewer,...ids).all<{postId:string;emoji:string;count:number;reacted:number}>(),
-    env.DB.prepare(`SELECT c.post_id AS postId,COUNT(*) AS n FROM social_comments c JOIN members a ON a.id=c.author_id WHERE c.post_id IN (${placeholders}) AND c.hidden=0 AND ${active('a')} AND ${notBlocked('c.author_id')} GROUP BY c.post_id`).bind(viewer,...ids).all<{postId:string;n:number}>()]);
+    env.DB.prepare(`SELECT postId,n,id,authorId,authorName,avatarKey,avatarVersion,body,createdAt FROM (SELECT c.post_id AS postId,COUNT(*) OVER (PARTITION BY c.post_id) AS n,ROW_NUMBER() OVER (PARTITION BY c.post_id ORDER BY c.created_at DESC,c.id DESC) AS rn,c.id,c.author_id AS authorId,a.display_name AS authorName,a.avatar_key AS avatarKey,a.avatar_version AS avatarVersion,substr(c.body,1,160) AS body,c.created_at AS createdAt FROM social_comments c JOIN members a ON a.id=c.author_id WHERE c.post_id IN (${placeholders}) AND c.hidden=0 AND ${active('a')} AND ${notBlocked('c.author_id')}) WHERE rn=1`).bind(viewer,...ids).all<{postId:string;n:number;id:string;authorId:string;authorName:string;avatarKey:string;avatarVersion:number;body:string;createdAt:string}>()]);
   const reactionsByPost=new Map<string,{emoji:string;count:number;reacted:boolean}[]>();
   for(const {postId,emoji,count,reacted} of react.results){
     // 旧版アプリは猫24種までしか描画できないため、対応版にだけ新作を渡す。
     if(isSocialStamp(emoji)&&(stamps===0||(stamps===1&&!emoji.startsWith("stamp:cat-"))))continue;
     const list=reactionsByPost.get(postId)??[];list.push({emoji,count,reacted:!!reacted});reactionsByPost.set(postId,list);
   }
-  const commentCount=new Map(comments.results.map(c=>[c.postId,c.n]));
+  const latestComments=new Map(comments.results.map(c=>[c.postId,c]));
   return posts.map(p=>{
     const reactions=reactionsByPost.get(p.id)??[],heart=reactions.find(x=>x.emoji==='❤️');
     const {avatarKey,avatarVersion,imageId,following,...rest}=p;
-    return {...rest,avatarUrl:avatarKey?'/api/avatar/'+encodeURIComponent(p.authorId)+'?v='+avatarVersion:'',imageUrl:imagePath(imageId),following:!!following,likeCount:heart?.count??0,liked:heart?.reacted??false,commentCount:commentCount.get(p.id)??0,reactions,canEdit:p.authorId===viewer,shareUrl:p.visibility==='public'&&p.status==='published'?serviceUrl+'/articles/'+p.id:''};
+    return {...rest,avatarUrl:avatarKey?'/api/avatar/'+encodeURIComponent(p.authorId)+'?v='+avatarVersion:'',imageUrl:imagePath(imageId),following:!!following,likeCount:heart?.count??0,liked:heart?.reacted??false,commentCount:latestComments.get(p.id)?.n??0,latestComment:(()=>{const c=latestComments.get(p.id);return c?{id:c.id,authorId:c.authorId,authorName:c.authorName,body:c.body,createdAt:c.createdAt,avatarUrl:c.avatarKey?'/api/avatar/'+encodeURIComponent(c.authorId)+'?v='+c.avatarVersion:''}:null})(),reactions,canEdit:p.authorId===viewer,shareUrl:p.visibility==='public'&&p.status==='published'?serviceUrl+'/articles/'+p.id:''};
   });
 }
 async function postShape(viewer:string,p:Row,stamps=0){return (await postShapes(viewer,[p],stamps))[0]!;}
@@ -69,7 +69,7 @@ export async function listSocial(viewer:string,query:URLSearchParams) {
 }
 export async function socialDetail(viewer:string,id:string,stamps=0){
   await ensureDatabase();const p=await required(viewer,id);
-  const comments=(await env.DB.prepare(`SELECT c.id,c.author_id AS authorId,a.display_name AS authorName,c.body,c.created_at AS createdAt FROM social_comments c JOIN members a ON a.id=c.author_id WHERE c.post_id=?2 AND c.hidden=0 AND ${active('a')} AND ${notBlocked('c.author_id')} ORDER BY c.created_at ASC LIMIT 200`).bind(viewer,id).all<{id:string;authorId:string;authorName:string;body:string;createdAt:string}>()).results.map(c=>({...c,canDelete:c.authorId===viewer||p.authorId===viewer}));
+  const comments=(await env.DB.prepare(`SELECT c.id,c.author_id AS authorId,a.display_name AS authorName,a.avatar_key AS avatarKey,a.avatar_version AS avatarVersion,c.body,c.created_at AS createdAt FROM social_comments c JOIN members a ON a.id=c.author_id WHERE c.post_id=?2 AND c.hidden=0 AND ${active('a')} AND ${notBlocked('c.author_id')} ORDER BY c.created_at ASC LIMIT 200`).bind(viewer,id).all<{id:string;authorId:string;authorName:string;avatarKey:string;avatarVersion:number;body:string;createdAt:string}>()).results.map(({avatarKey,avatarVersion,...c})=>({...c,avatarUrl:avatarKey?'/api/avatar/'+encodeURIComponent(c.authorId)+'?v='+avatarVersion:'',canDelete:c.authorId===viewer||p.authorId===viewer}));
   return {post:await postShape(viewer,p,stamps),comments};
 }
 function emojiValue(value:unknown){if(isSocialStamp(value))return value;if(typeof value!=='string'||value.length>32||!/^\p{Extended_Pictographic}(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D])*$/u.test(value))throw new SocialError('絵文字を選択してください。');return value==='❤'?'❤️':value;}

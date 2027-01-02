@@ -88,6 +88,16 @@ try {
     await db.prepare("UPDATE members SET company_pr='これからも皆さまと新しい仕事を作っていきたいです。' WHERE id='other'").run();
     const hydrating=page.waitForResponse(r=>r.url().endsWith('/api/recommendation-keywords'));
     await page.goto(base+'/?tab=mypage',{waitUntil:'domcontentloaded'});await hydrating;
+    const assertNav=async(name)=>{
+      const nav=page.locator('.bottom-nav');assert.equal(await nav.locator('button').count(),4);
+      assert.equal(await nav.locator('small').count(),0);
+      const current=nav.locator('button[aria-current="page"]');assert.equal(await current.count(),1);assert.ok((await current.getAttribute('aria-label')).startsWith(name));
+      const g=await nav.evaluate(el=>{const b=el.getBoundingClientRect(),x=el.querySelector('button.active'),r=x.getBoundingClientRect(),p=getComputedStyle(el,'::before');return {navBottom:b.bottom,viewport:innerHeight,buttonWidth:r.width,buttonHeight:r.height,pill:p.borderRadius,bg:p.backgroundColor,active:getComputedStyle(x).backgroundColor,visibleLabels:[...el.querySelectorAll('button')].filter(b=>b.innerText.replace(/\s|[0-9+]/g,'')).length}});
+      assert.ok(g.buttonWidth>=44&&g.buttonHeight>=44&&g.pill==='999px'&&g.active==='rgb(255, 255, 255)'&&g.visibleLabels===0,JSON.stringify(g));console.log('floating nav',name,g);
+    };
+    await page.locator('.nav-home').click();await page.getByRole('button',{name:/地域の企業活動/}).waitFor();await assertNav('ホーム');if(output)await page.screenshot({path:resolve(output,width+'-nav-home.png')});
+    await page.locator('.nav-feed').click();await page.getByRole('heading',{name:'新しい仕事の取り組み'}).waitFor();await assertNav('ブログ');if(output)await page.screenshot({path:resolve(output,width+'-nav-feed.png')});
+    await page.locator('.nav-messages').click();await page.getByRole('heading',{name:'メッセージ',exact:true}).waitFor();await assertNav('メッセージ');if(output)await page.screenshot({path:resolve(output,width+'-nav-messages.png')});
     await page.locator('.nav-mypage').click();
     await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
     await page.getByText('ステータスカード・自分のみ').waitFor();
@@ -99,8 +109,8 @@ try {
     assert.ok(Math.abs(statusGeometry.width-statusGeometry.profileWidth)<1&&Math.abs(statusGeometry.width-statusGeometry.blogWidth)<1&&statusGeometry.cardWidth>=100&&statusGeometry.cardHeight>=62&&Math.abs(statusGeometry.left)<1&&statusGeometry.top>=12&&statusGeometry.top<=16&&statusGeometry.bottom>=12&&statusGeometry.bottom<=16,JSON.stringify(statusGeometry));
     console.log('full width status with rank thumbnail',statusGeometry);
     assert.equal(await page.getByRole('button',{name:/プロフィールを編集/}).count(),0);
-    assert.equal(await page.locator('.bottom-nav small').last().textContent(),'プロフィール');
-    await assertCompactProfile();
+    assert.equal(await page.locator('.bottom-nav small').count(),0);assert.equal(await page.locator('.nav-mypage').getAttribute('aria-label'),'プロフィール');
+    await assertCompactProfile();await assertNav('プロフィール');if(output)await page.screenshot({path:resolve(output,width+'-nav-profile.png')});
     const assertThumb=async(title,otherTitle)=>{
       const row=page.getByRole('button',{name:new RegExp(title)}).first();await row.waitFor();
       await row.locator('img').waitFor({state:'visible'});await row.locator('img').evaluate(img=>img.decode());
@@ -130,6 +140,6 @@ try {
     assert.equal(await page.locator('.member-social-profile .member-rank').count(),0);
     assert.equal(await page.locator('.member-social-profile').getByText(/ステータスカード|招待 [0-9]+人|オファー/).count(),0);
     await assertCompactProfile();const otherThumb=await assertThumb('一般公開の活動ブログ','新しい仕事の取り組み');if(output){await page.screenshot({path:resolve(output,width+'-profile-other-design.png')});await otherThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-blog-thumbs.png')});}
-    console.log('PASS own/other profile design and settings');
+    console.log('PASS own/other profile design and settings');await browser.close();browser=undefined;
   }
 }finally{await browser?.close();await mf.dispose();}

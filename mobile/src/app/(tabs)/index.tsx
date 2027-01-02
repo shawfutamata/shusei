@@ -51,7 +51,7 @@ export default function HomeScreen() {
   }, [memberTry, panel]);
 
   return (
-    <Screen floatingAction header searchBorderless refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />} onScroll={({ nativeEvent }) => {
+    <Screen floatingAction header refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />} onScroll={({ nativeEvent }) => {
       if (panel !== 'home') return;
       if (nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height < nativeEvent.contentSize.height - 240) return;
       setVisibleCount((current) => Math.min(board.requests.length, current + 8));
@@ -275,7 +275,7 @@ function AdDetail({ ad, onClose }: { ad: AdSlot; onClose: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  tabs: { flexDirection: 'row', gap: 3, padding: 3, borderWidth: 1, borderColor: '#DCE7F3', borderRadius: 12, backgroundColor: '#F1F6FC' },
+  tabs: { flexDirection: 'row', gap: 3, padding: 3, backgroundColor: 'transparent' },
   tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
   tabOn: { backgroundColor: '#0F5FC4' },
   tabText: { color: '#3D5067', fontSize: 11, fontWeight: '700', textAlign: 'center' },

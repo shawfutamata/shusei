@@ -31,7 +31,7 @@ export function AppSafeArea({ children, style, edges }: PropsWithChildren<{ styl
   );
 }
 
-export function AppHeader({ searchActive = false, searchBorderless = false }: { searchActive?: boolean; searchBorderless?: boolean }) {
+export function AppHeader({ searchActive = false }: { searchActive?: boolean }) {
   const { stats } = useBoard();
   const name = stats?.displayName || '';
   return (
@@ -40,9 +40,8 @@ export function AppHeader({ searchActive = false, searchBorderless = false }: { 
         <Image source={mark} style={styles.mark} contentFit="contain" alt="" />
         <Text style={styles.brandName}>{serviceName}</Text>
       </Pressable>
-      <Pressable style={[styles.search, searchActive && styles.searchActive, searchBorderless && !searchActive && styles.searchBorderless]} onPress={() => router.push('/search')} accessibilityRole="button" accessibilityLabel="案件を探す">
-        <Ionicons name="search" size={16} color={searchActive ? AppColors.blue : '#41638F'} />
-        <Text style={[styles.searchText, searchActive && styles.searchTextActive]}>案件を探す</Text>
+      <Pressable style={styles.search} onPress={() => router.push('/search')} accessibilityRole="button" accessibilityLabel="案件を探す">
+        <Ionicons name="search" size={23} color={searchActive ? AppColors.blue : '#41638F'} />
       </Pressable>
       <Pressable onPress={() => stats?.memberId&&router.push({pathname:'/member/[id]',params:{id:stats.memberId,tab:'blogs'}})} accessibilityRole="button" accessibilityLabel="プロフィールを見る">
         <View style={styles.avatar}>
@@ -55,12 +54,12 @@ export function AppHeader({ searchActive = false, searchBorderless = false }: { 
   );
 }
 
-export function Screen({ children, refreshControl, header = false, white = false, searchActive = false, searchBorderless = false, onScroll, floatingAction = false }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; white?:boolean; searchActive?: boolean; searchBorderless?: boolean; floatingAction?: boolean; onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => void }>) {
+export function Screen({ children, refreshControl, header = false, white = false, searchActive = false, onScroll, floatingAction = false }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; white?:boolean; searchActive?: boolean; floatingAction?: boolean; onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => void }>) {
   const scrollRef = useRef<ScrollView>(null);
   return (
     <ScreenScrollContext.Provider value={scrollRef}>
       <AppSafeArea style={[styles.safe,white&&{backgroundColor:'#fff'}]} edges={Platform.OS === 'android' ? ['top', 'left', 'right'] : undefined}>
-        {header && <AppHeader searchActive={searchActive} searchBorderless={searchBorderless} />}
+        {header && <AppHeader searchActive={searchActive} />}
         <ScrollView ref={scrollRef} style={styles.scrollHost} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.scroll, floatingAction && {paddingBottom:106}]} refreshControl={refreshControl} onScroll={onScroll} scrollEventThrottle={16}>{children}</ScrollView>
       </AppSafeArea>
     </ScreenScrollContext.Provider>
@@ -161,11 +160,7 @@ const styles = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   mark: { width: 32, height: 32 },
   brandName: { color: AppColors.ink, fontSize: 16, fontWeight: '800', letterSpacing: 0.4 },
-  search: { marginLeft: 'auto', height: 38, paddingLeft: 11, paddingRight: 13, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: '#D7E0ED', borderRadius: 999, backgroundColor: '#fff' },
-  searchBorderless: { borderColor: 'transparent' },
-  searchActive: { borderColor: AppColors.blue, backgroundColor: '#E6F0FD' },
-  searchText: { color: '#41638F', fontSize: 12.5, fontWeight: '900', letterSpacing: -0.2 },
-  searchTextActive: { color: AppColors.blue },
+  search: { marginLeft:'auto',width:44,height:44,alignItems:'center',justifyContent:'center',backgroundColor:'transparent' },
   avatar: { width: 34, height: 34, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: '#E9F0FB' },
   avatarImage: { width: 34, height: 34 },
   avatarText: { color: '#41638F', fontSize: 13, fontWeight: '800' },

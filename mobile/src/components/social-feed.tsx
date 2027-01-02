@@ -5,6 +5,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Avatar, EmptyState, PrimaryButton } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
 import { SocialReactions } from '@/components/social-reactions';
+import { SocialReplies } from '@/components/social-replies';
 import { AppColors as C } from '@/constants/app';
 import { socialApi, socialDate, type SocialPost, type SocialScope } from '@/lib/social';
 
@@ -31,13 +32,13 @@ export function SocialCard({ post, onChange }: { post: SocialPost; onChange?: ()
     <Text style={s.meta}>{post.status === 'draft' ? '下書き' : post.visibility === 'public' ? '一般公開' : '会員限定'}　{post.createdAt.slice(0, 10)}</Text>
     <Pressable onPress={open} accessibilityRole="button"><Text style={s.title}>{post.title || '（タイトル未入力）'}</Text><Text numberOfLines={4} style={s.body}>{post.body}</Text>
       {!!post.imageUrl && <RemoteImage path={post.imageUrl} cachePolicy="none" style={s.image} alt="記事添付画像" />}
-      <Text style={s.read}>続きを読む ›</Text>
     </Pressable>
     {post.status === 'published' && <SocialReactions post={post} onChange={()=>onChange?.()} />}
     {post.status === 'published' && <View style={s.row}>
       <Pressable style={s.action} disabled={busy} onPress={() => void act('like')} accessibilityRole="button" accessibilityState={{ selected: post.liked }}><Ionicons name={post.liked ? 'heart' : 'heart-outline'} color={post.liked ? C.accent : C.muted} size={20} /><Text style={s.meta}>いいね {post.likeCount}</Text></Pressable>
-      <Pressable style={s.action} onPress={open} accessibilityRole="button"><Ionicons name="chatbubble-outline" size={19} color={C.muted} /><Text style={s.meta}>コメント {post.commentCount}</Text></Pressable>
+
     </View>}
+    {post.status==='published'&&<SocialReplies post={post} onChange={onChange}/>}
     {post.canEdit && <Pressable onPress={() => router.push({ pathname: '/social-edit', params: { id: post.id } })}><Text style={s.read}>編集する</Text></Pressable>}
   </View>;
 }

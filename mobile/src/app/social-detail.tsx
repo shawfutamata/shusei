@@ -4,14 +4,13 @@ import { Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from 'reac
 import { Avatar, BackBar, PrimaryButton, Screen } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
 import { SocialReactions } from '@/components/social-reactions';
+import { SocialReplies } from '@/components/social-replies';
 import { AppColors as C } from '@/constants/app';
-import { canSharePost, socialApi, type SocialPost, type SocialComment } from '@/lib/social';
+import { canSharePost, socialApi, type SocialPost } from '@/lib/social';
 
 export default function SocialDetailScreen() {
   const { id } = useLocalSearchParams<{id:string}>();
   const [post,setPost] = useState<SocialPost|null>(null);
-  const [comments,setComments] = useState<SocialComment[]>([]);
-  const [body,setBody] = useState('');
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   const [report,setReport] = useState(false);
@@ -23,7 +22,7 @@ export default function SocialDetailScreen() {
   const load = useCallback(async () => {
     const generation=++sequence.current;
     setError('');
-    try { const result=await socialApi.detail(id); if(sequence.current===generation){setPost(result.post);setComments(result.comments);} }
+    try { const result=await socialApi.detail(id); if(sequence.current===generation){setPost(result.post);} }
     catch(e){if(sequence.current===generation){setPost(null);setError(e instanceof Error ? e.message:'読み込めませんでした。');}}
   },[id]);
   useFocusEffect(useCallback(()=>{setPost(null);void load();return()=>{++sequence.current;};},[load]));
@@ -58,12 +57,7 @@ export default function SocialDetailScreen() {
         {!post.canEdit&&<Pressable style={s.option} onPress={()=>{setReportComment(undefined);setReport(!report);}}><Text style={s.link}>報告する</Text></Pressable>}
       </View>}
       {post.canEdit&&<View style={s.row}><Pressable style={s.option} onPress={()=>router.push({pathname:'/social-edit',params:{id:post.id}})}><Text style={s.link}>編集する</Text></Pressable><Pressable style={s.option} disabled={busy} onPress={()=>Alert.alert('記事を削除しますか？','元に戻せません。',[{text:'キャンセル',style:'cancel'},{text:'削除する',style:'destructive',onPress:()=>void act({action:'delete',id:post.id},()=>router.replace('/(tabs)/feed'))}])}><Text style={{color:C.accentInk}}>削除する</Text></Pressable></View>}
-      {post.status==='published'&&<>
-        <Text style={s.name}>コメント {comments.length}件</Text>
-        {comments.map(comment=><View key={comment.id} style={s.card}><Text style={s.name}>{comment.authorName}</Text><Text style={s.meta}>{comment.createdAt.slice(0,10)}</Text><Text style={s.body}>{comment.body}</Text>{comment.canDelete&&<Pressable disabled={busy} onPress={()=>Alert.alert('コメントを削除しますか？','',[{text:'キャンセル',style:'cancel'},{text:'削除する',style:'destructive',onPress:()=>void act({action:'deleteComment',commentId:comment.id})}])}><Text style={s.link}>コメントを削除</Text></Pressable>}{!comment.canDelete&&<Pressable disabled={busy} onPress={()=>{setReportComment(comment.id);setReport(true);}}><Text style={s.link}>コメントを報告</Text></Pressable>}</View>)}
-        <TextInput style={s.input} value={body} onChangeText={setBody} editable={!busy} multiline maxLength={1500} placeholder="コメントを書く" accessibilityLabel="コメント"/>
-        <PrimaryButton disabled={busy||!body.trim()} label="コメントを投稿" onPress={()=>void act({action:'comment',id:post.id,body:body.trim()},()=>setBody(''))}/>
-      </>}
+      {post.status==='published'&&<SocialReplies post={post} onChange={load}/>}
       {report&&<View style={s.card}>
         <Text style={s.name}>{reportComment ? 'コメントを報告する' : 'この記事を報告する'}</Text>
         {['不適切な内容','迷惑行為・スパム','その他'].map(r=><Pressable key={r} onPress={()=>setReason(r)} style={s.option}><Text style={s.link}>{reason===r?'● ':'○ '}{r}</Text></Pressable>)}

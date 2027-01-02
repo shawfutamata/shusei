@@ -3409,3 +3409,33 @@ html.tasuki-board-keyboard body.tasuki-board-mounted .modal-backdrop{
 }
 html.tasuki-board-keyboard body.tasuki-board-mounted .modal-backdrop .modal{max-height:100%}
 html.tasuki-board-keyboard body.tasuki-board-mounted .modal-backdrop .modal.is-full{height:100%;max-height:100%}
+
+/* アイコンのみのフローティングナビ。従来の高さ・viewport固定領域はそのまま、
+   見える部分だけを角丸ピルにして、キーボード復帰と本文最終行を守る。 */
+body.tasuki-board-mounted .bottom-nav.is-four{
+  isolation:isolate;pointer-events:none;border:0;border-radius:0;background:transparent;
+  backdrop-filter:none;box-shadow:none;padding:12px 24px calc(18px + env(safe-area-inset-bottom));
+  align-items:center;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
+}
+body.tasuki-board-mounted .bottom-nav.is-four::before{
+  content:"";position:absolute;inset:12px 20px calc(18px + env(safe-area-inset-bottom));
+  border-radius:999px;background:rgba(91,111,132,.90);backdrop-filter:blur(16px);
+  -webkit-backdrop-filter:blur(16px);box-shadow:0 6px 20px #13233f29;
+  border:1px solid #ffffff33;z-index:-1;
+}
+body.tasuki-board-mounted .bottom-nav.is-four button{
+  pointer-events:auto;color:#fff;border-radius:999px;min-height:44px;height:46px;padding:0;gap:0;
+  justify-content:center;align-content:center;transition:background-color .14s,color .14s;
+}
+body.tasuki-board-mounted .bottom-nav.is-four button>span{font-size:28px}
+body.tasuki-board-mounted .bottom-nav.is-four button.active{background:#fff;color:#1478d6}
+body.tasuki-board-mounted .bottom-nav.is-four button:focus-visible{outline:2px solid #1478d6;outline-offset:1px}
+body.tasuki-board-mounted .bottom-nav.is-four .nav-badge{background:#d73745;color:#fff;border:1px solid #fff;top:-5px;left:calc(50% + 5px)}
+@media(min-width:481px){body.tasuki-board-mounted .bottom-nav.is-four{padding-top:20px;padding-bottom:calc(20px + env(safe-area-inset-bottom))}body.tasuki-board-mounted .bottom-nav.is-four::before{top:20px;bottom:calc(20px + env(safe-area-inset-bottom))}}
+@media(prefers-reduced-motion:reduce){body.tasuki-board-mounted .bottom-nav.is-four button{transition:none}}
+
+/* ホームの検索アイコンは外枠・可視文字なし。操作領域とフォーカス表示は維持。 */
+.header-tools{gap:7px}
+.header-search,.header-search.is-borderless{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:#41638f;font-size:23px}
+.header-search:hover,.header-search.active{border:0;background:transparent;color:var(--blue)}
+.header-search:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
