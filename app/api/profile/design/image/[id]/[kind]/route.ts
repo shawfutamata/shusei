@@ -1,0 +1,3 @@
+import { requireActiveMember } from '@/app/app-auth';
+import { profileDesignImage } from '@/db/profile-design';
+export async function GET(_request:Request,{params}:{params:Promise<{id:string;kind:string}>}){const gate=await requireActiveMember();if(gate.response)return gate.response;const {id,kind}=await params;const file=await profileDesignImage(gate.user.userId,id,kind);if(!file)return new Response(null,{status:404,headers:{'Cache-Control':'private,no-store'}});return new Response(file.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff'}});}

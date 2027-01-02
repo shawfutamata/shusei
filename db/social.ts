@@ -1,6 +1,8 @@
 import { env } from 'cloudflare:workers';
-import { ensureDatabase } from './data';
+import { ensureDatabase, sendMatchingPushNotifications, sendMatchingMobileNotifications } from './data';
+import { recordFollowPublication } from './follow-notifications';
 import { serviceUrl } from '@/app/brand';
+import { isSocialStamp } from '@/app/social-stamps';
 import { objectionableContentMessage } from '@/app/request-policy';
 
 export class SocialError extends Error { constructor(message: string, public code = 400) { super(message); } }
@@ -18,7 +20,7 @@ function asText(v:unknown,max:number,required=false) { if(typeof v!=='string') {
 function checkContent(s:string){const error=objectionableContentMessage(s);if(error)throw new SocialError(error);}
 function idOf(v:unknown){if(typeof v!=='string'||!uuid.test(v))throw new SocialError('対象を確認してください。');return v;}
 function bool(v:unknown){if(typeof v!=='boolean')throw new SocialError('入力内容を確認してください。');return v;}
-async function postShapes(viewer:string, posts:Row[]) {
+async function postShapes(viewer:string, posts:Row[],stamps=false) {
   if(!posts.length)return [];
   const ids=posts.map(p=>p.id),placeholders=ids.map((_,i)=>'?'+(i+2)).join(',');
   const [react,comments]=await Promise.all([
@@ -26,6 +28,7 @@ async function postShapes(viewer:string, posts:Row[]) {
     env.DB.prepare(`SELECT c.post_id AS postId,COUNT(*) AS n FROM social_comments c JOIN members a ON a.id=c.author_id WHERE c.post_id IN (${placeholders}) AND c.hidden=0 AND ${active('a')} AND ${notBlocked('c.author_id')} GROUP BY c.post_id`).bind(viewer,...ids).all<{postId:string;n:number}>()]);
   const reactionsByPost=new Map<string,{emoji:string;count:number;reacted:boolean}[]>();
   for(const {postId,emoji,count,reacted} of react.results){
+    if(!stamps&&isSocialStamp(emoji))continue;
     const list=reactionsByPost.get(postId)??[];list.push({emoji,count,reacted:!!reacted});reactionsByPost.set(postId,list);
   }
   const commentCount=new Map(comments.results.map(c=>[c.postId,c.n]));
@@ -35,7 +38,7 @@ async function postShapes(viewer:string, posts:Row[]) {
     return {...rest,avatarUrl:avatarKey?'/api/avatar/'+encodeURIComponent(p.authorId)+'?v='+avatarVersion:'',imageUrl:imagePath(imageId),following:!!following,likeCount:heart?.count??0,liked:heart?.reacted??false,commentCount:commentCount.get(p.id)??0,reactions,canEdit:p.authorId===viewer,shareUrl:p.visibility==='public'&&p.status==='published'?serviceUrl+'/articles/'+p.id:''};
   });
 }
-async function postShape(viewer:string,p:Row){return (await postShapes(viewer,[p]))[0]!;}
+async function postShape(viewer:string,p:Row,stamps=false){return (await postShapes(viewer,[p],stamps))[0]!;}
 export async function listSocial(viewer:string,query:URLSearchParams) {
   await ensureDatabase();
   const scope=query.get('scope')||'all';
@@ -59,14 +62,14 @@ export async function listSocial(viewer:string,query:URLSearchParams) {
   const rows=(await env.DB.prepare(`${rankedBase} WHERE ${filters.join(' AND ')} ORDER BY ${popular?'popularity DESC,':''}p.created_at DESC,p.id DESC LIMIT ${bind(limit+1)}`).bind(...values).all<Row & {popularity?:number}>()).results;
   const selected=rows.slice(0,limit);const last=selected.at(-1);
   const following=scope==='author'?!!(await env.DB.prepare(`SELECT 1 FROM social_follows f JOIN members m ON m.id=f.author_id WHERE f.follower_id=?1 AND f.author_id=?2 AND ${active('m')} AND ${notBlocked('f.author_id')}`).bind(viewer,author).first()):false;
-  return {posts:await postShapes(viewer,selected),nextCursor:rows.length>limit&&last?btoa(JSON.stringify([last.createdAt,last.id,last.popularity??0])):null,following};
+  return {posts:await postShapes(viewer,selected,query.get('stamps')==='1'),nextCursor:rows.length>limit&&last?btoa(JSON.stringify([last.createdAt,last.id,last.popularity??0])):null,following};
 }
-export async function socialDetail(viewer:string,id:string){
+export async function socialDetail(viewer:string,id:string,stamps=false){
   await ensureDatabase();const p=await required(viewer,id);
   const comments=(await env.DB.prepare(`SELECT c.id,c.author_id AS authorId,a.display_name AS authorName,c.body,c.created_at AS createdAt FROM social_comments c JOIN members a ON a.id=c.author_id WHERE c.post_id=?2 AND c.hidden=0 AND ${active('a')} AND ${notBlocked('c.author_id')} ORDER BY c.created_at ASC LIMIT 200`).bind(viewer,id).all<{id:string;authorId:string;authorName:string;body:string;createdAt:string}>()).results.map(c=>({...c,canDelete:c.authorId===viewer||p.authorId===viewer}));
-  return {post:await postShape(viewer,p),comments};
+  return {post:await postShape(viewer,p,stamps),comments};
 }
-function emojiValue(value:unknown){if(typeof value!=='string'||value.length>32||!/^\p{Extended_Pictographic}(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D])*$/u.test(value))throw new SocialError('絵文字を選択してください。');return value==='❤'?'❤️':value;}
+function emojiValue(value:unknown){if(isSocialStamp(value))return value;if(typeof value!=='string'||value.length>32||!/^\p{Extended_Pictographic}(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D])*$/u.test(value))throw new SocialError('絵文字を選択してください。');return value==='❤'?'❤️':value;}
 export async function socialAction(viewer:string,input:Record<string,unknown>){
   await ensureDatabase();const now=new Date().toISOString();
   switch(input.action){
@@ -78,14 +81,18 @@ export async function socialAction(viewer:string,input:Record<string,unknown>){
       if(input.imageUrl){const url=asText(input.imageUrl,200);imageId=idOf(url.replace(/^\/api\/social\/image\//,''));if(url!==imagePath(imageId)||!await env.DB.prepare('SELECT 1 FROM social_images WHERE id=? AND owner_id=?').bind(imageId,viewer).first())throw new SocialError('画像を確認してください。');}
       const id=input.id?idOf(input.id):crypto.randomUUID();
       if(input.id){const r=await env.DB.prepare("UPDATE social_posts SET title=?,body=?,image_id=?,visibility=?,status=?,updated_at=? WHERE id=? AND author_id=? AND status IN ('draft','published')").bind(title,body,imageId,visibility,status,now,id,viewer).run();if(!r.meta.changes)throw new SocialError('編集できません。',404);}
-      else await env.DB.prepare('INSERT INTO social_posts (id,author_id,title,body,image_id,visibility,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind(id,viewer,title,body,imageId,visibility,status,now,now).run();
+      else await env.DB.prepare("INSERT INTO social_posts (id,author_id,title,body,image_id,visibility,status,created_at,updated_at,follow_notice_claim) VALUES (?,?,?,?,?,?,?,?,?,'')").bind(id,viewer,title,body,imageId,visibility,status,now,now).run();
+      if(status==='published' && await recordFollowPublication('blog',id,viewer).catch(()=>false)){
+        const item={id,title,industryTags:[]};
+        await Promise.allSettled([sendMatchingPushNotifications(viewer,item,'blog'),sendMatchingMobileNotifications(viewer,item,'blog')]);
+      }
       return {post:await postShape(viewer,await required(viewer,id))};
     }
     case 'follow':{
       const author=asText(input.authorId,150,true),following=bool(input.following);
       if(author===viewer)throw new SocialError('自分はフォローできません。');
       if(following){if(!await env.DB.prepare(`SELECT 1 FROM members m WHERE m.id=?2 AND ${active('m')} AND ${notBlocked('m.id')}`).bind(viewer,author).first())throw new SocialError('会員が見つかりません。',404);await env.DB.prepare('INSERT OR IGNORE INTO social_follows VALUES (?,?)').bind(viewer,author).run();}
-      else await env.DB.prepare('DELETE FROM social_follows WHERE follower_id=? AND author_id=?').bind(viewer,author).run();break;
+      else await env.DB.batch([env.DB.prepare('DELETE FROM social_follows WHERE follower_id=? AND author_id=?').bind(viewer,author),env.DB.prepare('DELETE FROM follow_notices WHERE member_id=? AND author_id=?').bind(viewer,author)]);break;
     }
     case 'like':case 'react':{
       const id=idOf(input.id);await published(viewer,id);
@@ -117,18 +124,28 @@ export async function socialImage(viewer:string|null,id:string){
   const image=await env.DB.prepare(`SELECT i.mime FROM social_images i JOIN members o ON o.id=i.owner_id WHERE i.id=?2 AND ${active('o')} AND (i.owner_id=?1 OR EXISTS (SELECT 1 FROM social_posts p JOIN members m ON m.id=p.author_id WHERE p.image_id=i.id AND p.status='published' AND ${active('m')} AND (p.visibility='public' OR (?1<>'' AND ${notBlocked('p.author_id')}))) OR (?1<>'' AND EXISTS (SELECT 1 FROM social_features f WHERE f.image_id=i.id AND f.enabled=1 AND ${notBlocked('i.owner_id')})))`).bind(viewer||'',id).first<{mime:string}>();
   if(!image)return null;const file=await env.AVATARS.get('social-images/'+id);return file?{file,mime:image.mime}:null;
 }
-type FeatureRow={id:string;title:string;subtitle:string;imageId:string;postIds:string;enabled:number;sortOrder:number};
-const featureBase="SELECT id,title,subtitle,COALESCE(image_id,'') AS imageId,post_ids AS postIds,enabled,sort_order AS sortOrder FROM social_features";
-function featureShape(f:FeatureRow){return {id:f.id,title:f.title,subtitle:f.subtitle,imageUrl:imagePath(f.imageId)};}
+type FeatureRow={id:string;title:string;subtitle:string;imageId:string;postIds:string;enabled:number;sortOrder:number;category:string;body:string;memberIds:string;publishedAt:string};
+const featureBase="SELECT id,title,subtitle,COALESCE(image_id,'') AS imageId,post_ids AS postIds,enabled,sort_order AS sortOrder,category,body,member_ids AS memberIds,published_at AS publishedAt FROM social_features";
+function featureShape(f:FeatureRow,saved=false){return {id:f.id,title:f.title,subtitle:f.subtitle,imageUrl:imagePath(f.imageId),category:f.category,body:f.body,publishedAt:f.publishedAt,saved};}
 function parseIds(s:string):string[]{try{const x=JSON.parse(s);return Array.isArray(x)?x.filter(v=>typeof v==='string'&&uuid.test(v)):[];}catch{return [];}}
-export async function socialFeatures(viewer:string,id:string|null){
+function parseMemberIds(s:string):string[]{try{const x=JSON.parse(s);return Array.isArray(x)?x.filter(v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(v)).slice(0,40):[];}catch{return [];}}
+export async function socialFeatures(viewer:string,id:string|null,stamps=false){
   await ensureDatabase();
-  if(!id){const features=(await env.DB.prepare(featureBase+' WHERE enabled=1 ORDER BY sort_order,id LIMIT 30').all<FeatureRow>()).results;return {features:features.map(featureShape)};}
+  const saves=(await env.DB.prepare('SELECT feature_id AS id FROM social_feature_saves WHERE member_id=?').bind(viewer).all<{id:string}>()).results;const saved=new Set(saves.map(x=>x.id));
+  if(!id){const features=(await env.DB.prepare(featureBase+' WHERE enabled=1 ORDER BY sort_order,id LIMIT 30').all<FeatureRow>()).results;return {features:features.map(f=>featureShape(f,saved.has(f.id)))};}
   const row=await env.DB.prepare(featureBase+' WHERE id=? AND enabled=1').bind(id).first<FeatureRow>();if(!row)throw new SocialError('特集が見つかりません。',404);
   const ids=parseIds(row.postIds);
   const rows=ids.length?(await env.DB.prepare(`${base} WHERE p.status='published' AND ${visible} AND p.id IN (${ids.map((_,i)=>'?'+(i+2)).join(',')})`).bind(viewer,...ids).all<Row>()).results:[];
   const indexed=new Map(rows.map(p=>[p.id,p]));const posts=ids.map(id=>indexed.get(id)).filter((p):p is Row=>!!p);
-  return {feature:featureShape(row),posts:await postShapes(viewer,posts)};
+  const memberIds=parseMemberIds(row.memberIds);
+  const members=memberIds.length?(await env.DB.prepare(`SELECT m.id,m.display_name AS name,m.company,m.company_pr AS summary,m.avatar_key AS avatarKey,m.avatar_version AS avatarVersion FROM members m WHERE ${active('m')} AND ${notBlocked('m.id')} AND m.id IN (${memberIds.map((_,i)=>'?'+(i+2)).join(',')})`).bind(viewer,...memberIds).all<{id:string;name:string;company:string;summary:string;avatarKey:string;avatarVersion:number}>()).results:[];
+  const memberMap=new Map(members.map(m=>[m.id,{id:m.id,name:m.name,company:m.company,summary:m.summary.slice(0,180),avatarUrl:m.avatarKey?'/api/avatar/'+encodeURIComponent(m.id)+'?v='+m.avatarVersion:''}]));
+  return {feature:featureShape(row,saved.has(row.id)),posts:await postShapes(viewer,posts,stamps),members:memberIds.flatMap(id=>memberMap.has(id)?[memberMap.get(id)!]:[])};
+}
+export async function saveSocialFeature(viewer:string,id:string,saved:boolean){
+  await ensureDatabase();if(!await env.DB.prepare('SELECT 1 FROM social_features WHERE id=? AND enabled=1').bind(id).first())throw new SocialError('特集が見つかりません。',404);
+  if(saved)await env.DB.prepare('INSERT OR IGNORE INTO social_feature_saves VALUES(?,?)').bind(viewer,id).run();else await env.DB.prepare('DELETE FROM social_feature_saves WHERE member_id=? AND feature_id=?').bind(viewer,id).run();
+  return {ok:true,saved};
 }
 export async function publicSocialPost(id:string){
   if(!uuid.test(id))return null;await ensureDatabase();
@@ -136,11 +153,11 @@ export async function publicSocialPost(id:string){
 }
 export async function adminSocial(){
   await ensureDatabase();
-  const [features,posts,reports]=await Promise.all([
+  const [features,posts,reports,members]=await Promise.all([
     env.DB.prepare(featureBase+' ORDER BY sort_order,id').all<FeatureRow>(),
     env.DB.prepare("SELECT p.id,p.title,m.display_name AS authorName FROM social_posts p JOIN members m ON m.id=p.author_id WHERE p.status='published' ORDER BY p.created_at DESC LIMIT 200").all<{id:string;title:string;authorName:string}>(),
-    env.DB.prepare("SELECT r.id,r.post_id AS postId,r.comment_id AS commentId,r.reason,r.details,r.status,r.created_at AS createdAt,p.title,p.body,c.body AS commentBody FROM social_reports r JOIN social_posts p ON p.id=r.post_id LEFT JOIN social_comments c ON c.id=r.comment_id ORDER BY CASE WHEN r.status='new' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 200").all<{id:string;postId:string;commentId:string;reason:string;details:string;status:string;createdAt:string;title:string;body:string;commentBody:string|null}>()]);
-  return {features:features.results.map(f=>({...featureShape(f),enabled:!!f.enabled,sortOrder:f.sortOrder,postIds:parseIds(f.postIds)})),posts:posts.results,reports:reports.results};
+    env.DB.prepare("SELECT r.id,r.post_id AS postId,r.comment_id AS commentId,r.reason,r.details,r.status,r.created_at AS createdAt,p.title,p.body,c.body AS commentBody FROM social_reports r JOIN social_posts p ON p.id=r.post_id LEFT JOIN social_comments c ON c.id=r.comment_id ORDER BY CASE WHEN r.status='new' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 200").all<{id:string;postId:string;commentId:string;reason:string;details:string;status:string;createdAt:string;title:string;body:string;commentBody:string|null}>(),env.DB.prepare(`SELECT id,display_name AS name,company FROM members m WHERE ${active('m')} ORDER BY display_name LIMIT 1000`).all<{id:string;name:string;company:string}>()]);
+  return {features:features.results.map(f=>({...featureShape(f),enabled:!!f.enabled,sortOrder:f.sortOrder,postIds:parseIds(f.postIds),memberIds:parseMemberIds(f.memberIds)})),posts:posts.results,reports:reports.results,members:members.results};
 }
 export async function adminSocialAction(viewer:string,input:Record<string,unknown>){
   await ensureDatabase();
@@ -150,8 +167,12 @@ export async function adminSocialAction(viewer:string,input:Record<string,unknow
     const postIds=[...new Set(input.postIds.map(idOf))];if(postIds.length){const matched=await env.DB.prepare(`SELECT count(*) AS n FROM social_posts WHERE status='published' AND id IN (${postIds.map(()=>'?').join(',')})`).bind(...postIds).first<{n:number}>();if(matched?.n!==postIds.length)throw new SocialError('公開記事を選択してください。');}
     let imageId:string|null=null;
     if(input.imageUrl){imageId=idOf(asText(input.imageUrl,200).replace(/^\/api\/social\/image\//,''));if(!await env.DB.prepare('SELECT 1 FROM social_images WHERE id=? AND owner_id=?').bind(imageId,viewer).first())throw new SocialError('運営が登録した画像を選択してください。');}
-    const sort=Number(input.sortOrder)||0;
-    await env.DB.prepare('INSERT INTO social_features VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,subtitle=excluded.subtitle,image_id=excluded.image_id,post_ids=excluded.post_ids,enabled=excluded.enabled,sort_order=excluded.sort_order').bind(id,title,subtitle,imageId,JSON.stringify(postIds),enabled?1:0,Math.max(-10000,Math.min(10000,Math.trunc(sort)))).run();
+    const sort=Number(input.sortOrder)||0,category=asText(input.category,60),body=asText(input.body,5000);checkContent(category+' '+body);
+    const memberIds=Array.isArray(input.memberIds)?[...new Set(input.memberIds.map(v=>asText(v,160,true)))]:[];
+    if(memberIds.length>40||memberIds.some(v=>!/^[A-Za-z0-9_-]{1,160}$/.test(v)))throw new SocialError('紹介会員をご確認ください。');
+    if(memberIds.length){const found=await env.DB.prepare(`SELECT COUNT(*) AS n FROM members m WHERE ${active('m')} AND m.id IN (${memberIds.map(()=>'?').join(',')})`).bind(...memberIds).first<{n:number}>();if(found?.n!==memberIds.length)throw new SocialError('公開可能な会員を選択してください。');}
+
+    await env.DB.prepare("INSERT INTO social_features (id,title,subtitle,image_id,post_ids,enabled,sort_order,category,body,member_ids,published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,subtitle=excluded.subtitle,image_id=excluded.image_id,post_ids=excluded.post_ids,enabled=excluded.enabled,sort_order=excluded.sort_order,category=excluded.category,body=excluded.body,member_ids=excluded.member_ids,published_at=CASE WHEN social_features.published_at='' THEN excluded.published_at ELSE social_features.published_at END").bind(id,title,subtitle,imageId,JSON.stringify(postIds),enabled?1:0,Math.max(-10000,Math.min(10000,Math.trunc(sort))),category,body,JSON.stringify(memberIds),enabled?new Date().toISOString():'').run();
   }else if(input.action==='resolve'){
     const id=idOf(input.id),hide=bool(input.hide);const report=await env.DB.prepare("SELECT post_id AS postId,comment_id AS commentId FROM social_reports WHERE id=? AND status='new'").bind(id).first<{postId:string;commentId:string}>();if(!report)throw new SocialError('報告が見つかりません。',404);
     const statements=[env.DB.prepare("UPDATE social_reports SET status=? WHERE id=?").bind(hide?'hidden':'resolved',id)];

@@ -59,7 +59,7 @@ const steps: Step[] = [
   {
     eyebrow: 'STEP 5', title: '広告で見てもらう数を増やす',
     body: '画面上部のバナーや掲示板の上位に出せます。掲載日数分の1回払いで、自動更新はありません。',
-    targets: ['.bottom-nav .nav-ads'], click: 'ここをタップ',
+    targets: ['.ad-entry-open', '.bottom-nav .nav-mypage'], click: 'ここをタップ',
   },
 ];
 

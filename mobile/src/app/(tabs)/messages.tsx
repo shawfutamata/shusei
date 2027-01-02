@@ -2,10 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Easing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { Avatar, EmptyState, PageHeading, PrimaryButton, Screen } from '@/components/chrome';
+import { Avatar, EmptyState, PrimaryButton, Screen } from '@/components/chrome';
 import { AppColors } from '@/constants/app';
 import { messageApi, type MessageThread } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -29,12 +29,14 @@ export default function MessagesScreen() {
   const [failedStorageKey, setFailedStorageKey] = useState<string | null>(null);
   const [readAgain, setReadAgain] = useState(0);
   const [message, setMessage] = useState('');
+  const [query,setQuery]=useState('');
+  const [unreadOnly,setUnreadOnly]=useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const work = useRef(false);
   const openRow = useRef<{ key: string; swipe: SwipeController } | null>(null);
   const pins = pinRecord?.storageKey === storageKey ? pinRecord : null;
-  const threads = orderMessageThreads(board.threads, pins?.keys ?? []);
+  const threads = orderMessageThreads(board.threads, pins?.keys ?? []).filter(t=>(!unreadOnly||t.unread>0)&&[t.partnerName,t.partnerCompany,t.title,t.locked?'':t.lastBody].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 
   useEffect(() => {
     if (!storageKey) return;
@@ -108,14 +110,14 @@ export default function MessagesScreen() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <Screen floatingAction header refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />}>
-        <PageHeading eyebrow="MESSAGES" title="個別メッセージ" />
-        <Text style={styles.lead}>右にスワイプすると固定、左にスワイプすると一覧から削除のボタンが開きます。「操作」からも選べます。</Text>
+      <Screen floatingAction header white refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />}>
+        <View style={styles.heading}><Text style={styles.headingTitle}>メッセージ</Text><Pressable accessibilityRole="button" accessibilityLabel="新規メッセージ" onPress={()=>router.push({pathname:'/search',params:{mode:'members'}})} style={styles.new}><Ionicons name="create-outline" size={23} color={AppColors.blueDark}/><Text style={styles.moreText}>新規</Text></Pressable></View>
+        <View style={styles.search}><Ionicons name="search" size={18} color={AppColors.muted}/><TextInput accessibilityLabel="メッセージを検索" placeholder="名前・会社名・メッセージを検索" value={query} onChangeText={setQuery} style={styles.searchInput}/></View><View style={{flexDirection:'row',gap:7}}>{[false,true].map(v=><Pressable key={String(v)} style={[styles.filter,unreadOnly===v&&styles.filterOn]} onPress={()=>setUnreadOnly(v)} accessibilityRole="button" accessibilityState={{selected:unreadOnly===v}}><Text style={styles.moreText}>{v?'未読':'すべて'}</Text></Pressable>)}</View>
         {!!message && <Text style={styles.status} accessibilityLiveRegion="polite">{message}</Text>}
         {failedStorageKey && failedStorageKey === storageKey ? <Pressable style={styles.retry} accessibilityRole="button" onPress={() => setReadAgain((value) => value + 1)}><Text style={styles.status}>固定状態を読み込めませんでした。再試行</Text></Pressable> : null}
         {board.messageError ? <Pressable onPress={() => void board.refresh()} accessibilityRole="button"><Text style={styles.status}>{board.messageError} 再試行</Text></Pressable> : null}
         {board.messageLoading && !threads.length ? <Text style={styles.lead}>読み込んでいます…</Text> : board.messageError && !threads.length ? null : threads.length === 0 ? (
-          <EmptyState title="やり取りはまだありません" text="オファーやメッセージを送ると、相手とのやり取りがここにまとまります。" action={<PrimaryButton label="案件を見る" onPress={() => router.push('/search')} />} />
+          <EmptyState title={board.threads.length?"該当するメッセージはありません":"やり取りはまだありません"} text={board.threads.length?"検索条件や未読の絞り込みを変更してください。":"オファーやメッセージを送ると、相手とのやり取りがここにまとまります。"} action={<PrimaryButton label="案件を見る" onPress={() => router.push('/search')} />} />
         ) : (
           <View style={styles.list}>
             {threads.map((thread) => (
@@ -242,22 +244,22 @@ function MessageSwipeRow({ thread, pinned, pinEnabled, busy, onClaim, onClosed, 
         <Animated.View style={animatedRow}>
           <View style={styles.row}>
             <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel={`${thread.partnerName}さんのプロフィール`}>
-              <Avatar path={thread.partnerAvatarUrl} name={thread.partnerName} />
+              <Avatar path={thread.partnerAvatarUrl} name={thread.partnerName} size={52} />
             </Pressable>
             <Pressable style={styles.main} onPress={onThread} accessibilityRole="button" accessibilityLabel={`${thread.partnerName}さんとの会話`} accessibilityHint={pinned ? '固定中' : undefined}>
               <View style={styles.nameRow}>
                 {pinned ? <Ionicons name="pin" size={15} color={AppColors.blueDark} accessibilityLabel="固定中" /> : null}
                 <Text style={styles.name} numberOfLines={1}>{thread.partnerName}{thread.partnerCompany ? `　${thread.partnerCompany}` : ''}</Text>
               </View>
-              <Text style={styles.subject} numberOfLines={1}>{thread.kind === 'dm' ? 'メッセージ' : `${thread.kind === 'ad' ? '広告' : '案件'}：${thread.title}`}</Text>
-              <Text style={styles.body} numberOfLines={2}>{thread.locked ? 'スタンダードの会員向けの内容です' : thread.lastBody}</Text>
+              {thread.kind!=='dm'&&<Text style={styles.subject} numberOfLines={1}>{thread.kind==='ad'?'広告':'案件'}：{thread.title}</Text>}
+              <Text style={[styles.body,thread.unread>0&&styles.unreadText]} numberOfLines={1}>{thread.locked ? 'スタンダードの会員向けの内容です' : thread.lastBody}</Text>
             </Pressable>
             <View style={styles.side}>
               <Text style={styles.when}>{shortDate(thread.lastAt)}</Text>
               {thread.unread > 0 ? <Text style={styles.badge}>{thread.unread > 99 ? '99+' : thread.unread}</Text> : null}
               <Pressable style={styles.more} onPress={onMenu} accessibilityRole="button" accessibilityLabel={`${thread.partnerName}さんとの会話の操作`} disabled={busy}>
                 <Ionicons name="ellipsis-horizontal" size={17} color={AppColors.blueDark} />
-                <Text style={styles.moreText}>操作</Text>
+
               </Pressable>
             </View>
           </View>
@@ -268,14 +270,15 @@ function MessageSwipeRow({ thread, pinned, pinEnabled, busy, onClaim, onClosed, 
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: { flex: 1,backgroundColor:'#fff' },
+  heading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},headingTitle:{fontSize:24,fontWeight:'900',color:AppColors.ink},new:{flexDirection:'row',alignItems:'center',gap:3,padding:7},search:{flexDirection:'row',alignItems:'center',gap:7,backgroundColor:'#f2f4f7',borderRadius:12,paddingHorizontal:10,minHeight:42},searchInput:{flex:1,minWidth:0,color:AppColors.ink,fontSize:13},filter:{borderWidth:1,borderColor:AppColors.line,borderRadius:22,paddingHorizontal:14,paddingVertical:7,backgroundColor:'#fff'},filterOn:{backgroundColor:'#e7eff9',borderColor:'#e7eff9'},unreadText:{fontWeight:'900',color:AppColors.ink},
   lead: { color: '#4A5C76', fontSize: 14, lineHeight: 22 },
   status: { color: AppColors.blueDark, fontSize: 13, lineHeight: 19 },
   retry: { minHeight: 44, justifyContent: 'center' },
-  list: { gap: 8 },
-  swipeContainer: { borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: AppColors.line, backgroundColor: '#FFF' },
-  row: { minHeight: 92, backgroundColor: '#FFF', paddingHorizontal: 10, paddingVertical: 10, flexDirection: 'row', gap: 9, alignItems: 'flex-start' },
-  main: { minHeight: 60, flex: 1, minWidth: 0, gap: 3 },
+  list: { gap: 0,backgroundColor:'#fff' },
+  swipeContainer: { overflow: 'hidden', borderBottomWidth: 1, borderColor:'#f0f3f6', backgroundColor: '#FFF' },
+  row: { minHeight: 65, backgroundColor: '#FFF', paddingHorizontal: 3, paddingVertical: 7, flexDirection: 'row', gap: 9, alignItems: 'center' },
+  main: { minHeight: 48, flex: 1, minWidth: 0, gap: 3 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   name: { flexShrink: 1, color: AppColors.ink, fontSize: 15, fontWeight: '800' },
   subject: { color: AppColors.blueDark, fontSize: 12, fontWeight: '700' },
@@ -283,7 +286,7 @@ const styles = StyleSheet.create({
   side: { alignItems: 'flex-end', gap: 2 },
   when: { color: '#61758E', fontSize: 11, fontWeight: '700' },
   badge: { minWidth: 22, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden', borderRadius: 11, backgroundColor: AppColors.blue, color: '#fff', fontSize: 12, fontWeight: '800', textAlign: 'center' },
-  more: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  more: { minWidth: 32, minHeight: 28, alignItems: 'center', justifyContent: 'center' },
   moreText: { color: AppColors.blueDark, fontSize: 10, fontWeight: '700' },
   swipeActionHost: { position: 'absolute', width: actionWidth, top: 0, bottom: 0 },
   swipeLeft: { left: 0 },

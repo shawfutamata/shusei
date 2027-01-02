@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import type { ProfileDesign } from '@/constants/profile-design';
 import * as SecureStore from 'expo-secure-store';
 import { SessionHttpError } from './session-actions';
 const tokenKey = 'member-hub-session-token';
@@ -124,6 +125,7 @@ export type MemberProfile = {
   id: string; displayName: string; company: string; positionTitle: string; venue: string; businessArea: string;
   primaryIndustry: string; industries: string[]; facebookUrl: string; avatarUrl: string; companyPr: string;
   rank: string; level: number; introCount: number; joinedAt: string;
+  followingCount:number; followerCount:number; following:boolean; postCount:number; design:ProfileDesign;
   requests: { id: string; title: string; category: string; workIntent?: string; deadline: string; budgetBand: string; budgetLabel: string; area: string; industryTags: string[]; thumbUrl: string }[];
 };
 

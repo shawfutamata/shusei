@@ -3275,3 +3275,100 @@ button.viz-export{border:0;background:transparent;cursor:pointer;font-family:inh
 .ad-step-actions:has(>button:nth-child(3)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .ad-step-actions:has(>button:nth-child(3)) > button:nth-child(2) { min-height:52px; padding:8px 12px; border:1px solid var(--line); border-radius:11px; background:#fff; color:var(--blue-dark); font-weight:800; }
 .ad-step-actions:has(>button:nth-child(3)) > .submit-button { grid-column:1/-1; }
+
+/* フォロー中の投稿通知と4つのSNSナビ。既存の広告の入口はホーム・設定に残す。 */
+.bottom-nav.is-four{grid-template-columns:repeat(4,minmax(0,1fr));padding-inline:clamp(4px,2vw,12px)}
+.bottom-nav.is-four button{gap:5px;padding:4px 0}
+.bottom-nav.is-four small{font-size:clamp(10px,3.2vw,13px);letter-spacing:-.02em;transform:none}
+.bottom-nav.is-four button>span{font-size:clamp(25px,7.2vw,31px)}
+.follow-notice-bell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;min-width:38px;height:40px;border:0;background:none;color:#41638f;font-weight:800}
+.follow-notice-bell svg{width:22px;height:22px}.follow-notice-bell small{font-size:10px;white-space:nowrap}
+.follow-notice-bell>span{position:absolute;top:0;right:-3px;border-radius:20px;background:#e04848;color:#fff;font-size:9px;padding:2px 4px}
+.follow-notices{display:grid;gap:12px;color:#15213a;min-width:0;padding-bottom:12px}
+.follow-notices h1,.follow-notices h2,.follow-notices p{margin:0}
+.follow-notices h1{font-size:24px}.follow-notices h2{font-size:15px}
+.follow-notices p{color:#64748b;font-size:13px}
+.notices-heading,.notices-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.follow-notices button:not(.notice-item){font-size:12px;font-weight:800;color:#155ea8;border:1px solid #d7e0ed;border-radius:10px;background:#fff;padding:8px 10px}
+.follow-notices button:disabled{opacity:.55}
+.notice-item{display:flex;align-items:center;gap:10px;text-align:left;background:#fff;border:1px solid #e4e9f0;padding:14px;border-radius:12px;width:100%;color:#15213a;min-width:0}
+.notice-item.notice-unread{background:#edf5ff;border-color:#c7dff8}
+.notice-item>span:nth-child(2){display:grid;gap:4px;flex:1;min-width:0;overflow-wrap:anywhere}
+.notice-item b{font-size:13px}.notice-item>span:nth-child(2)>span{font-size:13px}.notice-item small{font-size:11px;color:#64748b}
+.notice-icon{background:#dcecff;color:#155ea8;padding:10px;border-radius:100%;font-size:18px;flex-shrink:0}
+.notice-item i{width:8px;height:8px;background:#0875da;border-radius:100%;flex-shrink:0}
+.notice-switches{display:grid;gap:8px}.notice-switches label{display:flex;justify-content:space-between;align-items:center;font-weight:700;border:1px solid #e4e9f0;border-radius:10px;padding:10px 12px;background:#fff}
+.notice-switches input{width:22px;height:22px;accent-color:#1768b8}
+.browser-notice{display:grid;gap:7px;padding:12px;background:white;border:1px solid #e4e9f0;border-radius:12px;font-size:13px}
+@media(max-width:375px){.mobile-header{padding-inline:10px}.header-search{padding-inline:6px;gap:3px}.header-search small{font-size:11px}.header-tools{gap:2px}.mobile-brand{gap:4px}.mobile-brand b{font-size:15px}.follow-notice-bell{min-width:34px}}
+
+.member-page .member-head .member-avatar{width:76px;height:76px;font-size:26px}
+.member-social-counts{display:flex;justify-content:center;gap:28px;padding:9px 12px;background:#f5f8fc;border-radius:12px}
+.member-social-counts>div{text-align:center;display:grid;gap:4px}.member-social-counts b{font-size:21px;color:#15213a}.member-social-counts small{font-size:11px;font-weight:800;color:#64748b}
+.member-page .post-kinds{display:flex;flex-direction:row}.member-page .post-kinds button{flex:1}
+
+/* SNSプロフィール：カバー・アバターは固定比率で切り抜き、本文は前面カード。 */
+.member-social-profile{position:relative;isolation:isolate;overflow:hidden;gap:0;min-height:420px;border-radius:16px;padding:0 0 12px;background:#eef5fc}
+.profile-design-backdrop{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;pointer-events:none}
+.member-social-cover{height:122px;background:linear-gradient(135deg,#c7e6fc,#73b4e3);overflow:hidden}
+.member-social-cover img,.profile-design-cover-preview img,.profile-preview-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.member-social-card{position:relative;background:#ffffffef;border-radius:15px;margin:0 12px 12px;padding:12px;box-shadow:0 6px 20px #28527c15;display:grid;gap:8px}
+.member-social-card .member-head{align-items:flex-end;gap:10px;margin-top:-37px}
+.member-social-card .member-head .member-avatar{width:78px;height:78px;border:4px solid #fff;box-shadow:0 2px 8px #284b6b24}
+.member-social-card .member-head>div{padding-top:29px;min-width:0}
+.member-social-card .member-head b{font-size:20px;overflow-wrap:anywhere}
+.member-social-card .member-pr{border:0;padding:4px 2px;margin:0;background:transparent;font-size:13px}
+.member-social-card .member-social-counts{background:none;padding:8px 0;gap:0;justify-content:space-around}
+.member-social-counts>div{flex:1;border-right:1px solid #dbe2ea}.member-social-counts>div:last-child{border:0}
+.member-social-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.member-social-actions>button,.member-social-actions>div>button{width:100%;height:41px;margin:0;border-radius:10px;font-size:13px;font-weight:850}
+.member-social-actions>div>button,.member-social-actions>.submit-button{background:var(--profile-accent);color:#fff;border-color:var(--profile-accent)}
+.member-social-actions>button:not(.submit-button){background:#fff;color:var(--profile-accent);border:1.5px solid var(--profile-accent)}
+.member-extra{font-size:12px;color:#61738b}.member-extra summary{cursor:pointer;padding:3px 0}
+.member-social-content{background:#ffffffee;margin:0 12px;border-radius:14px;padding:10px;box-shadow:0 5px 18px #28527c10}
+.member-social-content .post-kinds button.selected{color:var(--profile-accent);border-bottom-color:var(--profile-accent)}
+.member-social-content .member-requests{padding:0}
+.modal-backdrop:has(.member-social-profile) .modal.is-full{padding-bottom:70px}
+.modal-backdrop:has(.member-social-profile) .modal-lead{display:none}
+.profile-design-editor{display:grid;gap:12px;color:#15213a}
+.profile-design-editor h1{font-size:22px;margin:0}.profile-design-box{border-radius:14px;padding:14px;background:#fff;border:1px solid #dce8f4;display:grid;gap:10px}
+.profile-design-box h2{font-size:14px;margin:0}.profile-design-box p{font-size:12px;color:#576b85;margin:0}.profile-design-box hr{border:0;border-top:1px solid #e0e7ef;width:100%;margin:3px 0}
+.profile-design-file{display:flex;align-items:center;gap:10px}.profile-design-avatar{width:63px;height:63px;border-radius:50%;object-fit:cover;background:#dcecff;display:grid;place-items:center;font-size:24px}
+.profile-design-cover-preview{width:50%;height:66px;overflow:hidden;border-radius:8px;background:#b9d9f3}
+.profile-design-box button,.profile-upload-button,.profile-design-actions button,.profile-design-preview-overlay>button{border:1px solid #0756a8;color:#0756a8;background:white;border-radius:20px;padding:8px 10px;font-size:12px;font-weight:800;text-align:center;cursor:pointer;display:block}
+.profile-upload-button input{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0}.profile-upload-button:focus-within{outline:2px solid #55bcec}
+.profile-design-box .profile-reset{border:0;color:#6b7280;padding:2px;text-align:right}
+.profile-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.profile-presets button{position:relative;padding:2px;height:70px;overflow:hidden;border-radius:9px;border:1px solid #d6dce5}.profile-presets img{width:100%;height:100%;object-fit:cover;border-radius:6px}.profile-presets button[aria-pressed=true]{border:2px solid #0756a8}.profile-presets i{position:absolute;top:5px;right:5px;border-radius:25px;background:#0756a8;color:#fff;padding:0 4px;font-style:normal}
+.profile-themes{display:flex;gap:12px}.profile-themes button{width:42px;height:42px;border:2px solid #d8e0e9;font-size:22px;padding:0}.profile-themes button[aria-pressed=true]{outline:2px solid #0756a8;outline-offset:2px}
+.profile-design-preview{position:relative;isolation:isolate;padding:15px;border-radius:14px;overflow:hidden;background:#eaf4ff;max-width:420px;width:100%;margin:auto}
+.profile-preview-cover{height:76px;background:linear-gradient(120deg,#b8d9fc,#64aedf);border-radius:8px 8px 0 0;overflow:hidden}.profile-preview-card{display:flex;gap:10px;align-items:center;background:#fff;padding:8px;border-radius:0 0 10px 10px;color:var(--profile-accent)}.profile-preview-avatar{margin-top:-27px;flex-shrink:0;width:58px;height:58px;border:3px solid white;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#deebfb}.profile-preview-avatar img{width:100%;height:100%;object-fit:cover}.profile-preview-card small{display:block;color:#4b6077;font-size:11px}
+.profile-design-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;position:sticky;bottom:78px;z-index:4;background:#f7fafe;padding:8px 0}.profile-design-actions button:last-child{background:#0756a8;color:#fff}
+.profile-design-preview-overlay{position:fixed;inset:0;background:#14213bcc;z-index:105;display:grid;align-content:center;justify-items:center;gap:13px;padding:20px}
+body:has(.member-social-profile) .bottom-nav{z-index:90}
+
+/* インスタ風の軽いDM一覧：大きなカードや説明を置かず、実際の会話だけを表示。 */
+.messages-page{background:#fff;min-height:70vh;gap:8px}
+.dm-list-heading{display:flex;align-items:center;justify-content:space-between;padding:3px 0;margin-bottom:5px}
+.dm-list-heading h1{font-size:24px;margin:0;color:#15213a}
+.dm-list-heading button{display:flex;align-items:center;gap:5px;border:none;background:#fff;color:#174f8b;font-weight:900;padding:8px}
+.dm-list-heading svg{width:22px;height:22px}
+.dm-search{display:flex;align-items:center;gap:8px;background:#f2f4f7;border-radius:12px;padding:8px 10px;color:#708096;height:42px}
+.dm-search .nav-icon{width:18px;height:18px}.dm-search input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:13px;color:#15213a}
+.dm-filter{display:flex;gap:8px}.dm-filter button{border:1px solid #e3e9ef;background:#fff;color:#60748b;border-radius:25px;padding:6px 14px;font-size:12px;font-weight:800}.dm-filter button[aria-pressed=true]{background:#e7eff9;color:#0756a8;border-color:#e7eff9}
+.messages-page .message-list{gap:0}.messages-page .message-swipe{border-radius:0;border-bottom:1px solid #f0f3f6}
+.messages-page .message-swipe-body{display:flex;align-items:center;gap:9px;padding:7px 0;min-height:65px}
+.messages-page .message-face{position:static;transform:none;display:block;padding:0;border:0;background:transparent;flex-shrink:0}
+.messages-page .message-face .member-avatar{width:51px;height:51px;border:0}
+.messages-page .message-row{display:flex;align-items:center;padding:0;gap:6px;min-width:0;flex:1;border:0;box-shadow:none;min-height:52px;background:#fff;border-radius:0}
+.messages-page .message-row.is-unread{background:#fff;box-shadow:none}
+.messages-page .message-main{all:unset;display:grid;min-width:0;flex:1;text-align:left;cursor:pointer;gap:2px}
+.messages-page .message-main b{font-size:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.messages-page .message-main b small{font-size:10px;font-weight:500;display:inline;margin-left:5px}
+.messages-page .message-main em{font-size:11px;color:#4e6d8e;font-style:normal;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.messages-page .message-main p{margin:0;font-size:12px;color:#64758b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.messages-page .is-unread .message-main p{font-weight:900;color:#15213a}
+.messages-page .message-side{position:static;padding:0;display:grid;justify-items:end;gap:3px;flex-shrink:0}
+.messages-page .message-side time{font-size:10px}.messages-page .message-more{position:static;padding:0 4px;min-height:28px;min-width:28px;font-size:20px;font-weight:900;background:#fff}
+
+.chat-bubble{border-radius:20px!important}
+.chat-form textarea,.chat-composer textarea{border-radius:22px!important}

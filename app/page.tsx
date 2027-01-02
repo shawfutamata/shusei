@@ -20,7 +20,7 @@ export const metadata = {
 
 export const dynamic = 'force-dynamic';
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ login?: string; ad?: string; adId?: string; tab?: string; welcome?: string; contact?:string; member?:string; action?:string; meeting?:string; request?:string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ login?: string; ad?: string; adId?: string; tab?: string; welcome?: string; contact?:string; member?:string; action?:string; meeting?:string; request?:string; feature?:string }> }) {
   // admin.tasuki.club は同じWorkerが受ける。管理画面の入口として使うので、
   // その名前で来た人は掲示板ではなく /admin へ送る。
   // **入れるかどうかは /admin 側でメールを見て決める。** ここは道案内だけ。
@@ -31,6 +31,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const requested = params.request;
   const requestPath = requestLinkPath(requested);
   const requestId = requestPath ? requested : '';
+  const featureId=typeof params.feature==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(params.feature)?params.feature:'';
   const access = await getAppAccess();
   if (!access) {
     if (requestId) {
@@ -41,6 +42,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
     const target=requestPath || (contact?`/?contact=${encodeURIComponent(contact)}`:member?`/?member=${encodeURIComponent(member)}`:action==='post'?`/?action=post${meeting?'&meeting='+encodeURIComponent(meeting):''}`:'');
     if(target)redirect(memberLoginPath(target));
     if (login) redirect(`/login?login=${encodeURIComponent(login)}`);
+    if(featureId)redirect(memberLoginPath('/?feature='+encodeURIComponent(featureId)));
+    if (tab === 'notifications') redirect(memberLoginPath('/?tab=notifications'));
     if (tab === 'survey' || tab === 'mypage') redirect(`/login/member?return_to=${encodeURIComponent('/?tab=mypage')}`);
     redirect('/login');
   }
@@ -53,11 +56,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const { ad, adId, tab, contact, member, action, welcome } = params;
   const adReturn = ad === 'done' || ad === 'cancel' || ad === 'extend-done' || ad === 'extend-cancel' ? ad : '';
   const adReturnId = typeof adId === 'string' && /^[a-zA-Z0-9_-]+$/.test(adId) ? adId : '';
-  const initialTab = welcome === 'registered' && !stats.company.trim() ? 'profile' : requestId ? 'search' : (tab === 'survey' || tab === 'mypage') ? 'mypage' : contact||member||action==='post' ? 'home' : undefined;
+  const initialTab = welcome === 'registered' && !stats.company.trim() ? 'profile' : requestId ? 'search' : featureId ? 'feed' : tab === 'notifications' ? 'notifications' : (tab === 'survey' || tab === 'mypage') ? 'mypage' : contact||member||action==='post' ? 'home' : undefined;
   const target=contact||member||'';
   const validTarget=target.length<=160&&/^[a-zA-Z0-9_-]+$/.test(target);
   const initialMemberId=!requestId&&!contact&&validTarget?member||'':'';
   const initialPost=!requestId&&!validTarget&&action==='post';
   const initialRequest = requestId && initialTab !== 'profile' ? (requests.find((r) => r.id === requestId) ?? null) : null;
-  return <BoardClient dashboardHref={ownerDashboardHref(access.user.email, isAdminEmail)} initialRequest={initialRequest} initialRequestUnavailable={Boolean(requestId && !initialRequest && initialTab !== 'profile')} initialMemberId={initialMemberId} initialPost={initialPost} canManageMeetings={isAdminEmail(access.user.email)} initialRequests={requests} initialStats={stats} initialAds={ads} userName={access.user.displayName} adReturn={adReturn} adReturnId={adReturnId} initialTab={initialTab} />;
+  return <BoardClient dashboardHref={ownerDashboardHref(access.user.email, isAdminEmail)} initialFeatureId={featureId} initialRequest={initialRequest} initialRequestUnavailable={Boolean(requestId && !initialRequest && initialTab !== 'profile')} initialMemberId={initialMemberId} initialPost={initialPost} canManageMeetings={isAdminEmail(access.user.email)} initialRequests={requests} initialStats={stats} initialAds={ads} userName={access.user.displayName} adReturn={adReturn} adReturnId={adReturnId} initialTab={initialTab} />;
 }

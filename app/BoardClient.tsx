@@ -1,7 +1,10 @@
 'use client';
 
-import { requestLinkUrl } from './request-link';
+import { requestLinkUrl, requestLinkPath } from './request-link';
 import LineConnectionCard from './LineConnectionCard';
+import ProfileDesignEditor, { ProfileDesignBackdrop } from './ProfileDesignEditor';
+import { defaultProfileDesign, themeColor } from './profile-design';
+import FollowNotifications, { FollowNoticeBell, clearBrowserPush } from './FollowNotifications';
 import { AccountDeletionPanel, BlockedMembersPanel, MemberSafetyActions } from './SafetyActions';
 import RequestKeywordField, { addRequestKeywords } from './RequestKeywordField';
 import { ChangeEvent, CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -55,7 +58,7 @@ import type { AdDay } from '@/db/data';
 import AdBanner from './AdBanner';
 import NeedPhotoViewer from './NeedPhotoViewer';
 import useBannerSwipe from './useBannerSwipe';
-import SocialFeed, { FeedNavIcon, MemberBlogPanel, SocialFeaturesShelf, SocialSpeedDial, type SocialView } from './SocialFeed';
+import SocialFeed, { FeedNavIcon, MemberBlogPanel, SocialFollowButton, SocialFeaturesShelf, SocialSpeedDial, type SocialView } from './SocialFeed';
 
 const categoryGuide = workIntentKeys.map((key) => ({ key, ...workIntentOptions[key] }));
 const workBadge = (value: unknown) => workIntentOptions[workIntentFor(value)];
@@ -295,7 +298,7 @@ function weekdayOf(date: string) {
 }
 
 /** 下のメニューの「マイページ」の中で行き来する画面。 */
-type MyTab = HomeBoardTab | 'feed' | 'search' | 'messages' | 'mypage' | 'settings' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback' | 'blocks' | 'delete';
+type MyTab = HomeBoardTab | 'feed' | 'notifications' | 'profile-design' | 'search' | 'messages' | 'mypage' | 'settings' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback' | 'blocks' | 'delete';
 
 /** マイページの「自分の投稿」に出す1件。掲示板の一覧とは別に読む。 */
 type MyRequest = {
@@ -305,7 +308,7 @@ type MyRequest = {
   thumbUrl: string; imageCount: number; hasVideo: boolean;
 };
 
-export default function BoardClient({ initialRequests, initialStats, initialAds, userName, adReturn = '', adReturnId = '', initialTab, initialMemberId = '', initialPost = false, initialRequest = null, initialRequestUnavailable = false, dashboardHref }: { dashboardHref?: string; initialRequests: BoardRequest[]; initialStats: MemberStats; initialAds: AdSlot[]; userName: string; canManageMeetings?:boolean; adReturn?: string; adReturnId?: string; initialTab?: MyTab; initialMemberId?: string; initialPost?: boolean; initialRequest?: BoardRequest | null; initialRequestUnavailable?: boolean }) {
+export default function BoardClient({ initialRequests, initialStats, initialAds, userName, adReturn = '', adReturnId = '', initialTab, initialFeatureId = '', initialMemberId = '', initialPost = false, initialRequest = null, initialRequestUnavailable = false, dashboardHref }: { dashboardHref?: string; initialRequests: BoardRequest[]; initialStats: MemberStats; initialAds: AdSlot[]; userName: string; canManageMeetings?:boolean; adReturn?: string; adReturnId?: string; initialTab?: MyTab; initialFeatureId?:string; initialMemberId?: string; initialPost?: boolean; initialRequest?: BoardRequest | null; initialRequestUnavailable?: boolean }) {
   const [requests, setRequests] = useState(initialRequests);
   const [stats, setStats] = useState(initialStats);
   const [recommendationKeywordState, setRecommendationKeywordState] = useState<
@@ -337,6 +340,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const [budgetFilter, setBudgetFilter] = useState('all');
   const [regionFilter, setRegionFilter] = useState('all');
   /** 探すページのタブ。仕事を探すか、人を探すか。 */
+  const [messageSearch,setMessageSearch]=useState('');
+  const [messageUnreadOnly,setMessageUnreadOnly]=useState(false);
   const [searchMode, setSearchMode] = useState<'requests' | 'members'>('requests');
   const [members, setMembers] = useState<MemberCard[] | null>(null);
   const [memberRecommendations, setMemberRecommendations] = useState<
@@ -355,7 +360,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   // 入稿できるマイページから始める。
   const [activeTab, setActiveTab] = useState<MyTab>(
     initialTab ?? (adReturn === 'done' ? 'mypage' : 'home'));
-  const [socialView, setSocialView] = useState<SocialView>({kind:'all'});
+  const [socialView, setSocialView] = useState<SocialView>(initialFeatureId?{kind:'feature',id:initialFeatureId}:{kind:'all'});
   const [memberProfileTab, setMemberProfileTab] = useState<'overview'|'blog'>('overview');
   const [myRequests, setMyRequests] = useState<MyRequest[]>([]);
   /** 編集中の投稿。null なら新規投稿。投稿のモーダルを両方で使い回す。 */
@@ -571,6 +576,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
     if (busy) return;
     setBusy(true);
     try {
+      await clearBrowserPush().catch(()=>undefined);
       await fetch('/api/auth/session', { method: 'DELETE' });
     } catch { /* 通信に失敗しても、開き直せば入り直しになる */ }
     window.location.assign('/');
@@ -1391,7 +1397,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   /** 広告あてにオファーする。入力も線引きも案件と同じで、宛先が違うだけ。 */
   /** ほかの会員のプロフィールを開く。掲示板の外へは出さない。 */
   async function openMember(memberId: string) {
-    setMemberProfileTab('overview'); setMemberProfile(null); setMemberLoading(true); setModal('member');
+    setMemberProfileTab('blog'); setMemberProfile(null); setMemberLoading(true); setModal('member');
     try {
       const response = await fetch(`/api/members/${encodeURIComponent(memberId)}`);
       if (!response.ok) { closeOverlay(); return showToast('この会員のプロフィールを開けませんでした。'); }
@@ -2389,6 +2395,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <button className={`header-search${activeTab === 'home' ? ' is-borderless' : ''}${navHere === 'search' ? ' active' : ''}`} onClick={() => {setSearchMode('requests');showSearch()}}>
             <SearchIcon /><small>案件を探す</small>
           </button>
+          <FollowNoticeBell memberId={stats.memberId} onOpen={()=>goTab('notifications')}/>
           <button className="header-profile" onClick={() => showProfileSettings()} aria-label="プロフィール設定">
             <Avatar src={stats.avatarUrl} name={shownName} className="mini-avatar" />
           </button>
@@ -2617,8 +2624,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <button type="button" className="recommend-settings" onClick={() => showSearch()}>案件を探す</button>
           </div>}
         </div>
-      </section> : activeTab === 'feed' ? <SocialFeed view={socialView} onView={setSocialView} memberId={stats.memberId} onAuthor={openMember} onManageRequests={showMyPosts}/> : activeTab === 'messages' ? <section className="profile-page messages-page" aria-labelledby="messages-title">
-        <header className="profile-page-heading"><p>MESSAGES</p><h1 id="messages-title">個別メッセージ</h1></header>
+      </section> : activeTab === 'profile-design' ? <section className="profile-page"><button className="page-back" type="button" aria-label="戻る" onClick={()=>void openMember(stats.memberId)}>‹</button><ProfileDesignEditor name={shownName} avatar={stats.avatarUrl} company={stats.company} onAvatar={()=>showProfileSettings()} onSaved={()=>{showToast('プロフィールデザインを保存しました。');void openMember(stats.memberId)}}/></section> : activeTab === 'notifications' ? <section className="profile-page"><button type="button" className="page-back" onClick={showHome} aria-label="戻る">‹</button><FollowNotifications onSettings={()=>goTab('settings')} onOpen={item=>{if(item.kind==='blog'){openSocial({kind:'detail',id:item.subjectId});return;}window.location.assign(requestLinkPath(item.subjectId))}}/></section> : activeTab === 'feed' ? <SocialFeed view={socialView} onView={setSocialView} memberId={stats.memberId} onAuthor={openMember} onManageRequests={showMyPosts}/> : activeTab === 'messages' ? <section className="profile-page messages-page" aria-labelledby="messages-title">
+        <header className="dm-list-heading"><h1 id="messages-title">メッセージ</h1><button type="button" onClick={()=>{setSearchMode('members');showSearch()}} aria-label="新規メッセージ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M14 4H5v15h15v-9M10 12l9-9 3 3-9 9-4 1z" strokeLinejoin="round"/></svg>新規</button></header><div className="dm-search"><SearchIcon/><input aria-label="メッセージを検索" value={messageSearch} onChange={e=>setMessageSearch(e.target.value)} placeholder="名前・会社名・メッセージを検索"/></div><div className="dm-filter"><button type="button" aria-pressed={!messageUnreadOnly} onClick={()=>setMessageUnreadOnly(false)}>すべて</button><button type="button" aria-pressed={messageUnreadOnly} onClick={()=>setMessageUnreadOnly(true)}>未読</button></div>
         {/* 案件へのオファーと広告へのオファーは置き場所が別々だが、会員から
             見ればどちらも「あの人との話」なので、1つの箱にまとめて新しい順に
             並べる。押すとその場で会話が開く（案件の詳細へは飛ばさない）。 */}
@@ -2626,8 +2633,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           : threads.length === 0 ? <div className="received-empty"><span>✉</span><b>やり取りはまだありません</b>
             <p>オファーやリファラルを送ると、相手とおふたりだけのやり取りがここにまとまります。</p>
             <button className="submit-button" onClick={() => showSearch()}>案件を見る</button></div>
-          : <><p className="messages-swipe-help">右にスワイプすると固定、左にスワイプすると一覧から削除のボタンが開きます。「操作」からも選べます。</p>
-          <ul className="message-list">{orderMessageThreads(threads, messagePins).map((thread) => <MessageSwipeItem key={thread.key} thread={thread} pinned={messagePins.includes(thread.key)}
+          : <>
+          <ul className="message-list">{orderMessageThreads(threads, messagePins).filter(t=>(!messageUnreadOnly||t.unread>0)&&[t.partnerName,t.partnerCompany,t.title,t.locked?'':t.lastBody].join(' ').toLocaleLowerCase().includes(messageSearch.trim().toLocaleLowerCase())).map((thread) => <MessageSwipeItem key={thread.key} thread={thread} pinned={messagePins.includes(thread.key)}
             onOpen={() => openThread(thread)} onProfile={() => openMember(thread.partnerId)}
             onPin={() => {
               const next = toggleMessagePin(messagePins, thread.key);
@@ -2635,7 +2642,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
               try { localStorage.setItem(messagePinStorageKey(stats.memberId), JSON.stringify(next)); } catch { showToast('会話の固定を保存できませんでした。'); }
             }}
             onHide={() => setHidingThread(thread)}
-            onMenu={() => setMessageMenu(thread)} />)}</ul></>}
+            onMenu={() => setMessageMenu(thread)} />)}</ul>{!threads.some(t=>(!messageUnreadOnly||t.unread>0)&&[t.partnerName,t.partnerCompany,t.title,t.locked?'':t.lastBody].join(' ').toLocaleLowerCase().includes(messageSearch.trim().toLocaleLowerCase()))&&<p className="messages-loading">該当するメッセージはありません。</p>}</>}
       </section> : activeTab === 'mypage' ? <section className="profile-page" aria-labelledby="profile-page-title">
         <header className="profile-page-heading mypage-heading">
           <div><p>MY PAGE</p><h1 id="profile-page-title">マイページ</h1></div>
@@ -2673,6 +2680,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           <i aria-hidden="true">›</i>
         </button>
 
+        <button className="settings-row" type="button" onClick={()=>void openMember(stats.memberId)}><b>プロフィール・活動ブログを見る</b><i>›</i></button>
+        <button className="settings-row nav-ads" type="button" onClick={openAdSettings}><b>広告の掲載・管理</b><i>›</i></button>
         <nav className="mypage-grid" aria-label="マイページのメニュー">
           {mypageTiles.map((tile) => <button key={tile.key} className="mypage-tile" onClick={tile.go}>
             <span className="mypage-tile-icon" aria-hidden="true">{tile.icon}
@@ -2695,12 +2704,15 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         <button type="button" className="page-back" onClick={showMyPage} aria-label="戻る">‹</button>
         <h1 id="settings-title" className="page-back-title">設定</h1>
         <section className="settings-section"><h2>会員情報</h2>
+          <button type="button" className="settings-row" onClick={() => goTab('profile-design')}><b>プロフィールデザイン</b><i>›</i></button>
           <button type="button" className="settings-row" onClick={() => goTab('profile')}><b>プロフィール</b><i>›</i></button>
           <button type="button" className="settings-row" onClick={() => goTab('plan')}><span><b>プラン</b><small>{planName(stats)}</small></span><i>›</i></button>
           <button type="button" className="settings-row" onClick={() => goTab('invite')}><b>仲間を招待する</b><i>›</i></button>
           <button type="button" className="settings-row" onClick={() => goTab('receipts')}><b>支払い履歴</b><i>›</i></button>
         </section>
         <section className="settings-section"><h2>通知・アプリ</h2>
+          <FollowNotifications settings/>
+          <button className="settings-row nav-ads" type="button" onClick={openAdSettings}><b>広告の掲載・管理</b><i>›</i></button>
           <a className="settings-row" href="/settings/mail"><span><b>メール配信設定</b><small>お知らせ、メッセージ、案件、オファーのメール</small></span><i>›</i></a>
           <a className="settings-row" href="/settings/line"><span><b>LINE連携</b><small>連携の条件を確認できます。</small></span><i>›</i></a>
           <button type="button" className="settings-row" onClick={() => setModal('keywordSettings')}><b>こんな人を探しています</b><i>›</i></button>
@@ -3015,22 +3027,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       </section>}
     </main>
 
-      {/* ＋を真ん中に置きたいので、左右2つずつの5項目にしてある。増やすときは
-          必ず奇数で。偶数にすると真ん中が中央から外れて、押す場所が動いて見える。 */}
-      <nav className="bottom-nav is-five" aria-label="アプリメニュー">
-        {/* 並び順ではなく名前で指せるように、1つずつ印をつけてある。案内
-            （チュートリアル）がここを指すので、項目を足しても指す先がずれない。 */}
-        {/* 真ん中は**5つなので3番目**。メッセージとマイページは右側のまま
-            動かしていない（いちばんよく押すところなので、指の位置を変えない）。
-
-            **5つとも「絵＋名前」で揃える。** 真ん中だけ大きなオレンジの＋に
-            していたが、記号だけで何が起きるか分かるのは、そういう画面に
-            慣れている人だけ。名前を書いていないものは、押してよいものか
-            判断がつかず、触られないまま終わる。
-            いちばん押してほしいところなので、色（橙）だけは残してある。 */}
+      <nav className="bottom-nav is-four" aria-label="アプリメニュー">
         <button className={`nav-home${navHere === 'home' ? ' active' : ''}`} onClick={showHome}><span><HomeIcon /></span><small>ホーム</small></button>
-        <button className={`nav-ads${navHere === 'ads' ? ' active' : ''}`} onClick={openAdSettings}><span><BannerIcon /></span><small>{adsFree ? "広告掲載（無料）" : "広告を掲載"}</small></button>
-        <button className={`nav-feed${navHere === 'feed' ? ' active' : ''}`} onClick={()=>openSocial({kind:'all'})}><span><FeedNavIcon /></span><small>フィード</small></button>
+        <button className={`nav-feed${navHere === 'feed' ? ' active' : ''}`} onClick={()=>openSocial({kind:'all'})}><span><FeedNavIcon /></span><small>ブログ</small></button>
         <button className={`nav-messages${navHere === 'messages' ? ' active' : ''}`} onClick={showMessages}
           aria-label={unreadMessages ? `メッセージ 未読${unreadMessages}件` : 'メッセージ'}>
           <span><MessageIcon />{unreadMessages > 0 && <i className="nav-badge">{unreadMessages > 99 ? '99+' : unreadMessages}</i>}</span>
@@ -3038,7 +3037,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </button>
         <button className={`nav-mypage${navHere === 'mypage' ? ' active' : ''}`} onClick={showMyPage}><span><PersonIcon /></span><small>マイページ</small></button>
       </nav>
-      {!modal && <SocialSpeedDial onAction={socialAction}/>}
+      {!modal && (isHomeBoardTab(activeTab)||['feed','messages','mypage','search'].includes(activeTab)) && <SocialSpeedDial onAction={socialAction}/>}
 
       {(modal === 'welcomePost' || modal === 'welcomeConsult') && <Modal
         title={modal === 'welcomePost' ? 'まずは投稿してみよう！' : '仕事の相談をしよう！'}
@@ -3514,9 +3513,9 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
       </Modal>}
 
       {modal === 'member' && <Modal title={memberProfile?.displayName ? `${memberProfile.displayName}さん` : '会員のプロフィール'}
-        lead={memberProfile ? (memberProfile.company || '会社名なし') : '読み込んでいます…'}
+        lead="" full
         onClose={() => { closeOverlay(); setMemberProfile(null); }}>
-        {memberLoading || !memberProfile ? <p className="member-loading">読み込んでいます…</p> : <div className="member-page">
+        {memberLoading || !memberProfile ? <p className="member-loading">読み込んでいます…</p> : <div className="member-page member-social-profile" style={{'--profile-accent':themeColor(memberProfile.design?.theme??defaultProfileDesign.theme)} as CSSProperties}><ProfileDesignBackdrop design={memberProfile.design}/><div className="member-social-cover">{memberProfile.design?.coverUrl&&<img src={memberProfile.design.coverUrl} alt="カバー画像"/>}</div><section className="member-social-card">
           <div className="member-head">
             <Avatar src={memberProfile.avatarUrl} name={memberProfile.displayName} className="member-avatar" />
             <div>
@@ -3527,21 +3526,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           </div>
           {/* 本人が書いたものをそのまま出す。改行も残す（段落で書く人がいる）。 */}
           {!!memberProfile.companyPr && <p className="member-pr">{memberProfile.companyPr}</p>}
-          <dl className="member-facts">
-            <div><dt>業種</dt><dd>{memberProfile.industries.length ? memberProfile.industries.join('・') : '未設定'}</dd></div>
-            <div><dt>活動エリア</dt><dd>{memberProfile.businessArea || '指定なし'}</dd></div>
-            <div><dt>オファー</dt><dd>{memberProfile.introCount}件</dd></div>
-          </dl>
-          {/* **その場で話しかけられるようにする。** 案件を出していない相手には、
-              これまで声をかける道が無かった。押すとやり取りの画面が開く。 */}
-          <button className="submit-button member-message" onClick={() => messageMember(memberProfile)}>
-            {memberProfile.displayName}さんにメッセージを送る
-          </button>
-          {memberProfile.id !== stats.memberId && <MemberSafetyActions memberId={memberProfile.id} memberName={memberProfile.displayName} onBlocked={() => { setModal(null); setMemberProfile(null); showToast('ブロックしました。この方の案件とメッセージは表示されません。'); void refreshBoard(); }} />}
+          <div className="member-social-counts"><div><b>{memberProfile.followingCount??0}</b><small>フォロー中</small></div><div><b>{memberProfile.followerCount??0}</b><small>フォロワー</small></div><div><b>{memberProfile.postCount??0}</b><small>投稿</small></div></div>
+          <div className="member-social-actions">{memberProfile.id===stats.memberId ? <><button type="button" className="submit-button" onClick={()=>goTab('profile-design')}>プロフィールを編集</button><button type="button" onClick={()=>showProfileSettings()}>基本情報を編集</button></>:<><SocialFollowButton key={`${memberProfile.id}-${memberProfile.following}`} authorId={memberProfile.id} memberId={stats.memberId} initialFollowing={memberProfile.following} onChange={()=>{const id=memberProfile.id;void fetch('/api/members/'+encodeURIComponent(id),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(p=>{if(p)setMemberProfile(current=>current?.id===id?p as MemberProfile:current)}).catch(()=>undefined)}}/><button type="button" className="member-message" onClick={()=>messageMember(memberProfile)}>メッセージ</button></>}</div>
+          <details className="member-extra"><summary>事業情報・その他</summary><dl className="member-facts"><div><dt>業種</dt><dd>{memberProfile.industries.join('・')||'未設定'}</dd></div><div><dt>活動エリア</dt><dd>{memberProfile.businessArea||'指定なし'}</dd></div><div><dt>オファー</dt><dd>{memberProfile.introCount}件</dd></div></dl>          {memberProfile.id !== stats.memberId && <MemberSafetyActions memberId={memberProfile.id} memberName={memberProfile.displayName} onBlocked={() => { setModal(null); setMemberProfile(null); showToast('ブロックしました。この方の案件とメッセージは表示されません。'); void refreshBoard(); }} />}
           {!!memberProfile.facebookUrl && <FacebookLink url={memberProfile.facebookUrl} name={memberProfile.displayName} />}
-          <div className="post-kinds" role="group" aria-label="企業プロフィールの表示"><button type="button" className={memberProfileTab==='overview'?'selected':''} aria-pressed={memberProfileTab==='overview'} onClick={()=>setMemberProfileTab('overview')}>案件</button><button type="button" className={memberProfileTab==='blog'?'selected':''} aria-pressed={memberProfileTab==='blog'} onClick={()=>setMemberProfileTab('blog')}>活動ブログ</button></div>
-          {memberProfileTab==='blog'?<MemberBlogPanel key={memberProfile.id} authorId={memberProfile.id} memberId={stats.memberId} onOpen={id=>{setMemberProfile(null);openSocial({kind:'detail',id})}}/>:<section className="member-requests">
-            <h3>いま出している案件<span>{memberProfile.requests.length}件</span></h3>
+          </details></section><section className="member-social-content"><div className="post-kinds" role="group" aria-label="企業プロフィールの表示"><button type="button" className={memberProfileTab==='blog'?'selected':''} aria-pressed={memberProfileTab==='blog'} onClick={()=>setMemberProfileTab('blog')}>ブログ</button><button type="button" className={memberProfileTab==='overview'?'selected':''} aria-pressed={memberProfileTab==='overview'} onClick={()=>setMemberProfileTab('overview')}>仕事の依頼</button></div>
+          {memberProfileTab==='blog'?<MemberBlogPanel key={memberProfile.id} authorId={memberProfile.id} onOpen={id=>{setMemberProfile(null);openSocial({kind:'detail',id})}}/>:<section className="member-requests">
+            <h3>仕事の依頼<span>{memberProfile.requests.length}件</span></h3>
             {!memberProfile.requests.length
               ? <p className="member-empty">いまは出していません。</p>
               : <ul>{memberProfile.requests.map((item) => {
@@ -3555,7 +3546,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                     </button>
                   </li>;
                 })}</ul>}
-          </section>}
+          </section>}</section>
         </div>}
       </Modal>}
 
@@ -4162,14 +4153,6 @@ function MessageIcon() {
   </svg>;
 }
 
-function BannerIcon() {
-  return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <rect x="2.6" y="4.4" width="18.8" height="11.4" rx="2.2" />
-    <path d="M6.4 8.6h7.4M6.4 11.8h4.6" />
-    <path d="M12 15.8v3.8M8.6 19.6h6.8" />
-  </svg>;
-}
-
 function PersonIcon() {
   return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <defs><clipPath id="nav-person-clip"><circle cx="12" cy="12" r="9.4" /></clipPath></defs>
@@ -4374,7 +4357,6 @@ function MessageSwipeItem({ thread, pinned, onOpen, onProfile, onPin, onHide, on
         startX.current = event.clientX;
         startY.current = event.clientY;
         dragging.current = false;
-        event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={(event) => {
         if (startX.current == null || startY.current == null) return;
@@ -4387,6 +4369,8 @@ function MessageSwipeItem({ thread, pinned, onOpen, onProfile, onPin, onHide, on
             return;
           }
           dragging.current = true;
+          // Capture only after horizontal drag, preserving the child buttons' normal clicks.
+          event.currentTarget.setPointerCapture(event.pointerId);
         }
         event.preventDefault();
         setOff(Math.max(-92, Math.min(92, dx)));
@@ -4397,20 +4381,19 @@ function MessageSwipeItem({ thread, pinned, onOpen, onProfile, onPin, onHide, on
         aria-label={`${thread.partnerName}さんのプロフィールを見る`}>
         <Avatar src={thread.partnerAvatarUrl} name={thread.partnerName} className="member-avatar" />
       </button>
-      <button className={thread.unread ? 'message-row is-unread' : 'message-row'} onClick={() => { if (offset) { setOff(0); return; } onOpen(); }}>
-        <span className="member-avatar" aria-hidden="true" />
-        <span className="message-main">
+      <div className={thread.unread ? 'message-row is-unread' : 'message-row'}>
+        <button type="button" className="message-main" onClick={() => { if (offset) { setOff(0); return; } onOpen(); }} aria-label={`${thread.partnerName}さんとの会話`}>
           <b>{pinned ? '📌 ' : ''}{thread.partnerName}{thread.partnerCompany && <small>{thread.partnerCompany}</small>}</b>
-          <em>{thread.kind === 'dm' ? 'メッセージ' : `${thread.kind === 'ad' ? '広告' : '案件'}：${thread.title}`}</em>
+          {thread.kind!=='dm'&&<em>{thread.kind==='ad'?'広告':'案件'}：{thread.title}</em>}
           <p className={thread.locked ? 'is-locked' : ''}>
             {thread.locked ? 'スタンダードプランで中身を読めます' : thread.lastBody}</p>
-        </span>
+        </button>
         <span className="message-side">
           <time dateTime={thread.lastAt}>{shortDate(thread.lastAt)}</time>
           {thread.unread > 0 && <i className="message-unread">{thread.unread}</i>}
-          <button type="button" className="message-more" onClick={(event) => { event.stopPropagation(); onMenu(); }} aria-label={`${thread.partnerName}さんとの会話の操作`}>操作</button>
+          <button type="button" className="message-more" onClick={(event) => { event.stopPropagation(); onMenu(); }} aria-label={`${thread.partnerName}さんとの会話の操作`}>⋯</button>
         </span>
-      </button>
+      </div>
     </div>
   </li>;
 }

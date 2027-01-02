@@ -3,6 +3,7 @@
 import { env } from 'cloudflare:workers';
 import { annotationStates } from './admin-history-annotations';
 import { adminHistoryRef, adminHistorySourceValues, supportsAdminHistory } from './admin-history-refs';
+import { profileDesignKeys } from './profile-design';
 import { adImageObjectKey, mediaRefsInstalled, removeMediaObjects, requestMediaObjectKeys } from './admin-media-storage';
 import { columnIsSecret, columnLabels, recordKind, recordKinds, type RecordKind } from './admin-record-catalog';
 import { adminDeleteAd, adminDeleteRequest } from './admin';
@@ -325,6 +326,7 @@ async function removeMember(memberId: string) {
   ]);
   const keys = [
     member.avatarKey,
+    ...(await profileDesignKeys(memberId)),
     ...cards.results.map((row) => row.imageKey),
     ...messages.results.map((row) => row.imageKey),
     ...(await Promise.all(ads.results.map(async (row) => [`ad-images/${row.id}`, await adImageObjectKey(row.id, row.imageVersion)]))).flat(),

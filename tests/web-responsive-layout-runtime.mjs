@@ -72,7 +72,7 @@ try {
       assert.ok(size.button<size.entry*.55,`${width} ${id} button too wide`);
       await check(id.slice(1),id);
     }
-    await page.locator('.nav-ads').click();await page.locator('.ad-panel').waitFor();await check('ads','.modal-scroll');await check('ad-panel','.ad-panel');
+    await page.locator('.nav-home').click();await page.locator('.home-ad-campaign').click();await page.locator('.ad-panel').waitFor();await check('ads','.modal-scroll');await check('ad-panel','.ad-panel');
     await page.getByRole('button',{name:/無料で広告を申し込む/}).click();await check('ad-placement','.modal-scroll');
     await page.getByRole('button',{name:'次へ：掲載内容'}).click();await page.locator('.ad-fields').waitFor();
     await page.locator('.ad-fields input').first().fill('架空の広告');await page.locator('.ad-fields textarea').fill(longUrl);await page.locator('.ad-fields input').nth(1).fill(longUrl);await check('ad-content','.modal-scroll');
@@ -80,9 +80,9 @@ try {
     await page.getByRole('button',{name:'次へ：内容のご確認'}).click();await check('ad-confirm','.modal-scroll');
     const action=await page.locator('.ad-step-actions').evaluate(e=>({width:e.clientWidth,submit:e.querySelector('.submit-button').getBoundingClientRect().width}));assert.ok(action.submit>=action.width-2,`${width} confirm submit width ${JSON.stringify(action)}`);
     await page.locator('.modal-back').click();
-    await page.locator('.nav-ads').click();await page.locator('.ad-slot').waitFor();
+    await page.locator('.nav-home').click();await page.locator('.home-ad-campaign').click();await page.locator('.ad-slot').waitFor();
     await page.getByRole('button',{name:'編集する',exact:true}).first().click();await check('ad-edit','.modal-scroll');
-    await page.locator('.modal-back').click();await page.locator('.nav-ads').click();await page.locator('.ad-slot').waitFor();
+    await page.locator('.modal-back').click();await page.locator('.nav-home').click();await page.locator('.home-ad-campaign').click();await page.locator('.ad-slot').waitFor();
     await page.getByRole('button',{name:'掲載レポートを見る'}).click();await page.locator('.ad-analytics').waitFor();await check('ad-report','.modal-scroll');
     await page.getByRole('button',{name:'掲載期間を延長する',exact:true}).first().click();await page.locator('.ad-extend').waitFor();await check('ad-extend','.modal-scroll');
     await page.locator('.modal-back').click();await page.locator('.nav-home').click();await page.locator('.hero-image-slide').click();await check('ad-detail','.modal-scroll');await page.locator('.modal-back').click();

@@ -12,6 +12,7 @@ import { rankNames, rankThresholds } from '@/constants/rank-perks';
 import { apiBaseUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
+import { useAdSheet } from '@/lib/ad-sheet';
 import { memberNoLabel } from '@/lib/board-view';
 
 const tiles = [
@@ -22,6 +23,7 @@ const tiles = [
 export default function ProfileScreen() {
   const { user } = useAuth();
   const board = useBoard();
+  const {openAdSheet}=useAdSheet();
   const stats = board.stats;
   const [perksOpen, setPerksOpen] = useState(false);
   const favorites = board.favoriteIds.map((id) => board.requests.find((item) => item.id === id)).filter((item) => item != null);
@@ -79,6 +81,7 @@ export default function ProfileScreen() {
           <Text style={styles.tileNote}>{tile.key === 'offers' && board.threads.some((thread) => thread.offer.mine) ? '出したオファーあり' : ' '}</Text>
         </Pressable>
       ))}</View>
+      <Pressable style={styles.dashboard} onPress={()=>openAdSheet()}><Text style={styles.dashboardText}>広告の掲載・管理</Text><Text style={styles.dashboardGo}>›</Text></Pressable>
       {!!stats?.memberId && <Pressable style={styles.dashboard} onPress={() => router.push({pathname:'/member/[id]',params:{id:stats.memberId,tab:'blogs'}})}><Text style={styles.dashboardText}>プロフィール・活動ブログを見る</Text><Text style={styles.dashboardGo}>›</Text></Pressable>}
       <View style={styles.favHead}><Text style={styles.sectionTitle}>お気に入りした案件</Text><Text style={styles.kicker}>{favorites.length ? `${favorites.length}件` : 'まだありません'}</Text></View>
       {favorites.length ? <View style={{ gap: 10 }}>{favorites.map((item) => <HomeRequestCard key={item.id} item={item} favorite onOpen={() => { void board.rememberView(item.id); router.push({ pathname: '/request/[id]', params: { id: item.id } }); }} onFavorite={() => board.toggleFavorite(item.id)} />)}</View> : <Text style={styles.lead}>カードのハートを押すと、ここにまとまります。</Text>}

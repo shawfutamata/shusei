@@ -1,0 +1,8 @@
+export const profileThemes = [{id:'blue',color:'#0756a8',label:'ブルー'},{id:'sky',color:'#55bcec',label:'空色'},{id:'orange',color:'#ed6625',label:'オレンジ'},{id:'white',color:'#718096',label:'ホワイト'}] as const;
+export const profilePresets=[{id:'blue',label:'ブルーウェーブ'},{id:'leaf',label:'木漏れ日'},{id:'stars',label:'星空'},{id:'silver',label:'シルバー'}] as const;
+export type ProfileTheme=typeof profileThemes[number]['id'];
+export type ProfilePreset=typeof profilePresets[number]['id']|'custom';
+export type ProfileDesign={coverUrl:string;backgroundUrl:string;preset:ProfilePreset;theme:ProfileTheme;version:string};
+export const defaultProfileDesign:ProfileDesign={coverUrl:'',backgroundUrl:'',preset:'blue',theme:'blue',version:''};
+export const themeColor=(theme:string)=>profileThemes.find(x=>x.id===theme)?.color??profileThemes[0].color;
+export const presetImage=(preset:string)=>profilePresets.some(x=>x.id===preset)?'/profile-design/presets/'+preset+'.svg':'';

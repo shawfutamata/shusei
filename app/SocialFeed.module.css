@@ -16,3 +16,22 @@
 :global(body):has(.emojiPicker) .fab{visibility:hidden;pointer-events:none;}
 .feedHeader{flex-wrap:nowrap;align-items:flex-start;}.feedHeader>div{flex:1;min-width:0;}.feedHeader .primary{flex:none;font-size:12px;white-space:nowrap;}
 @media(max-width:350px){.feedHeader .primary{font-size:11px;padding:8px;}}
+
+.emojiPicker .emojiGrid{grid-template-columns:repeat(6,minmax(0,1fr));max-height:330px;overflow-y:auto;overscroll-behavior:contain;align-items:center;gap:4px}
+.emojiGrid .stampButton{grid-column:span 2;min-height:70px;display:grid;place-items:center}
+.emojiGrid button[aria-pressed="true"]{background:#e1f0ff;outline:1px solid #87b9ef}
+.emojiGrid .stampButton picture img{width:70px;height:70px;object-fit:contain;display:block}
+.reactionList picture img{width:38px;height:38px;object-fit:contain;display:block}
+.reactionList picture{display:block}
+.profileReaction{display:flex;align-items:center;gap:3px;background:#eef3f9;padding:5px 8px;border-radius:16px;white-space:nowrap;flex-shrink:0}.profileReaction img{width:26px;height:26px;object-fit:contain}
+
+.featureArticle{display:grid;gap:10px;background:#fff;color:#15213a;margin:0 0 12px;padding:0 8px 12px;border-radius:12px;overflow:hidden}
+.featureHero{width:100%;aspect-ratio:2/1;object-fit:cover;display:block;border-radius:10px}
+.featureMeta{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:#64748b}
+.featureMeta>span{background:#ec6624;color:white;font-size:11px;font-weight:800;border-radius:7px;padding:4px 8px}
+.featureArticle h1{margin:0;font-size:22px;line-height:1.4}.featureArticle p{margin:0}.featureLead{font-size:14px;line-height:1.7}.featureBody{white-space:pre-wrap;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
+.featureActions{display:flex;justify-content:flex-end;gap:10px}.featureActions button{border-radius:20px;border:1px solid #a2c5ef;background:#fff;color:#0756a8;font-size:13px;font-weight:800;padding:7px 18px}.featureActions button[aria-pressed=true]{background:#e4f0ff}
+.featureSection{font-size:18px;margin:12px 0 8px;border-left:4px solid #0756a8;padding-left:8px}
+.featureMember{display:flex;align-items:center;text-align:left;gap:10px;padding:9px;border:1px solid #dbe6f4;border-radius:10px;width:100%;background:#fff;color:#15213a;margin:7px 0}
+.featureMember>img,.featureMemberAvatar{width:70px;height:70px;border-radius:8px;object-fit:cover;flex-shrink:0;background:#e6effa;display:grid;place-items:center;font-size:25px;font-weight:900}
+.featureMember>span:nth-child(2){flex:1;min-width:0;display:grid;gap:3px}.featureMember small{font-size:11px;color:#5d7088}.featureMember em{font-size:11px;font-style:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.featureMember i{font-style:normal;color:#0756a8}

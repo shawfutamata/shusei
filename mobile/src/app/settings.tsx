@@ -11,6 +11,7 @@ import { serviceUrl } from '@/constants/brand';
 import { apiBaseUrl, lineApi, type LineStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBoard } from '@/lib/board-store';
+import { followNoticeApi, type FollowInbox } from '@/lib/follow-notifications';
 import { planLabel } from '@/lib/board-view';
 import { hasRegisteredPushToken, hasPendingPushRemoval, retryPendingPushRemoval, registerForPushNotifications, unregisterPushNotifications } from '@/lib/notifications';
 
@@ -35,6 +36,9 @@ export default function SettingsScreen() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [line, setLine] = useState<LineStatus | 'error' | null>(null);
   const [lineOpen, setLineOpen] = useState(false);
+  const [followSettings,setFollowSettings]=useState<FollowInbox|null>(null);
+  const [followError,setFollowError]=useState(false);
+  const [followBusy,setFollowBusy]=useState(false);
   const [notifications, setNotifications] = useState<boolean | null>(null);
   const [pushReadError, setPushReadError] = useState(false);
   const [pushPending, setPushPending] = useState(false);
@@ -48,10 +52,15 @@ export default function SettingsScreen() {
       if (active) { setNotifications(enabled); setPushPending(pending); }
     })
       .catch(() => { if (active) setPushReadError(true); });
+    followNoticeApi.load().then(v=>{if(active)setFollowSettings(v)}).catch(()=>{if(active)setFollowError(true)});
     lineApi.load().then((value) => { if (active) setLine(value); }).catch(() => { if (active) setLine('error'); });
     return () => { active = false; };
   }, [loading, membership?.canUseApp, user]);
 
+  async function changeFollowSetting(key:'requests'|'blogs',on:boolean){
+    if(!followSettings)return;setFollowBusy(true);setFollowError(false);
+    try{setFollowSettings(await followNoticeApi.change({action:'preferences',requests:key==='requests'?on:followSettings.requests,blogs:key==='blogs'?on:followSettings.blogs}));}catch{setFollowError(true);}finally{setFollowBusy(false);}
+  }
   async function toggleNotifications(enabled: boolean) {
     if (!user) return;
     setBusy('push');
@@ -110,6 +119,7 @@ export default function SettingsScreen() {
       <BackBar title="設定" onBack={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/profile')} />
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>会員情報</Text>
+        <SettingsRow title="プロフィールデザイン" icon="color-palette-outline" onPress={()=>router.push('/profile-design')}/>
         <SettingsRow title="プロフィール" icon="person-outline" onPress={() => router.push('/profile-edit')} />
         <SettingsRow title="プラン" description={board.stats ? planLabel(board.stats.plan, board.stats.campaignPlan) : undefined} icon="ribbon-outline" onPress={() => router.push('/plan')} />
         <SettingsRow title="仲間を招待する" icon="people-outline" onPress={() => router.push('/invite')} />
@@ -121,12 +131,15 @@ export default function SettingsScreen() {
         <View style={styles.row}>
           <View style={styles.mark}><Ionicons name="notifications-outline" size={20} color={AppColors.blueDark} /></View>
           <View style={styles.copy}>
-            <Text style={styles.title}>関連する案件の通知</Text>
-            <Text style={styles.lead}>{pushReadError ? '端末の通知設定を読み込めませんでした。' : pushPending ? '通知の解除を再試行してください。端末設定でも通知を停止できます。' : 'プロフィールで選んだ業種の新着だけ知らせます。'}</Text>
+            <Text style={styles.title}>この端末のプッシュ通知</Text>
+            <Text style={styles.lead}>{pushReadError ? '端末の通知設定を読み込めませんでした。' : pushPending ? '通知の解除を再試行してください。端末設定でも通知を停止できます。' : '関連する案件とフォロー中の新着投稿を端末にお知らせします。'}</Text>
           </View>
           {pushPending && <Pressable accessibilityRole="button" disabled={busy !== null} onPress={() => { void toggleNotifications(false); }}><Text style={styles.lead}>解除を再試行</Text></Pressable>}
-          <Switch value={notifications === true} onValueChange={toggleNotifications} disabled={notifications === null || busy !== null} accessibilityLabel="関連する案件の通知" />
+          <Switch value={notifications === true} onValueChange={toggleNotifications} disabled={notifications === null || busy !== null} accessibilityLabel="この端末のプッシュ通知" />
         </View>
+        <Text style={styles.sectionTitle}>フォロー中の会員からの通知</Text>
+        {(['requests','blogs'] as const).map(key=><View key={key} style={styles.row}><View style={styles.mark}><Ionicons name={key==='requests'?'document-text-outline':'newspaper-outline'} size={20} color={AppColors.blueDark}/></View><View style={styles.copy}><Text style={styles.title}>{key==='requests'?'新着案件':'新着ブログ'}</Text><Text style={styles.lead}>新しい投稿だけお知らせします。</Text></View><Switch accessibilityLabel={key==='requests'?'フォロー中の新着案件':'フォロー中の新着ブログ'} value={!!followSettings?.[key]} onValueChange={on=>void changeFollowSetting(key,on)} disabled={!followSettings||followBusy}/></View>)}
+        {followError&&<Pressable onPress={()=>void followNoticeApi.load().then(v=>{setFollowSettings(v);setFollowError(false)}).catch(()=>setFollowError(true))}><Text style={styles.lead}>通知設定の読み込み・更新に失敗しました。再読み込み</Text></Pressable>}
         {(board.preferences?.available || board.preferences?.enabled || board.preferenceError) ? (
           <View style={styles.section}>
             {(board.preferences?.available || board.preferences?.enabled) ? <SettingsRow

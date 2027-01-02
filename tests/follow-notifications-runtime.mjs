@@ -1,0 +1,66 @@
+// Actual Worker bundle, isolated database and mocked Expo. No actual notifications.
+import { Miniflare } from 'miniflare';
+import { Response } from 'undici';
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+const root=resolve('.'),delivered=[];
+const mf=new Miniflare({modulesRoot:root+'/dist/server',modules:readdirSync(root+'/dist/server',{recursive:true}).filter(p=>/\.m?js$/.test(p)).sort((a,b)=>a==='index.js'?-1:b==='index.js'?1:0).map(p=>({type:'ESModule',path:root+'/dist/server/'+p})),compatibilityDate:'2026-05-22',compatibilityFlags:['nodejs_compat'],assets:{directory:root+'/dist/client',runWorkerFirst:true},d1Databases:{DB:'follow-isolated'},r2Buckets:['AVATARS'],bindings:{AUTH_CODE_PEPPER:'fixture-pepper'},outboundService:async req=>{if(new URL(req.url).hostname==='exp.host'){const body=await req.json();delivered.push(...body);return new Response(JSON.stringify({data:body.map(()=>({status:'ok'}))}),{headers:{'content-type':'application/json'}})}return new Response('network blocked',{status:403})}});
+let checks=0;const ok=(c,m)=>{assert.ok(c,m);checks++};
+try{
+ const worker=await mf.getWorker(),db=await mf.getD1Database('DB'),base=(await mf.ready).origin,now=new Date().toISOString();
+ const token=who=>'fixture-'+who+'-0123456789012345678901234567890123456789';
+ const get=(path,who)=>worker.fetch(base+path,{redirect:'manual',headers:who?{authorization:'Bearer '+token(who)}:{}});
+ const post=(path,who,body)=>worker.fetch(base+path,{method:'POST',headers:{authorization:'Bearer '+token(who),'content-type':'application/json'},body:JSON.stringify(body)});
+ const act=(who,body)=>post('/api/social/posts',who,body), notice='/api/social/notifications';
+ const data=async(r,status=200)=>{const b=await r.json();assert.equal(r.status,status,JSON.stringify(b));return b;};
+ await get(notice,'bad');
+ for(const who of ['owner','follower','off','blocked','inactive','unrelated','match']){
+  await db.prepare('INSERT INTO members(id,email,display_name,company,membership_status,created_at,terms_agreed_at,notify_industries) VALUES(?,?,?,?,?,?,?,?)').bind(who,who+'@example.test','Fixture '+who,'Example Inc.',who==='inactive'?'canceled':'active',now,now,JSON.stringify(['follower','match'].includes(who)?['Web・広告']:[])).run();
+  await db.prepare('INSERT INTO mobile_sessions(token_hash,member_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)').bind(createHash('sha256').update(token(who)+':fixture-pepper').digest('hex'),who,now,new Date(Date.now()+86400000).toISOString(),now).run();
+  await db.prepare('INSERT INTO mobile_push_tokens(token,member_id,platform,created_at,updated_at) VALUES(?,?,?,?,?)').bind('ExpoPushToken[FIXTURE_'+who+']',who,'ios',now,now).run();
+ }
+ const list=async who=>(await data(await get(notice,who))).notices;
+ const save=async(title,status='published',id)=> (await data(await act('owner',{action:'save',title,body:'Test activity',visibility:'members',status,...id?{id}:{}}))).post;
+ ok((await get(notice)).status===401,'auth');
+ const past=await save('Past publication');ok(delivered.length===0,'no followers');
+ for(const who of ['follower','off','blocked'])await data(await act(who,{action:'follow',authorId:'owner',following:true}));
+ await db.prepare("INSERT INTO social_follows VALUES ('inactive','owner')").run();
+ await db.prepare("INSERT INTO member_blocks VALUES ('owner','blocked',?)").bind(now).run();
+ await data(await post(notice,'off',{action:'preferences',requests:false,blogs:false}));
+ ok((await list('follower')).length===0,'no historical backfill');
+ const draft=await save('Draft','draft');ok((await list('follower')).length===0,'draft excluded');
+ const p=await save('First blog','published',draft.id);
+ ok((await list('follower')).length===1,'first blog notice');
+ ok(delivered.length===1&&delivered[0].to.includes('follower'),'one mocked device');
+ ok(delivered[0].data.kind==='follow-notice'&&!JSON.stringify(delivered).includes(p.id)&&!JSON.stringify(delivered).includes('First blog'),'private generic payload');
+ for(const who of ['off','blocked','unrelated','match','owner'])ok((await list(who)).length===0,'excluded '+who);
+ await save('Edited blog','published',p.id);await save('Unpublish','draft',p.id);await save('Republish','published',p.id);
+ ok(delivered.length===1&&(await list('follower')).length===1,'no duplicate after edits or republishes');
+ await save('Edit legacy','published',past.id);ok(delivered.length===1,'no past editing notification');
+ const profile=await data(await get('/api/members/owner','follower'));ok(profile.following===true&&profile.followerCount===2,'real counts active and unblocked (including opted-out follower)');
+ ok((await get('/api/members/owner','blocked')).status===404,'blocked profile hidden');
+ ok((await get('/api/members/inactive','follower')).status===404,'inactive profile hidden');
+ const second=await save('Second blog');ok((await list('follower')).length===2,'second blog');
+ await data(await post(notice,'follower',{action:'read',kind:'blog',subjectId:second.id}));ok((await data(await get(notice,'follower'))).unread===1,'read single notice');
+ await data(await post(notice,'follower',{action:'readAll'}));ok((await data(await get(notice,'follower'))).unread===0,'read all');
+ const summary=await data(await get(notice+'?summary=1','follower'));ok(summary.notices.length===0&&summary.unread===0,'summary omits content');
+ await data(await act('owner',{action:'delete',id:second.id}));ok(!(await list('follower')).some(x=>x.subjectId===second.id),'deleted blog hidden');
+ await save('Hidden draft','draft',p.id);ok((await list('follower')).length===0,'unpublish removes access');
+ delivered.length=0;
+ const req=(await data(await post('/api/board','owner',{category:'project',intent:'seek-work',title:'Request new',description:'Fixture content',industryTags:['Web・広告']}),201)).id;
+ ok((await list('follower')).some(n=>n.kind==='request'&&n.subjectId===req),'new request notice');
+ ok(delivered.filter(x=>x.to.includes('follower')).length===1,'matching + following dedup same device');
+ ok(delivered.every(x=>!x.to.includes('blocked')&&!x.to.includes('inactive')&&!x.to.includes('off')&&!x.to.includes('owner')),'excluded recipients');
+ ok(delivered.filter(x=>x.to.includes('match')).length===1,'existing matching-only delivery retained');
+ await db.prepare("UPDATE requests SET status='closed' WHERE id=?").bind(req).run();ok((await list('follower')).length===0,'closed request hidden');
+ await data(await post(notice,'follower',{action:'preferences',requests:true,blogs:false}));await save('Blog muted');ok((await list('follower')).length===0,'category toggle');
+ await data(await post(notice,'follower',{action:'preferences',requests:true,blogs:true}));await save('Blog after opt-in');ok((await list('follower')).length===1,'new publication after opt-in only');
+ await data(await act('follower',{action:'follow',authorId:'owner',following:false}));ok((await list('follower')).length===0,'unfollow removes notices');
+ await data(await act('follower',{action:'follow',authorId:'owner',following:true}));ok((await list('follower')).length===0,'no previous notice resurrection');
+ await data(await post('/api/blocks','follower',{memberId:'owner'}));ok((await list('follower')).length===0,'block');
+ ok((await get(notice,'inactive')).status===403,'inactive inbox rejected');
+ ok((await post(notice,'follower',{action:'preferences',requests:'yes',blogs:true})).status===400,'bad settings');
+ console.log('PASS follow notifications',checks);
+}finally{await mf.dispose()}

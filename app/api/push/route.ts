@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { NextResponse } from 'next/server';
+import { allowsCredentialedWrite } from '@/app/credentialed-write';
 import { requireActiveMember } from '@/app/app-auth';
 import { deletePushSubscription, savePushSubscription } from '@/db/data';
 
@@ -10,6 +11,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!allowsCredentialedWrite(request)) return NextResponse.json({error:"送信元を確認してください。"},{status:403});
   const gate = await requireActiveMember();
   if (gate.response) return gate.response;
   const user = gate.user;
@@ -25,6 +27,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  if (!allowsCredentialedWrite(request)) return NextResponse.json({error:"送信元を確認してください。"},{status:403});
   const gate = await requireActiveMember();
   if (gate.response) return gate.response;
   const user = gate.user;

@@ -1,6 +1,9 @@
 import { env } from 'cloudflare:workers';
 import { adImageObjectKey, deleteMediaRefs, mediaRefsInstalled, newMediaVersion, refWrite, removeMediaObjects, requestMediaObjectKeys, requestPhotoKeys, requestVideoObjectKey } from './admin-media-storage';
 import { socialStatements } from './social-schema';
+import { getProfileDesign, profileDesignKeys } from './profile-design';
+import type { ProfileDesign } from '@/app/profile-design';
+import { recordFollowPublication, type FollowNoticeKind } from './follow-notifications';
 import { lineStatements } from './line-schema';
 import { ensureMailSchema } from './mail-schema';
 import { sendLineNotice } from './line-notifications';
@@ -758,6 +761,16 @@ export async function ensureDatabase() {
   await env.DB.batch(statements.map((sql) => env.DB.prepare(sql)));
   await env.DB.batch(lineStatements.map((sql) => env.DB.prepare(sql)));
   await env.DB.batch(socialStatements.map((sql) => env.DB.prepare(sql)));
+  const socialColumns = await env.DB.prepare('PRAGMA table_info(social_posts)').all<{name:string}>();
+  if (!socialColumns.results.some(c => c.name === 'follow_notice_claim')) {
+    try { await env.DB.batch([env.DB.prepare("ALTER TABLE social_posts ADD COLUMN follow_notice_claim TEXT NOT NULL DEFAULT 'legacy'"),env.DB.prepare("UPDATE social_posts SET follow_notice_claim='' WHERE status='draft'")]); }
+    catch (error) { const cols = await env.DB.prepare('PRAGMA table_info(social_posts)').all<{name:string}>(); if (!cols.results.some(c=>c.name==='follow_notice_claim')) throw error; }
+  }
+  const featureCols = await env.DB.prepare('PRAGMA table_info(social_features)').all<{name:string}>();
+  for(const [name,sql] of [['category',"ALTER TABLE social_features ADD COLUMN category TEXT NOT NULL DEFAULT ''"],['body',"ALTER TABLE social_features ADD COLUMN body TEXT NOT NULL DEFAULT ''"],['member_ids',"ALTER TABLE social_features ADD COLUMN member_ids TEXT NOT NULL DEFAULT '[]'"],['published_at',"ALTER TABLE social_features ADD COLUMN published_at TEXT NOT NULL DEFAULT ''"]]){
+    if(featureCols.results.some(c=>c.name===name))continue;
+    try{await env.DB.prepare(sql).run()}catch(e){const cols=await env.DB.prepare('PRAGMA table_info(social_features)').all<{name:string}>();if(!cols.results.some(c=>c.name===name))throw e;}
+  }
   const memberColumns = await env.DB.prepare('PRAGMA table_info(members)').all<{ name: string }>();
   const existingColumns = new Set(memberColumns.results.map((column) => column.name));
   const missingColumns = [
@@ -795,6 +808,8 @@ export async function ensureDatabase() {
     // おすすめに出したい業種の案件が投稿されたときのメール。**既定は送る。**
     // メッセージのメール（mail_on_message）とは別に持つ。片方だけ止めたい人が
     // 必ず出るので、1つのスイッチにまとめない。
+    ['follow_notify_requests', 'ALTER TABLE members ADD COLUMN follow_notify_requests INTEGER NOT NULL DEFAULT 1'],
+    ['follow_notify_blogs', 'ALTER TABLE members ADD COLUMN follow_notify_blogs INTEGER NOT NULL DEFAULT 1'],
     ['mail_on_request', 'ALTER TABLE members ADD COLUMN mail_on_request INTEGER NOT NULL DEFAULT 1'],
     // 自社のPR。**プロフィールを開いた人が読む欄。** 案件とは別で、
     // 「何をしている会社か」をここに書いてもらう。
@@ -1454,6 +1469,7 @@ export async function deleteMobileAccount(user: SessionUser) {
   const requestIds = await env.DB.prepare('SELECT id, image_count AS imageCount, image_version AS imageVersion, video_version AS videoVersion FROM requests WHERE author_id = ?')
     .bind(user.userId).all<{ id: string; imageCount: number; imageVersion: number; videoVersion: number }>();
   const requestKeys = (await Promise.all(requestIds.results.map(requestMediaObjectKeys))).flat();
+  const designKeys=await profileDesignKeys(user.userId);
   const socialImages = await env.DB.prepare("SELECT id FROM social_images WHERE owner_id = ?").bind(user.userId).all<{id: string}>();
   const deletes = [
     'DELETE FROM push_subscriptions WHERE member_id = ?1',
@@ -1514,7 +1530,7 @@ export async function deleteMobileAccount(user: SessionUser) {
   if (!results.at(-1)?.meta.changes) throw new Error(blockedMessage);
 
   // 2枚目以降の写真と動画も対象。DBの削除が成立するまではR2に触らない。
-  const objectKeys = [member.avatarKey, ...requestKeys, ...socialImages.results.map(image => `social-images/${image.id}`)].filter(Boolean);
+  const objectKeys = [member.avatarKey, ...requestKeys, ...designKeys, ...socialImages.results.map(image => `social-images/${image.id}`)].filter(Boolean);
   const imageResults = await Promise.allSettled(objectKeys.map((key) => env.AVATARS.delete(key)));
   if (imageResults.some((result) => result.status === 'rejected')) {
     // R2とD1は同じトランザクションにできない。完全消去と偽って成功を返さない。
@@ -1875,6 +1891,7 @@ export async function createRequest(user: SessionUser, input: { category: string
   const deadline = recruitmentDeadline(input.deadline);
   await env.DB.prepare('INSERT INTO requests (id, author_id, category, work_intent, title, description, budget_label, budget_band, area, industry_tags, keywords, deadline, status, image_version, image_count, video_version, video_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(id, user.userId, input.category, input.intent ?? 'seek-work', input.title, input.description.slice(0, descriptionLimit(level)), input.budgetLabel, toBudgetBand(input.budgetBand), input.area, JSON.stringify(input.industryTags), JSON.stringify(input.keywords ?? []), deadline, 'open', imageVersion, images.length, videoVersion, videoType, createdAt).run();
+  await recordFollowPublication('request',id,user.userId).catch(() => undefined);
   await sendMatchingPushNotifications(user.userId, { id, title: input.title, industryTags: input.industryTags }).catch(() => undefined);
   await sendMatchingMobileNotifications(user.userId, { id, title: input.title, industryTags: input.industryTags }).catch(() => undefined);
   // メールは**通知を許可していない人にも届く道**。プッシュとは別に送る。
@@ -2896,15 +2913,18 @@ async function sendIntroductionMessageNotice(partnerId: string) {
   }));
 }
 
-async function sendMatchingPushNotifications(authorId: string, request: { id: string; title: string; industryTags: string[] }) {
-  if (!request.industryTags.length || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
+async function sendMatchingPushNotifications(authorId: string, request: { id: string; title: string; industryTags: string[] }, kind: FollowNoticeKind = 'request') {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
   const subscriptions = await env.DB.prepare(`SELECT p.endpoint, p.p256dh, p.auth,
-    m.notify_industries AS notifyIndustriesJson
+    m.notify_industries AS notifyIndustriesJson,
+    EXISTS(SELECT 1 FROM follow_notices n JOIN social_follows f ON f.follower_id=n.member_id AND f.author_id=n.author_id WHERE n.member_id=m.id AND n.author_id=?1 AND n.kind=?2 AND n.subject_id=?3 AND CASE ?2 WHEN 'request' THEN m.follow_notify_requests ELSE m.follow_notify_blogs END=1) AS followed
     FROM push_subscriptions p JOIN members m ON m.id = p.member_id
-    WHERE p.member_id != ?`).bind(authorId).all<{ endpoint: string; p256dh: string; auth: string; notifyIndustriesJson: string }>();
+    WHERE p.member_id != ?1 AND (m.membership_status='active' OR (m.membership_status='past_due' AND julianday(m.membership_period_end)>julianday('now')))
+      AND NOT EXISTS(SELECT 1 FROM member_blocks b WHERE (b.blocker_id=m.id AND b.blocked_id=?1) OR (b.blocker_id=?1 AND b.blocked_id=m.id)) AND EXISTS(SELECT 1 FROM members a WHERE a.id=?1 AND (a.membership_status='active' OR (a.membership_status='past_due' AND julianday(a.membership_period_end)>julianday('now'))))
+      AND ((?2='request' AND EXISTS(SELECT 1 FROM requests r WHERE r.id=?3 AND r.author_id=?1 AND r.status='open' AND (r.deadline='' OR r.deadline>=date('now','+9 hours')))) OR (?2='blog' AND EXISTS(SELECT 1 FROM social_posts s WHERE s.id=?3 AND s.author_id=?1 AND s.status='published')))`).bind(authorId,kind,request.id).all<{ endpoint: string; p256dh: string; auth: string; notifyIndustriesJson: string; followed:number }>();
   const targets = subscriptions.results.filter((subscription) => {
     const wanted = parseStringArray(subscription.notifyIndustriesJson);
-    return wanted.some((industry) => notifyIndustryMatches(industry, [request.title, ...request.industryTags]));
+    return Boolean(subscription.followed) || (kind==='request' && request.industryTags.length > 0 && wanted.some((industry) => notifyIndustryMatches(industry, [request.title, ...request.industryTags])));
   });
   const expiredEndpoints: string[] = [];
   await Promise.allSettled(targets.map(async (target) => {
@@ -2917,7 +2937,7 @@ async function sendMatchingPushNotifications(authorId: string, request: { id: st
       data: {
         title: 'TASUKI',
         body: 'アプリを開いてご確認ください',
-        url: '/',
+        url: target.followed ? '/?tab=notifications' : '/',
         tag: 'tasuki-notification',
       },
       options: { ttl: 86400, urgency: 'normal' },
@@ -2957,7 +2977,8 @@ async function sendMatchingRequestMails(authorId: string, request: {
   const now = new Date().toISOString();
   const rows = await env.DB.prepare(`SELECT m.id, m.email, m.notify_industries AS notifyIndustriesJson
     FROM members m
-    WHERE m.id != ? AND m.email != '' AND m.mail_on_request = 1
+    WHERE m.id != ?1 AND m.email != '' AND m.mail_on_request = 1
+      AND NOT EXISTS(SELECT 1 FROM member_blocks b WHERE (b.blocker_id=m.id AND b.blocked_id=?1) OR (b.blocker_id=?1 AND b.blocked_id=m.id))
       AND (m.membership_source!='line_signup' OR EXISTS(SELECT 1 FROM line_data_origins l WHERE l.member_id=m.id AND l.email_notice_consent=1))
       AND NOT EXISTS(SELECT 1 FROM line_data_origins l WHERE l.member_id=m.id AND l.email_from_line=1 AND l.email_notice_consent=0)
       AND (m.membership_status = 'active'
@@ -2994,17 +3015,17 @@ async function sendMatchingRequestMails(authorId: string, request: {
   }); }));
 }
 
-async function sendMatchingMobileNotifications(authorId: string, request: { id: string; title: string; industryTags: string[] }) {
-  if (!request.industryTags.length) return;
-  const now = new Date().toISOString();
-  const subscriptions = await env.DB.prepare(`SELECT p.token, p.member_id AS memberId, p.updated_at AS updatedAt, m.notify_industries AS notifyIndustriesJson
+async function sendMatchingMobileNotifications(authorId: string, request: { id: string; title: string; industryTags: string[] }, kind: FollowNoticeKind = 'request') {
+  const subscriptions = await env.DB.prepare(`SELECT p.token, p.member_id AS memberId, p.updated_at AS updatedAt, m.notify_industries AS notifyIndustriesJson,
+    EXISTS(SELECT 1 FROM follow_notices n JOIN social_follows f ON f.follower_id=n.member_id AND f.author_id=n.author_id WHERE n.member_id=m.id AND n.author_id=?1 AND n.kind=?2 AND n.subject_id=?3 AND CASE ?2 WHEN 'request' THEN m.follow_notify_requests ELSE m.follow_notify_blogs END=1) AS followed
     FROM mobile_push_tokens p JOIN members m ON m.id = p.member_id
-    WHERE p.member_id != ? AND (m.membership_status = 'active'
-      OR (m.membership_status = 'past_due' AND m.membership_period_end > ?))`)
-    .bind(authorId, now).all<{ token: string; memberId: string; updatedAt: string; notifyIndustriesJson: string }>();
+    WHERE p.member_id != ?1 AND (m.membership_status='active' OR (m.membership_status='past_due' AND julianday(m.membership_period_end)>julianday('now')))
+      AND NOT EXISTS(SELECT 1 FROM member_blocks b WHERE (b.blocker_id=m.id AND b.blocked_id=?1) OR (b.blocker_id=?1 AND b.blocked_id=m.id)) AND EXISTS(SELECT 1 FROM members a WHERE a.id=?1 AND (a.membership_status='active' OR (a.membership_status='past_due' AND julianday(a.membership_period_end)>julianday('now'))))
+      AND ((?2='request' AND EXISTS(SELECT 1 FROM requests r WHERE r.id=?3 AND r.author_id=?1 AND r.status='open' AND (r.deadline='' OR r.deadline>=date('now','+9 hours')))) OR (?2='blog' AND EXISTS(SELECT 1 FROM social_posts s WHERE s.id=?3 AND s.author_id=?1 AND s.status='published')))`)
+    .bind(authorId,kind,request.id).all<{ token: string; memberId: string; updatedAt: string; notifyIndustriesJson: string; followed:number }>();
   const targets = subscriptions.results.filter((subscription) => {
     const wanted = parseStringArray(subscription.notifyIndustriesJson);
-    return wanted.some((industry) => notifyIndustryMatches(industry, [request.title, ...request.industryTags]));
+    return Boolean(subscription.followed) || (kind==='request' && request.industryTags.length > 0 && wanted.some((industry) => notifyIndustryMatches(industry, [request.title, ...request.industryTags])));
   });
   if (!targets.length) return;
   // Expoは1リクエスト100件まで。失敗したバッチで残りの会員への通知を止めない。
@@ -3016,8 +3037,8 @@ async function sendMatchingMobileNotifications(authorId: string, request: { id: 
       const response = await fetch('https://exp.host/--/api/v2/push/send', {
         method: 'POST',
         headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: JSON.stringify(batch.map(({ token }) => ({
-          to: token, sound: 'default', title: 'TASUKI', body: 'アプリを開いてご確認ください',
+        body: JSON.stringify(batch.map(({ token, followed }) => ({
+          to: token, sound: 'default', title: 'TASUKI', body: 'アプリを開いてご確認ください', ...(followed ? {data:{kind:'follow-notice'}} : {}),
         }))),
       });
       if (!response.ok) { failedBatches++; continue; }
@@ -3034,6 +3055,8 @@ async function sendMatchingMobileNotifications(authorId: string, request: { id: 
   }
   if (failedBatches) console.error('TASUKI mobile notification delivery failed:', failedBatches, 'batches');
 }
+
+export { sendMatchingPushNotifications, sendMatchingMobileNotifications };
 
 function memberIndustryLabels(json: string, primary: string): string[] {
   const selected = parseStringArray(json);
@@ -3531,6 +3554,7 @@ export type MemberProfile = {
   /** 自社のPR。本人が書いたものをそのまま出す（運営は手を入れない）。 */
   companyPr: string;
   rank: string; level: number; introCount: number; joinedAt: string;
+  followingCount: number; followerCount: number; following: boolean; postCount:number;design:ProfileDesign;
   /** その人がいま出している、募集中の案件。 */
   requests: { id: string; title: string; category: string; workIntent?: WorkIntent; deadline: string; budgetBand: string; budgetLabel: string; area: string; industryTags: string[]; thumbUrl: string }[];
 };
@@ -3674,30 +3698,37 @@ export async function getMemberProfile(memberId: string, viewerId = ''): Promise
     position_title AS positionTitle, venue, business_area AS businessArea,
     primary_industry AS primaryIndustry, industries_json AS industriesJson, facebook_url AS facebookUrl, company_pr AS companyPr,
     avatar_key AS avatarKey, avatar_version AS avatarVersion,
-    intro_count AS introCount, created_at AS createdAt, membership_status AS status
+    intro_count AS introCount, created_at AS createdAt, membership_status AS status, membership_period_end AS periodEnd
     FROM members WHERE id = ?`)
     .bind(memberId).first<{ id: string; displayName: string; company: string; positionTitle: string; venue: string;
       businessArea: string; primaryIndustry: string; industriesJson: string; facebookUrl: string; companyPr: string; avatarKey: string; avatarVersion: number;
-      introCount: number; createdAt: string; status: MembershipStatus }>();
+      introCount: number; createdAt: string; status: MembershipStatus; periodEnd:string }>();
   // 利用を止めた人のページは出さない。掲示板から消えた人が、
   // 広告のリンクからだけ見えてしまうのを防ぐ。
-  if (!row || normalizeMembershipStatus(row.status) === 'canceled') return null;
+  if (!row || !(row.status==='active'||(row.status==='past_due'&&Date.parse(row.periodEnd)>Date.now()))) return null;
 
   const today = new Date().toISOString().slice(0, 10);
   const requests = await env.DB.prepare(`SELECT id, title, category, work_intent AS workIntent, deadline,
     budget_band AS budgetBand, budget_label AS budgetLabel, area,
     industry_tags AS industryTagsJson, image_version AS imageVersion
-    FROM requests WHERE author_id = ? AND status = 'open' AND deadline >= ?
+    FROM requests WHERE author_id = ? AND status = 'open' AND (deadline='' OR deadline >= ?)
     ORDER BY created_at DESC LIMIT 20`).bind(memberId, today)
     .all<{ id: string; title: string; category: string; workIntent: WorkIntent; deadline: string; budgetBand: string; budgetLabel: string; area: string; industryTagsJson: string; imageVersion: number }>();
 
   const { rank, level } = await getMemberRank(memberId);
+  const [design, blogCount,requestCount]=await Promise.all([getProfileDesign(memberId),env.DB.prepare("SELECT COUNT(*) AS n FROM social_posts WHERE author_id=? AND status='published'").bind(memberId).first<{n:number}>(),env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE author_id=? AND status='open' AND (deadline='' OR deadline>=?)").bind(memberId,today).first<{n:number}>()]);
+  // 数だけを返し、ブロック中・利用停止中の会員は数えない。
+  const counts=await env.DB.prepare(`SELECT
+    (SELECT COUNT(*) FROM social_follows f JOIN members m ON m.id=f.author_id WHERE f.follower_id=?1 AND (m.membership_status='active' OR (m.membership_status='past_due' AND julianday(m.membership_period_end)>julianday('now'))) AND NOT EXISTS(SELECT 1 FROM member_blocks b WHERE (b.blocker_id IN (?1,?2) AND b.blocked_id=m.id) OR (b.blocker_id=m.id AND b.blocked_id IN (?1,?2)))) AS followingCount,
+    (SELECT COUNT(*) FROM social_follows f JOIN members m ON m.id=f.follower_id WHERE f.author_id=?1 AND (m.membership_status='active' OR (m.membership_status='past_due' AND julianday(m.membership_period_end)>julianday('now'))) AND NOT EXISTS(SELECT 1 FROM member_blocks b WHERE (b.blocker_id IN (?1,?2) AND b.blocked_id=m.id) OR (b.blocker_id=m.id AND b.blocked_id IN (?1,?2)))) AS followerCount,
+    EXISTS(SELECT 1 FROM social_follows f WHERE f.follower_id=?2 AND f.author_id=?1) AS following`).bind(memberId,viewerId).first<{followingCount:number;followerCount:number;following:number}>();
   return {
     id: row.id, displayName: row.displayName, company: row.company, positionTitle: row.positionTitle,
     venue: row.venue, businessArea: row.businessArea, primaryIndustry: row.primaryIndustry, industries: memberIndustryLabels(row.industriesJson, row.primaryIndustry),
     facebookUrl: row.facebookUrl, companyPr: row.companyPr ?? '',
     avatarUrl: avatarUrl(row.id, row.avatarKey, row.avatarVersion),
     rank, level, introCount: Number(row.introCount ?? 0), joinedAt: row.createdAt.slice(0, 10),
+    followingCount:counts?.followingCount??0,followerCount:counts?.followerCount??0,following:!!counts?.following,postCount:Number(blogCount?.n??0)+Number(requestCount?.n??0),design,
     requests: requests.results.map(({ industryTagsJson, imageVersion, ...request }) => ({
       ...request, industryTags: parseStringArray(industryTagsJson), thumbUrl: requestImageUrl(request.id, imageVersion, 'thumb'),
     })),

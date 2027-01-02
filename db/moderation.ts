@@ -62,9 +62,11 @@ export async function blockMember(user: SessionUser, targetId: string) {
   if (!targetId || targetId === user.userId) throw new Error('自分自身はブロックできません。');
   const target = await env.DB.prepare('SELECT id FROM members WHERE id = ?').bind(targetId).first();
   if (!target) throw new Error('この会員は見つかりませんでした。');
-  await env.DB.prepare(`INSERT INTO member_blocks (blocker_id, blocked_id, created_at)
-    VALUES (?, ?, ?) ON CONFLICT(blocker_id, blocked_id) DO NOTHING`)
-    .bind(user.userId, targetId, new Date().toISOString()).run();
+  await env.DB.batch([env.DB.prepare(`INSERT INTO member_blocks (blocker_id, blocked_id, created_at)
+    VALUES (?, ?, ?) ON CONFLICT(blocker_id, blocked_id) DO NOTHING`).bind(user.userId,targetId,new Date().toISOString()),
+    env.DB.prepare('DELETE FROM social_follows WHERE (follower_id=?1 AND author_id=?2) OR (follower_id=?2 AND author_id=?1)').bind(user.userId,targetId),
+    env.DB.prepare('DELETE FROM follow_notices WHERE (member_id=?1 AND author_id=?2) OR (member_id=?2 AND author_id=?1)').bind(user.userId,targetId)]);
+
 }
 
 export async function unblockMember(user: SessionUser, targetId: string) {

@@ -7,7 +7,8 @@ export type SocialPost = {
   following: boolean; reactions: {emoji: string; count: number; reacted: boolean}[]; canEdit: boolean; shareUrl: string;
 };
 export type SocialComment = { id: string; authorId: string; authorName: string; body: string; createdAt: string; canDelete: boolean };
-export type SocialFeature = { id: string; title: string; subtitle: string; imageUrl: string };
+export type SocialFeature = {id:string;title:string;subtitle:string;imageUrl:string;category:string;body:string;publishedAt:string;saved:boolean};
+export type FeaturedMember={id:string;name:string;company:string;summary:string;avatarUrl:string};
 export type SocialScope = 'all' | 'following' | 'popular' | 'mine' | 'author';
 type SaveInput = Pick<SocialPost, 'title' | 'body' | 'visibility' | 'status'> & { id?: string; imageUrl?: string };
 type Action =
@@ -22,13 +23,13 @@ type Action =
 const path = '/api/social/posts';
 export const socialApi = {
   list: ({ scope = 'all', authorId, q, cursor }: { scope?: SocialScope; authorId?: string; q?: string; cursor?: string } = {}, signal?: AbortSignal) => {
-    const query = new URLSearchParams({ scope, limit: '20' });
+    const query = new URLSearchParams({ scope, limit: '20',stamps:'1' });
     if (authorId) query.set('authorId', authorId);
     if (q) query.set('q', q);
     if (cursor) query.set('cursor', cursor);
     return apiFetch<{ posts: SocialPost[]; nextCursor: string | null; following?: boolean }>(path + '?' + query, { signal });
   },
-  detail: (id: string, signal?: AbortSignal) => apiFetch<{ post: SocialPost; comments: SocialComment[] }>(path + '?id=' + encodeURIComponent(id), { signal }),
+  detail: (id: string, signal?: AbortSignal) => apiFetch<{ post: SocialPost; comments: SocialComment[] }>(path + '?stamps=1&id=' + encodeURIComponent(id), { signal }),
   save: (input: SaveInput) => apiFetch<{ post: SocialPost }>(path, { method: 'POST', body: JSON.stringify({ action: 'save', ...input }) }),
   act: (input: Action) => apiFetch<{ ok: true }>(path, { method: 'POST', body: JSON.stringify(input) }),
   image: (file: string) => {
@@ -37,7 +38,8 @@ export const socialApi = {
     return apiFetch<{ url: string }>('/api/social/image', { method: 'POST', body });
   },
   features: () => apiFetch<{ features: SocialFeature[] }>('/api/social/features'),
-  feature: (id: string) => apiFetch<{ feature: SocialFeature; posts: SocialPost[] }>('/api/social/features?id=' + encodeURIComponent(id)),
+  saveFeature:(id:string,saved:boolean)=>apiFetch<{ok:boolean;saved:boolean}>('/api/social/features',{method:'POST',body:JSON.stringify({id,saved})}),
+  feature: (id: string) => apiFetch<{ feature: SocialFeature; posts: SocialPost[];members:FeaturedMember[] }>('/api/social/features?stamps=1&id=' + encodeURIComponent(id)),
 };
 
 export const canSharePost = (post: SocialPost) => post.visibility === 'public' && post.status === 'published' && /^https:\/\/tasuki\.club\/articles\/[\w-]+$/.test(post.shareUrl);

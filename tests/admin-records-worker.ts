@@ -72,7 +72,7 @@ export default { async fetch() {
   const missing = tables.results.map((row) => row.name).filter((name) => !known.has(name) && !internal.has(name));
   ok([...internal].every(name => !known.has(name)), 'internal audit, media and community tables are not exposed as records');
   ok(missing.length === 0, `every table is in the ledger: ${missing.join(',')}`);
-  for (const table of internalRecordTables.filter(name => name.startsWith('social_'))) {
+  for (const table of internalRecordTables.filter(name => name.startsWith('social_')||name==='follow_notices'||name==='profile_designs')) {
     for (const key of [table, table.replace(/_/g, '-')]) {
       ok((await call('platform@example.com', key)).status === 404, `community ${key} is not exposed by the generic ledger`);
       ok((await call('platform@example.com', `${key}/1`)).status === 404, `community ${key} detail is not exposed by the generic ledger`);
