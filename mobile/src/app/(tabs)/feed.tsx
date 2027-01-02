@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { PageHeading, Screen } from '@/components/chrome';
@@ -14,7 +14,7 @@ function FeedContent({initialPanel}:{initialPanel:'all'|'search'}) {
   const [input, setInput] = useState('');
   const [q, setQ] = useState('');
   return <Screen floatingAction header>
-    <PageHeading title="フィード" eyebrow="会員の活動・ブログ" action={<Pressable style={s.post} onPress={() => router.push('/social-edit')}><Text style={s.postText}>＋ ブログを書く</Text></Pressable>} />
+    <PageHeading title="フィード" eyebrow="会員の活動・ブログ" />
     <View style={s.row}>
       {([['all','新着'],['following','フォロー中'],['popular','人気'],['search','検索']] as const).map(([key,label]) => <Pressable key={key} style={[s.tab,panel === key && s.on]} onPress={() => setPanel(key)} accessibilityRole="tab" accessibilityState={{ selected: panel === key }}><Text style={[s.label,panel === key && { color: C.blue }]}>{label}</Text></Pressable>)}
     </View>
@@ -22,4 +22,4 @@ function FeedContent({initialPanel}:{initialPanel:'all'|'search'}) {
     <SocialList scope={panel === 'following' || panel === 'popular' ? panel : 'all'} q={panel === 'search' ? q : ''} />
   </Screen>;
 }
-const s = StyleSheet.create({ row:{ flexDirection:'row',alignItems:'center',gap:8 }, tab:{ flex:1, alignItems:'center', paddingVertical:12, borderBottomWidth:2,borderColor:'transparent' },on:{ borderColor:C.blue },label:{color:C.muted,fontWeight:'800'}, post:{backgroundColor:C.accentSoft,padding:10,borderRadius:10},postText:{color:C.accentInk,fontWeight:'800',fontSize:12},input:{flex:1, minWidth:0, backgroundColor:'#fff',borderColor:C.line,borderWidth:1,borderRadius:10,padding:12,color:C.ink},search:{padding:12,borderRadius:10,backgroundColor:C.blue}});
+const s = StyleSheet.create({ row:{ flexDirection:'row',alignItems:'center',gap:8 }, tab:{ flex:1, alignItems:'center', paddingVertical:12, borderBottomWidth:2,borderColor:'transparent' },on:{ borderColor:C.blue },label:{color:C.muted,fontWeight:'800'}, input:{flex:1, minWidth:0, backgroundColor:'#fff',borderColor:C.line,borderWidth:1,borderRadius:10,padding:12,color:C.ink},search:{padding:12,borderRadius:10,backgroundColor:C.blue}});

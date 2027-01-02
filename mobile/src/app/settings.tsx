@@ -118,14 +118,14 @@ export default function SettingsScreen() {
     <Screen>
       <BackBar title="設定" onBack={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/profile')} />
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>会員情報</Text>
-        <SettingsRow title="プロフィールデザイン" icon="color-palette-outline" onPress={()=>router.push('/profile-design')}/>
-        <SettingsRow title="プロフィール" icon="person-outline" onPress={() => router.push('/profile-edit')} />
+        <Text style={styles.sectionTitle}>会員情報</Text><SettingsRow title="会員機能・その他" description="ステータス・広告管理・招待・お気に入り" icon="grid-outline" onPress={()=>router.push('/account')}/>
+        <SettingsRow title="プロフィールを編集" icon="color-palette-outline" onPress={()=>router.push('/profile-design')}/>
+        <SettingsRow title="基本情報を編集" icon="person-outline" onPress={() => router.push('/profile-edit')} />
         <SettingsRow title="プラン" description={board.stats ? planLabel(board.stats.plan, board.stats.campaignPlan) : undefined} icon="ribbon-outline" onPress={() => router.push('/plan')} />
         <SettingsRow title="仲間を招待する" icon="people-outline" onPress={() => router.push('/invite')} />
       </View>
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>通知・アプリ</Text>
+        <Text style={styles.sectionTitle}>通知・アプリ</Text><SettingsRow title="通知" description={`フォロー中の会員の新着投稿${followSettings?.unread?`・未読 ${followSettings.unread}件`: ''}`} icon="notifications-outline" onPress={()=>router.push('/notifications')}/>
         <SettingsRow title="メール配信設定" description="お知らせ、メッセージ、案件、オファーのメール" icon="mail-outline" onPress={() => router.push('/mail')} />
         {line !== null && <SettingsRow title="LINE連携" description={line === 'error' ? '連携の状態を確認できません。' : line.linked ? '連携済みです。通知の確認と解除ができます。' : '連携の条件を確認できます。'} icon="chatbubble-ellipses-outline" onPress={() => setLineOpen(true)} />}
         <View style={styles.row}>

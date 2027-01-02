@@ -1,14 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { router, useFocusEffect } from 'expo-router';
-import { createContext, PropsWithChildren, useCallback, useRef, useState, type RefObject } from 'react';
+import { router } from 'expo-router';
+import { createContext, PropsWithChildren, useRef, useState, type RefObject } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View, type RefreshControlProps, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { RemoteImage } from '@/components/remote-image';
 import { AppColors } from '@/constants/app';
 import { serviceName } from '@/constants/brand';
 import { useBoard } from '@/lib/board-store';
-import { followNoticeApi } from '@/lib/follow-notifications';
 import { topSafeInset } from '@/lib/top-safe-inset';
 import mark from '@/assets/mark.png';
 
@@ -35,8 +34,6 @@ export function AppSafeArea({ children, style, edges }: PropsWithChildren<{ styl
 export function AppHeader({ searchActive = false, searchBorderless = false }: { searchActive?: boolean; searchBorderless?: boolean }) {
   const { stats } = useBoard();
   const name = stats?.displayName || '';
-  const [unread,setUnread]=useState(0);
-  useFocusEffect(useCallback(()=>{let active=true;const load=()=>void followNoticeApi.load(true).then(v=>{if(active)setUnread(v.unread)}).catch(()=>undefined);load();const timer=setInterval(load,60000);return()=>{active=false;clearInterval(timer)}},[stats?.memberId]));
   return (
     <View style={styles.header}>
       <Pressable style={styles.brand} onPress={() => router.navigate('/(tabs)')} accessibilityRole="button" accessibilityLabel="ホーム">
@@ -47,8 +44,7 @@ export function AppHeader({ searchActive = false, searchBorderless = false }: { 
         <Ionicons name="search" size={16} color={searchActive ? AppColors.blue : '#41638F'} />
         <Text style={[styles.searchText, searchActive && styles.searchTextActive]}>案件を探す</Text>
       </Pressable>
-      <Pressable onPress={()=>router.push('/notifications')} accessibilityRole="button" accessibilityLabel={unread?`通知 未読${unread}件`:'通知'} style={{alignItems:'center',justifyContent:'center',minWidth:35,height:42}}><Ionicons name="notifications-outline" size={22} color={AppColors.blueDark}/><Text style={{fontSize:10,fontWeight:'800',color:AppColors.blueDark}}>通知</Text>{unread>0&&<Text style={{position:'absolute',top:0,right:-2,color:'#fff',backgroundColor:'#e04848',paddingHorizontal:3,borderRadius:8,fontSize:9}}>{unread>99?'99+':unread}</Text>}</Pressable>
-      <Pressable onPress={() => router.push('/profile-edit')} accessibilityRole="button" accessibilityLabel="プロフィール設定">
+      <Pressable onPress={() => stats?.memberId&&router.push({pathname:'/member/[id]',params:{id:stats.memberId,tab:'blogs'}})} accessibilityRole="button" accessibilityLabel="プロフィールを見る">
         <View style={styles.avatar}>
           {stats?.avatarUrl
             ? <RemoteImage path={stats.avatarUrl} style={styles.avatarImage} alt="" />

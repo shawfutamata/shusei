@@ -8,7 +8,7 @@ async function send(input?:Record<string,unknown>,summary=false){const res=await
 export function FollowNoticeBell({onOpen,memberId}:{onOpen:()=>void;memberId:string}){
   const [unread,setUnread]=useState(0);
   useEffect(()=>{let alive=true;const read=()=>void send(undefined,true).then(result=>{if(alive)setUnread(result.unread)}).catch(()=>undefined);read();const timer=window.setInterval(read,60000);window.addEventListener('focus',read);window.addEventListener('tasuki-notices-changed',read);return()=>{alive=false;clearInterval(timer);window.removeEventListener('focus',read);window.removeEventListener('tasuki-notices-changed',read)}},[memberId]);
-  return <button type="button" className="follow-notice-bell" aria-label={unread?`通知 未読${unread}件`:'通知'} onClick={onOpen}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 20h4" strokeLinecap="round" strokeLinejoin="round"/></svg><small>通知</small>{unread>0&&<span>{unread>99?'99+':unread}</span>}</button>;
+  return <button type="button" className="settings-row" aria-label={unread?`通知 未読${unread}件`:'通知'} onClick={onOpen}><span><b>通知</b><small>フォロー中の会員の新着投稿{unread>0?`・未読 ${unread>99?'99+':unread}件`:''}</small></span><i>›</i></button>;
 }
 export default function FollowNotifications({onOpen,onSettings,settings=false}:{onOpen?:(item:Notice)=>void;onSettings?:()=>void;settings?:boolean}){
   const [data,setData]=useState<Inbox|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);

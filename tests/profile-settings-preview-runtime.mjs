@@ -1,0 +1,130 @@
+// 本番データと外部APIを使わない、実際のビルドのレスポンシブ回帰テスト。
+// npm run build の後、Playwright の Chromium が使える端末で実行する。
+import { Miniflare } from 'miniflare';
+import { Response } from 'undici';
+import { chromium } from 'playwright-core';
+import { readdirSync, mkdirSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+const root=resolve('.');
+const mf=new Miniflare({modulesRoot:root+'/dist/server',modules:readdirSync(root+'/dist/server',{recursive:true}).filter(p=>/\.m?js$/.test(p)).sort((a,b)=>a==='index.js'?-1:b==='index.js'?1:0).map(p=>({type:'ESModule',path:root+'/dist/server/'+p})),compatibilityDate:'2026-05-22',compatibilityFlags:['nodejs_compat'],assets:{directory:root+'/dist/client',runWorkerFirst:true},d1Databases:{DB:'profile-sns-mock-isolated'},r2Buckets:['AVATARS'],bindings:{AUTH_CODE_PEPPER:'fixture-pepper',GOOGLE_CLIENT_ID:'fake-client',GOOGLE_CLIENT_SECRET:'fake-secret'},outboundService:async req=>new URL(req.url).hostname==='oauth2.googleapis.com'?Response.json({id_token:'x.'+Buffer.from(JSON.stringify({email:'fixture-responsive@example.test',email_verified:true,name:'Fixture Member'})).toString('base64url')+'.x'}):new Response('blocked by layout fixture',{status:403})});
+let browser;
+try {
+  const worker=await mf.getWorker(),db=await mf.getD1Database('DB'),base=(await mf.ready).origin;
+  const f=(path,options={})=>worker.fetch(base+path,{redirect:'manual',...options});
+  await f('/api/mobile/auth/request-code',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({email:'invalid'})});
+  const date=new Date().toISOString().slice(0,10),now=new Date().toISOString();
+  const tags=['SNS運用','AI・DX支援','システム開発','動画制作','グラフィックデザイン','イベント企画・運営'];
+  await db.prepare('INSERT INTO members(id,email,display_name,company,membership_status,created_at,terms_agreed_at,primary_industry,industries_json,notify_industries) VALUES(?,?,?,?,?,?,?,?,?,?)').bind('owner','fixture-responsive@example.test','テスト会員','架空株式会社','active',now,now,tags[0],JSON.stringify(tags),JSON.stringify(['開発','企画'])).run();
+  const longUrl='https://example.test/'+ 'longpath'.repeat(20);
+  await db.prepare('INSERT INTO members(id,email,display_name,company,membership_status,created_at,terms_agreed_at) VALUES(?,?,?,?,?,?,?)').bind('other','other-responsive@example.test','架空担当者','架空取引先','active',now,now).run();
+  await db.prepare("INSERT INTO requests(id,author_id,category,title,description,budget_label,area,deadline,status,created_at) VALUES(?,?,'project',?,'架空の内容','','',?,'open',?)").bind('responsive-request','other','Web開発で一緒に働く人を探しています',new Date(Date.now()+7*86400000).toISOString().slice(0,10),now).run();
+  await db.prepare("INSERT INTO direct_messages(id,pair_key,sender_id,recipient_id,body,created_at) VALUES('fixture-msg','other|owner','other','owner','架空のメッセージ 最新文',?)").bind(now).run();
+  await db.prepare(`INSERT INTO ad_slots (id,member_id,month,start_date,end_date,status,created_at,placement,title,description,link_url) VALUES ('fixture-ad','owner',?,?,?,'active',?,'banner','テスト広告',?,?)`).bind(date.slice(0,7),date,date,now,longUrl,longUrl).run();
+  const start=await f('/api/auth/google/start'),state=new URL(start.headers.get('location')).searchParams.get('state'),jar=start.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ');
+  const cb=await f('/api/auth/google/callback?'+new URLSearchParams({state,code:'fake'}),{headers:{cookie:jar}}),token=cb.headers.get('set-cookie').match(/member_session=([^;]+)/)[1];
+  await db.prepare(`INSERT INTO social_posts(id,author_id,title,body,visibility,status,created_at,updated_at) VALUES('11111111-1111-4111-8111-111111111111','other','新しい仕事の取り組み','架空企業の活動ブログです。','members','published',?,?),('22222222-2222-4222-8222-222222222222','other','一般公開の活動ブログ','誰でも読める架空の記事です。','public','published',?,?)`).bind(now,now,now,now).run();
+  await db.prepare(`INSERT INTO social_features(id,title,subtitle,post_ids,enabled,sort_order) VALUES ('fixture-feature','地域の企業活動','特集見本','["11111111-1111-4111-8111-111111111111"]',1,1),('fixture-feature-two','新しい取り組み','特集見本2','["22222222-2222-4222-8222-222222222222"]',1,2),('fixture-feature-three','経営者のつながり','特集見本3','["11111111-1111-4111-8111-111111111111"]',1,3)`).run();
+  await db.prepare("UPDATE social_features SET category='業界特集',body='架空の特集記事本文',member_ids='[\"other\"]',published_at=? WHERE id='fixture-feature'").bind(now).run();
+  // 任意でプレゼン用の架空画像を使う。指定がなければテキストのみのfixtureで実行できる。
+  if(process.env.SOCIAL_FIXTURE_IMAGE){
+    const imageId='33333333-3333-4333-8333-333333333333';
+    const image=readFileSync(process.env.SOCIAL_FIXTURE_IMAGE);const bucket=await mf.getR2Bucket('AVATARS');
+    await bucket.put('social-images/'+imageId,image,{httpMetadata:{contentType:'image/png'}});
+    await db.prepare('INSERT INTO social_images VALUES (?,?,?,?)').bind(imageId,'other','image/png',now).run();
+    await db.prepare('UPDATE social_posts SET image_id=? WHERE author_id=?').bind(imageId,'other').run();
+    await db.prepare('UPDATE social_features SET image_id=?').bind(imageId).run();
+  }
+  const bucket=await mf.getR2Bucket('AVATARS');
+  for(const [member,imgId] of [['owner','55555555-5555-4555-8555-555555555555'],['other','66666666-6666-4666-8666-666666666666']]){
+    await bucket.put('social-images/'+imgId,readFileSync(root+'/tests/profile-thumb-fixture.png'),{httpMetadata:{contentType:'image/png'}});
+    await db.prepare('INSERT INTO social_images VALUES (?,?,?,?)').bind(imgId,member,'image/png',now).run();
+  }
+  await db.prepare("INSERT INTO social_posts(id,author_id,title,body,visibility,status,image_id,created_at,updated_at) VALUES('88888888-8888-4888-8888-888888888888','owner','地域とのつながりを育てる活動','架空記事の本文','members','published','55555555-5555-4555-8555-555555555555',?,?),('99999999-9999-4999-8999-999999999999','owner','今年の事業方針','架空記事の本文','members','published',NULL,?,?)").bind(now,now,now,now).run();
+  await db.prepare("UPDATE social_posts SET image_id='66666666-6666-4666-8666-666666666666' WHERE id='22222222-2222-4222-8222-222222222222'").run();
+  const output=process.env.SOCIAL_SCREENSHOT_DIR;
+  if(output)mkdirSync(output,{recursive:true});
+  for(const width of (process.env.SOCIAL_WIDTHS??'390').split(',').map(Number)){
+  browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox','--disable-dev-shm-usage','--no-zygote','--single-process']});
+
+    const ctx=await browser.newContext({viewport:{width,height:900},locale:'ja-JP',reducedMotion:'reduce',isMobile:width<=430,hasTouch:width<=430});
+    await ctx.route('**/*',async route=>{
+      const req=route.request();const url=new URL(req.url());if(url.origin!==base)return route.abort();
+      // 本番は Worker の外側の asset routing が処理する。隔離 Worker.fetch では
+      // その入口を通らないため、同じビルドから実際の静的ファイルを返す。
+      const asset=resolve(root+'/dist/client','.'+url.pathname);
+      if(req.method()==='GET'&&asset.startsWith(root+'/dist/client/')&&existsSync(asset)&&statSync(asset).isFile()){
+        const mime=asset.endsWith('.css')?'text/css':asset.endsWith('.js')?'application/javascript':asset.endsWith('.svg')?'image/svg+xml':asset.endsWith('.webp')?'image/webp':asset.endsWith('.png')?'image/png':asset.endsWith('.gif')?'image/gif':'application/octet-stream';
+        return route.fulfill({status:200,contentType:mime,body:readFileSync(asset)});
+      }
+      const headers=await req.allHeaders();
+      const init={method:req.method(),headers,redirect:'manual'};
+      if(!['GET','HEAD'].includes(req.method()))init.body=req.postDataBuffer();
+      const res=await worker.fetch(req.url(),init);
+      if(process.env.RESPONSIVE_DEBUG && (/\.css(?:$|\?)/.test(req.url())||res.status>=400)) console.log('response',res.status,req.url(),res.headers.get('content-type'));
+      const h=Object.fromEntries(res.headers);delete h['content-encoding'];delete h['content-length'];delete h['transfer-encoding'];
+      await route.fulfill({status:res.status,headers:h,body:Buffer.from(await res.arrayBuffer())});
+    });
+    await ctx.addCookies([{name:'member_session',value:token,url:base}]);
+    await ctx.addInitScript(()=>{try{localStorage.setItem('tasuki:tutorial:v1','done')}catch{}});
+    const page=await ctx.newPage();
+    const assertCoverRatio=async (selector) => {
+      const el=page.locator(selector).first();await el.waitFor({state:'visible'});
+      const geom=await el.evaluate(node=>({width:node.getBoundingClientRect().width,height:node.getBoundingClientRect().height}));
+      assert.ok(geom.width>0&&Math.abs(geom.width/2-geom.height)<1,selector+' '+JSON.stringify(geom));
+      console.log('2:1',selector,geom);
+      if(selector==='.member-social-cover'){
+        const gap=await page.locator('.member-social-profile').evaluate(el=>{
+          const cover=el.querySelector('.member-social-cover').getBoundingClientRect(),card=el.querySelector('.member-social-card').getBoundingClientRect(),avatar=el.querySelector('.member-social-card .member-avatar').getBoundingClientRect(),head=el.querySelector('.member-social-card .member-head b').getBoundingClientRect();
+          return {gap:card.top-cover.bottom,avatar:avatar.top-card.top,name:head.top-card.top};
+        });
+        assert.ok(gap.gap>=12&&gap.gap<=16&&gap.avatar>=14&&gap.avatar<=17&&gap.name>=14,JSON.stringify(gap));
+        console.log('cover-card gap',gap);
+      }
+    };
+
+    await db.prepare("UPDATE members SET company_pr='地域の事業者同士のつながりを大切にしています。新しいプロジェクトにも挑戦中です。' WHERE id='owner'").run();
+    await db.prepare("UPDATE members SET company_pr='これからも皆さまと新しい仕事を作っていきたいです。' WHERE id='other'").run();
+    const hydrating=page.waitForResponse(r=>r.url().endsWith('/api/recommendation-keywords'));
+    await page.goto(base+'/?tab=mypage',{waitUntil:'domcontentloaded'});await hydrating;
+    await page.locator('.nav-mypage').click();
+    await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
+    await page.getByText('ステータスカード・自分のみ').waitFor();
+    assert.equal(await page.locator('.member-social-profile .member-rank').count(),1);
+    const statusGeometry=await page.locator('.own-profile-status').evaluate(el=>{
+      const s=el.getBoundingClientRect(),a=el.previousElementSibling.getBoundingClientRect(),b=el.nextElementSibling.getBoundingClientRect();
+      return {width:s.width,profileWidth:a.width,blogWidth:b.width,left:s.left-a.left,top:s.top-a.bottom,bottom:b.top-s.bottom,cardWidth:el.querySelector(".own-profile-status-card").clientWidth,cardHeight:el.querySelector(".own-profile-status-card").clientHeight};
+    });
+    assert.ok(Math.abs(statusGeometry.width-statusGeometry.profileWidth)<1&&Math.abs(statusGeometry.width-statusGeometry.blogWidth)<1&&statusGeometry.cardWidth>=100&&statusGeometry.cardHeight>=62&&Math.abs(statusGeometry.left)<1&&statusGeometry.top>=12&&statusGeometry.top<=16&&statusGeometry.bottom>=12&&statusGeometry.bottom<=16,JSON.stringify(statusGeometry));
+    console.log('full width status with rank thumbnail',statusGeometry);
+    assert.equal(await page.getByRole('button',{name:/プロフィールを編集/}).count(),0);
+    assert.equal(await page.locator('.bottom-nav small').last().textContent(),'プロフィール');
+    await assertCoverRatio('.member-social-cover');
+    const assertThumb=async(title,otherTitle)=>{
+      const row=page.getByRole('button',{name:new RegExp(title)}).first();await row.waitFor();
+      await row.locator('img').waitFor({state:'visible'});await row.locator('img').evaluate(img=>img.decode());
+      const thumb=await row.locator('img').evaluate(img=>({width:img.clientWidth,height:img.clientHeight,fit:getComputedStyle(img).objectFit,naturalWidth:img.naturalWidth,naturalHeight:img.naturalHeight}));
+      assert.ok(Math.abs(thumb.width/thumb.height-1.5)<0.01&&thumb.fit==='cover'&&thumb.naturalWidth===1200&&thumb.naturalHeight===600,JSON.stringify(thumb));
+      const missing=page.getByRole('button',{name:new RegExp(otherTitle)}).first();await missing.waitFor();
+      assert.equal(await missing.locator('svg').count(),1);assert.equal(await missing.locator('img').count(),0);
+      console.log('3:2 photo and no-image icon',thumb);
+      return row;
+    };
+    const selfThumb=await assertThumb('地域とのつながりを育てる活動','今年の事業方針');
+    if(output){await page.screenshot({path:resolve(output,width+'-profile-self-design.png')});await selfThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-self-blog-thumbs.png')});}
+    await page.locator('.own-profile-status').click();await page.getByRole('heading',{name:'ランクの特典',exact:true}).waitFor();await page.locator('.modal-back').click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
+    await page.locator('.profile-own-settings').click();
+    await page.getByRole('button',{name:/プロフィールを編集/}).waitFor();
+    await page.getByRole('button',{name:/^通知/}).waitFor();
+    if(output)await page.screenshot({path:resolve(output,width+'-profile-settings-design.png')});
+    await page.getByRole('button',{name:/プロフィールを編集/}).click();await page.getByText(/1200 × 600px（2:1/).waitFor();await assertCoverRatio('.profile-design-cover-preview');await assertCoverRatio('.profile-preview-cover');if(output)await page.screenshot({path:resolve(output,width+'-profile-cover-guidance.png')});
+    await page.locator('.nav-feed').click();await page.getByRole('heading',{name:'新しい仕事の取り組み'}).waitFor();await page.getByRole('heading',{name:'新しい仕事の取り組み'}).click();
+    await page.getByRole('button',{name:/架空担当者/}).click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();
+    assert.equal(await page.getByText('ステータスカード・自分のみ').count(),0);
+    assert.equal(await page.locator('.profile-own-settings').count(),0);
+    assert.equal(await page.locator('.member-social-profile .member-rank').count(),0);
+    assert.equal(await page.locator('.member-social-profile').getByText(/ステータスカード|招待 [0-9]+人|オファー/).count(),0);
+    await assertCoverRatio('.member-social-cover');const otherThumb=await assertThumb('一般公開の活動ブログ','新しい仕事の取り組み');if(output){await page.screenshot({path:resolve(output,width+'-profile-other-design.png')});await otherThumb.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,width+'-profile-other-blog-thumbs.png')});}
+    console.log('PASS own/other profile design and settings');
+  }
+}finally{await browser?.close();await mf.dispose();}

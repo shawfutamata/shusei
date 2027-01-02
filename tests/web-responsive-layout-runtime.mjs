@@ -64,7 +64,7 @@ try {
     assert.equal(await page.locator('.hero-image-slide').count(),1);
     const gap=await page.evaluate(()=>{const hero=document.querySelector('.hero-carousel');return hero.nextElementSibling.getBoundingClientRect().top-hero.getBoundingClientRect().bottom});
     assert.ok(gap>=8,`${width}: banner gap ${gap}`);
-    await page.getByRole('button',{name:'プロフィール設定'}).click();
+    await page.getByRole('button',{name:'プロフィールを見る'}).click();await page.getByRole('group',{name:'企業プロフィールの表示'}).waitFor();await page.locator('.modal-back').click();await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.getByRole('button',{name:/基本情報を編集/}).click();
     await page.locator('#own-industries').waitFor();
     for(const id of ['#own-industries','#notify-industries']){
       const e=page.locator(id);await e.scrollIntoViewIfNeeded();
@@ -74,7 +74,7 @@ try {
       assert.ok(size.button<size.entry*.55,`${width} ${id} button too wide`);
       await check(id.slice(1),id);
     }
-    await page.locator('.nav-mypage').click();await page.locator('.nav-ads').click();await page.locator('.ad-panel').waitFor();await check('ads','.modal-scroll');await check('ad-panel','.ad-panel');
+    await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.locator('.nav-ads').click();await page.locator('.ad-panel').waitFor();await check('ads','.modal-scroll');await check('ad-panel','.ad-panel');
     await page.getByRole('button',{name:/無料で広告を申し込む/}).click();await check('ad-placement','.modal-scroll');
     await page.getByRole('button',{name:'次へ：掲載内容'}).click();await page.locator('.ad-fields').waitFor();
     await page.locator('.ad-fields input').first().fill('架空の広告');await page.locator('.ad-fields textarea').fill(longUrl);await page.locator('.ad-fields input').nth(1).fill(longUrl);await check('ad-content','.modal-scroll');
@@ -82,15 +82,15 @@ try {
     await page.getByRole('button',{name:'次へ：内容のご確認'}).click();await check('ad-confirm','.modal-scroll');
     const action=await page.locator('.ad-step-actions').evaluate(e=>({width:e.clientWidth,submit:e.querySelector('.submit-button').getBoundingClientRect().width}));assert.ok(action.submit>=action.width-2,`${width} confirm submit width ${JSON.stringify(action)}`);
     await page.locator('.modal-back').click();
-    await page.locator('.nav-mypage').click();await page.locator('.nav-ads').click();await page.locator('.ad-slot').waitFor();
+    await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.locator('.nav-ads').click();await page.locator('.ad-slot').waitFor();
     await page.getByRole('button',{name:'編集する',exact:true}).first().click();await check('ad-edit','.modal-scroll');
-    await page.locator('.modal-back').click();await page.locator('.nav-mypage').click();await page.locator('.nav-ads').click();await page.locator('.ad-slot').waitFor();
+    await page.locator('.modal-back').click();await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').click();await page.locator('.nav-ads').click();await page.locator('.ad-slot').waitFor();
     await page.getByRole('button',{name:'掲載レポートを見る'}).click();await page.locator('.ad-analytics').waitFor();await check('ad-report','.modal-scroll');
     await page.getByRole('button',{name:'掲載期間を延長する',exact:true}).first().click();await page.locator('.ad-extend').waitFor();await check('ad-extend','.modal-scroll');
     await page.locator('.modal-back').click();await page.locator('.nav-home').click();await page.locator('.hero-image-slide').click();await check('ad-detail','.modal-scroll');await page.locator('.modal-back').click();
     await page.locator('.nav-post').click();await page.getByRole('button',{name:'案件を投稿する',exact:true}).click();await page.locator('.modal-scroll').waitFor();await check('post','.modal-scroll');await page.locator('.modal-back').click();
     await page.locator('.nav-messages').click();await check('messages','.app-shell');
-    await page.locator('.nav-mypage').click();await check('mypage','.app-shell');await page.locator('.mypage-settings').click();await check('settings','.app-shell');
+    await page.locator('.nav-mypage').click();await page.locator('.profile-own-settings').waitFor();await check('profile','.modal-scroll');await page.locator('.profile-own-settings').click();await check('settings','.app-shell');await page.getByRole('button',{name:/会員機能・その他/}).click();await check('mypage','.app-shell');
     await page.locator('.header-search').click();await check('search','.app-shell');
     await page.locator('.nav-home').click();await page.locator('.home-request-open').first().click();await check('request-detail','.modal-scroll');await page.locator('.modal-back').click();for(const name of ['おすすめ案件','おすすめ会員','閲覧履歴']){await page.getByRole('tab',{name}).click();await check(name,'.app-shell')}
     console.log('PASS',width,checks.join(', '));await browser.close();browser=undefined;

@@ -42,7 +42,15 @@ export function SocialCard({ post, onChange }: { post: SocialPost; onChange?: ()
   </View>;
 }
 
-export function SocialList({ scope = 'all', authorId, q = '' }: { scope?: SocialScope; authorId?: string; q?: string }) {
+function CompactProfileBlog({post}:{post:SocialPost}){
+  const [broken,setBroken]=useState(false);
+  return <Pressable style={s.profileBlog} accessibilityRole="button" onPress={()=>router.push({pathname:'/social-detail',params:{id:post.id}})}>
+    <View style={s.profileBlogThumb}><Ionicons name="document-text-outline" size={25} color="#6a819b"/>{!!post.imageUrl&&!broken&&<RemoteImage path={post.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="none" alt="" onError={()=>setBroken(true)}/>}</View>
+    <View style={{flex:1,minWidth:0,gap:5}}><Text style={s.profileBlogTitle} numberOfLines={2}>{post.title||'（タイトル未入力）'}</Text><Text style={s.meta}>{socialDate(post.createdAt).heading}</Text></View>
+    <Ionicons name="chevron-forward" size={16} color={C.blueDark}/>
+  </Pressable>;
+}
+export function SocialList({ scope = 'all', authorId, q = '',compact=false }: { scope?: SocialScope; authorId?: string; q?: string;compact?:boolean }) {
   const [items, setItems] = useState<SocialPost[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -64,11 +72,11 @@ export function SocialList({ scope = 'all', authorId, q = '' }: { scope?: Social
     void load();
     return () => { ++generation.current; };
   }, [load]));
-  return <View style={{ gap: 12 }}>
+  return <View style={{ gap: compact?8:12 }}>
     {items.map((post,index) => {
       const date=socialDate(post.createdAt);
       const showDate=(scope==='all' || scope==='following') && !!date.key && (index===0 || socialDate(items[index-1].createdAt).key!==date.key);
-      return <Fragment key={post.id}>{showDate&&<Text accessibilityRole="header" style={s.dateHeading}>{date.heading}</Text>}<SocialCard post={post} onChange={() => load()} /></Fragment>;
+      return <Fragment key={post.id}>{showDate&&<Text accessibilityRole="header" style={s.dateHeading}>{date.heading}</Text>}{compact?<CompactProfileBlog key={post.imageUrl} post={post}/>:<SocialCard post={post} onChange={() => load()} />}</Fragment>;
     })}
     {loading && <Text style={s.meta}>読み込んでいます…</Text>}
     {!!error && <EmptyState title="記事を読み込めませんでした" text={error} action={<PrimaryButton label="再試行" onPress={() => void load()} />} />}
@@ -78,6 +86,9 @@ export function SocialList({ scope = 'all', authorId, q = '' }: { scope?: Social
 }
 
 const s = StyleSheet.create({
+  profileBlog:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#fff',borderRadius:10,padding:8,borderWidth:1,borderColor:C.line,minHeight:72},
+  profileBlogThumb:{width:81,aspectRatio:3/2,borderRadius:8,backgroundColor:'#e8eff5',justifyContent:'center',alignItems:'center',overflow:'hidden'},
+  profileBlogTitle:{fontSize:14,fontWeight:'800',color:C.ink},
   dateHeading: { color:C.muted,fontSize:14,fontWeight:'800',marginTop:4 },
   card: { borderRadius: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, padding: 14, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 9 },

@@ -112,9 +112,9 @@ export default function TabsLayout() {
         tabBarLabel: ({ color }) => <TabLabel color={adsOpen ? quiet : color}>メッセージ</TabLabel>,
       }} />
       <Tabs.Screen name="profile" listeners={{ tabPress: leave }} options={{
-        title: 'マイページ',
+        title: 'プロフィール',
         tabBarIcon: ({ color }) => <PersonIcon color={adsOpen ? quiet : String(color)} />,
-        tabBarLabel: ({ color }) => <TabLabel color={adsOpen ? quiet : color}>マイページ</TabLabel>,
+        tabBarLabel: ({ color }) => <TabLabel color={adsOpen ? quiet : color}>プロフィール</TabLabel>,
       }} />
     </Tabs>
     {!adsOpen && !segments.includes('create') && <SocialActionMenu bottom={appTabBarHeight(insets.bottom, fontScale)+12} />}

@@ -124,6 +124,21 @@ function RankEmblem({ rank, color }: { rank: string; color: string }) {
   return <Svg width={42} height={44} viewBox="0 0 44 46">{mark}</Svg>;
 }
 
+// Compact replica of the existing rank card (same rank palette and crest).
+export function RankCardThumbnail({ rank }: { rank: string }) {
+  const theme = rankTheme[rank as keyof typeof rankTheme] ?? rankTheme.BRONZE;
+  return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width:106,height:67,borderRadius:7,overflow:'hidden',borderWidth:1,borderColor:theme.line,backgroundColor:theme.colors[1],alignItems:'center',justifyContent:'center'}}>
+    <LinearGradient colors={theme.colors} start={rankGradient.start} end={rankGradient.end} style={StyleSheet.absoluteFill} />
+    <View pointerEvents="none" style={{position:'absolute',inset:3,borderWidth:1,borderColor:theme.line,borderRadius:4}} />
+    <Text style={{position:'absolute',left:7,top:5,color:theme.ink,fontSize:6,fontWeight:'800'}}>♛ {serviceName}</Text>
+    <View style={{height:24,width:54,alignItems:'center',justifyContent:'center',marginTop:8}}>
+      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',width:108,transform:[{scale:0.5}]}}><Laurel color={theme.ink}/><RankEmblem rank={rank} color={theme.ink}/><Laurel color={theme.ink} flip/></View>
+    </View>
+    <Text style={{fontSize:10,fontWeight:'900',letterSpacing:0.5,color:theme.ink}}>{rank}</Text>
+    <Text style={{fontSize:5,letterSpacing:0.5,color:theme.muted}}>MEMBER</Text>
+  </View>;
+}
+
 export function RankCard({ rank, memberNo, name, onPress }: { rank: string; memberNo: string; name: string; onPress: () => void }) {
   const theme = rankTheme[rank as keyof typeof rankTheme] ?? rankTheme.BRONZE;
   const shineId = `rank-shine-${rank}`;
