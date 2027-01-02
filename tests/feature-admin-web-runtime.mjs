@@ -67,12 +67,15 @@ try {
     await page.getByLabel('タイトル',{exact:true}).fill('架空特集の下書き');
     await page.getByLabel('サブタイトル').fill('テストの副題');
     await page.getByLabel('特集カテゴリ').fill('架空の業界');
-    await page.getByLabel('記事本文').fill('これは隔離された架空の特集原稿です。');
+    await page.getByLabel('記事本文').fill('■ 架空の見出し\nこれは隔離された架空の特集原稿です。\nhttps://example.test/source');
+    await page.getByLabel('挿入位置（本文の何行目の直後）').fill('1');
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/mcAAAAASUVORK5CYII=','base64');
+    await page.getByLabel('本文画像をアップロード').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await page.getByAltText('本文画像 1').waitFor();await page.getByLabel('画像1の説明').fill('架空の本文写真');
     await page.getByRole('checkbox',{name:'架空担当者 / 架空取引先'}).check();
     await page.getByRole('checkbox',{name:'新しい仕事の取り組み / 架空担当者'}).check();
     await page.getByRole('button',{name:'プレビュー（非公開）'}).click();
     const preview=page.getByRole('dialog',{name:'非公開の特集プレビュー'});
-    await preview.getByText('これは隔離された架空の特集原稿です。').waitFor();
+    await preview.getByText('これは隔離された架空の特集原稿です。').waitFor();await preview.getByRole('heading',{name:'架空の見出し'}).waitFor();await preview.getByRole('link',{name:'https://example.test/source'}).waitFor();await preview.getByAltText('架空の本文写真').waitFor();await preview.getByAltText('架空の本文写真').evaluate(img=>{if(!img.complete||!img.naturalWidth)throw Error('image did not load')});
     if(output)await page.screenshot({path:resolve(output,'390-feature-admin-preview.png')});
     await preview.getByRole('button',{name:'プレビューを閉じる'}).click();
     await page.getByRole('button',{name:'下書き保存'}).click();
@@ -83,7 +86,7 @@ try {
     await page.getByLabel('掲載する').check();
     await page.getByRole('button',{name:'公開して保存'}).click();
     await page.getByText('架空特集の下書き（掲載中）',{exact:false}).waitFor();
-    assert.equal((await db.prepare("SELECT enabled FROM social_features WHERE title='架空特集の下書き'").first()).enabled,1);
+    assert.equal((await db.prepare("SELECT enabled FROM social_features WHERE title='架空特集の下書き'").first()).enabled,1);const feature=(await db.prepare("SELECT id FROM social_features WHERE title='架空特集の下書き'").first());assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM social_feature_images WHERE feature_id=?').bind(feature.id).first()).n,1);await page.goto(base+'/?feature='+feature.id,{waitUntil:'domcontentloaded'});await page.getByRole('heading',{name:'架空の見出し'}).waitFor();await page.getByAltText('架空の本文写真').waitFor();await page.getByRole('link',{name:'https://example.test/source'}).waitFor();if(output)await page.screenshot({path:resolve(output,'390-feature-rich-body.png')});
     console.log('PASS feature admin web: draft, private preview and publish');
   }
 }finally{await browser?.close();await mf.dispose();}

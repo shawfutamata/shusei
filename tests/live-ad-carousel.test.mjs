@@ -28,7 +28,7 @@ test('Web actual carousel renders zero/one/two live ads only and dots are exact;
   if(n===2)assert.match(html,/2枚目（広告）" class="active is-ad"/);
  }
  assert.match(web,/const activeCarouselIndex = slides.length \? Math.min\(carouselIndex, slides.length - 1\) : 0/);
- assert.match(web,/home-ad-campaign[^>]*onClick=\{openAdSettings\}/);
+ assert.doesNotMatch(web,/home-ad-campaign/);assert.match(web,/nav-ads[^>]*onClick=\{openAdSettings\}/);
  assert.match(web,/trackAd\(\{ clicks: \[ad.id\] \}\);\s*setAdDetail\(ad\)/);
 });
 test('native actual BannerCarousel uses only live slides, tracks clicks on intended fake ad, and clamps stale index',()=>{
@@ -49,6 +49,6 @@ test('native actual BannerCarousel uses only live slides, tracks clicks on inten
   if(n===2){assert.equal(intervals[0].ms,5000);intervals[0].fn();const next=updates[1](5);assert.equal(next,0);assert.equal(scrolls.at(-1).x,0);}
  }
  assert.doesNotMatch(mobile,/showPromo|onPromo|top-ad\.webp|この枠に広告を出稿できます/);
- assert.match(mobile,/styles.freeCta[^>]*onPress=\{\(\) => openAdSheet\(\)\}/);
+ assert.doesNotMatch(mobile,/styles.freeCta/);assert.match(readFileSync('mobile/src/app/(tabs)/profile.tsx','utf8'),/openAdSheet\(\)/);
  const tabs=readFileSync('mobile/src/app/(tabs)/_layout.tsx','utf8');assert.match(tabs,/name="ads"/);
 });

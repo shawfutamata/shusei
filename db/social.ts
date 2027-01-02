@@ -1,9 +1,11 @@
 import { env } from 'cloudflare:workers';
 import { ensureDatabase, sendMatchingPushNotifications, sendMatchingMobileNotifications } from './data';
+import { featureImages,adminFeatureImages,adminFeatureRequests,prepareFeatureImages,FeatureImageError } from './feature-images';
 import { recordFollowPublication } from './follow-notifications';
 import { serviceUrl } from '@/app/brand';
 import { isSocialStamp } from '@/app/social-stamps';
 import { objectionableContentMessage } from '@/app/request-policy';
+import { socialImageHeader, SOCIAL_IMAGE_HEADER_LIMIT } from './social-image-info';
 
 export class SocialError extends Error { constructor(message: string, public code = 400) { super(message); } }
 export const imagePath = (id: string) => id ? '/api/social/image/' + id : '';
@@ -119,10 +121,21 @@ export async function uploadSocialImage(viewer:string,file:File){
   try{await env.DB.prepare('INSERT INTO social_images VALUES (?,?,?,?)').bind(id,viewer,mime,new Date().toISOString()).run();}catch(e){await env.AVATARS.delete('social-images/'+id);throw e;}
   return {url:imagePath(id)};
 }
-export async function socialImage(viewer:string|null,id:string){
+async function authorizedSocialImage(viewer:string|null,id:string){
   if(!uuid.test(id))return null;await ensureDatabase();
-  const image=await env.DB.prepare(`SELECT i.mime FROM social_images i JOIN members o ON o.id=i.owner_id WHERE i.id=?2 AND ${active('o')} AND (i.owner_id=?1 OR EXISTS (SELECT 1 FROM social_posts p JOIN members m ON m.id=p.author_id WHERE p.image_id=i.id AND p.status='published' AND ${active('m')} AND (p.visibility='public' OR (?1<>'' AND ${notBlocked('p.author_id')}))) OR (?1<>'' AND EXISTS (SELECT 1 FROM social_features f WHERE f.image_id=i.id AND f.enabled=1 AND ${notBlocked('i.owner_id')})))`).bind(viewer||'',id).first<{mime:string}>();
+  return env.DB.prepare(`SELECT i.mime FROM social_images i JOIN members o ON o.id=i.owner_id WHERE i.id=?2 AND ${active('o')} AND (i.owner_id=?1 OR EXISTS (SELECT 1 FROM social_posts p JOIN members m ON m.id=p.author_id WHERE p.image_id=i.id AND p.status='published' AND ${active('m')} AND (p.visibility='public' OR (?1<>'' AND ${notBlocked('p.author_id')}))) OR (?1<>'' AND EXISTS (SELECT 1 FROM social_features f WHERE f.image_id=i.id AND f.enabled=1 AND ${notBlocked('i.owner_id')})))`).bind(viewer||'',id).first<{mime:string}>();
+}
+export async function socialImage(viewer:string|null,id:string){
+  const image=await authorizedSocialImage(viewer,id);
   if(!image)return null;const file=await env.AVATARS.get('social-images/'+id);return file?{file,mime:image.mime}:null;
+}
+// OGPはログインしていない外部の閲覧者向け。画像本体と同じ認可条件を先に通す。
+export async function publicSocialImageInfo(id:string){
+  const image=await authorizedSocialImage(null,id);if(!image)return null;
+  const file=await env.AVATARS.get('social-images/'+id,{range:{offset:0,length:SOCIAL_IMAGE_HEADER_LIMIT}});
+  if(!file)return null;
+  const info=socialImageHeader(new Uint8Array(await file.arrayBuffer()));
+  return info?.mime===image.mime?info:null;
 }
 type FeatureRow={id:string;title:string;subtitle:string;imageId:string;postIds:string;enabled:number;sortOrder:number;category:string;body:string;memberIds:string;publishedAt:string};
 const featureBase="SELECT id,title,subtitle,COALESCE(image_id,'') AS imageId,post_ids AS postIds,enabled,sort_order AS sortOrder,category,body,member_ids AS memberIds,published_at AS publishedAt FROM social_features";
@@ -140,7 +153,7 @@ export async function socialFeatures(viewer:string,id:string|null,stamps=false){
   const memberIds=parseMemberIds(row.memberIds);
   const members=memberIds.length?(await env.DB.prepare(`SELECT m.id,m.display_name AS name,m.company,m.company_pr AS summary,m.avatar_key AS avatarKey,m.avatar_version AS avatarVersion FROM members m WHERE ${active('m')} AND ${notBlocked('m.id')} AND m.id IN (${memberIds.map((_,i)=>'?'+(i+2)).join(',')})`).bind(viewer,...memberIds).all<{id:string;name:string;company:string;summary:string;avatarKey:string;avatarVersion:number}>()).results:[];
   const memberMap=new Map(members.map(m=>[m.id,{id:m.id,name:m.name,company:m.company,summary:m.summary.slice(0,180),avatarUrl:m.avatarKey?'/api/avatar/'+encodeURIComponent(m.id)+'?v='+m.avatarVersion:''}]));
-  return {feature:featureShape(row,saved.has(row.id)),posts:await postShapes(viewer,posts,stamps),members:memberIds.flatMap(id=>memberMap.has(id)?[memberMap.get(id)!]:[])};
+  return {feature:{...featureShape(row,saved.has(row.id)),bodyImages:await featureImages(viewer,row.id)},posts:await postShapes(viewer,posts,stamps),members:memberIds.flatMap(id=>memberMap.has(id)?[memberMap.get(id)!]:[])};
 }
 export async function saveSocialFeature(viewer:string,id:string,saved:boolean){
   await ensureDatabase();if(!await env.DB.prepare('SELECT 1 FROM social_features WHERE id=? AND enabled=1').bind(id).first())throw new SocialError('特集が見つかりません。',404);
@@ -153,11 +166,11 @@ export async function publicSocialPost(id:string){
 }
 export async function adminSocial(){
   await ensureDatabase();
-  const [features,posts,reports,members]=await Promise.all([
+  const [features,posts,reports,members,images,requests]=await Promise.all([
     env.DB.prepare(featureBase+' ORDER BY sort_order,id').all<FeatureRow>(),
     env.DB.prepare("SELECT p.id,p.title,m.display_name AS authorName FROM social_posts p JOIN members m ON m.id=p.author_id WHERE p.status='published' ORDER BY p.created_at DESC LIMIT 200").all<{id:string;title:string;authorName:string}>(),
-    env.DB.prepare("SELECT r.id,r.post_id AS postId,r.comment_id AS commentId,r.reason,r.details,r.status,r.created_at AS createdAt,p.title,p.body,c.body AS commentBody FROM social_reports r JOIN social_posts p ON p.id=r.post_id LEFT JOIN social_comments c ON c.id=r.comment_id ORDER BY CASE WHEN r.status='new' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 200").all<{id:string;postId:string;commentId:string;reason:string;details:string;status:string;createdAt:string;title:string;body:string;commentBody:string|null}>(),env.DB.prepare(`SELECT id,display_name AS name,company FROM members m WHERE ${active('m')} ORDER BY display_name LIMIT 1000`).all<{id:string;name:string;company:string}>()]);
-  return {features:features.results.map(f=>({...featureShape(f),enabled:!!f.enabled,sortOrder:f.sortOrder,postIds:parseIds(f.postIds),memberIds:parseMemberIds(f.memberIds)})),posts:posts.results,reports:reports.results,members:members.results};
+    env.DB.prepare("SELECT r.id,r.post_id AS postId,r.comment_id AS commentId,r.reason,r.details,r.status,r.created_at AS createdAt,p.title,p.body,c.body AS commentBody FROM social_reports r JOIN social_posts p ON p.id=r.post_id LEFT JOIN social_comments c ON c.id=r.comment_id ORDER BY CASE WHEN r.status='new' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 200").all<{id:string;postId:string;commentId:string;reason:string;details:string;status:string;createdAt:string;title:string;body:string;commentBody:string|null}>(),env.DB.prepare(`SELECT id,display_name AS name,company FROM members m WHERE ${active('m')} ORDER BY display_name LIMIT 1000`).all<{id:string;name:string;company:string}>(),adminFeatureImages(),adminFeatureRequests()]);
+  return {features:features.results.map(f=>({...featureShape(f),enabled:!!f.enabled,sortOrder:f.sortOrder,postIds:parseIds(f.postIds),memberIds:parseMemberIds(f.memberIds),bodyImages:images.get(f.id)??[]})),posts:posts.results,reports:reports.results,members:members.results,requests};
 }
 export async function adminSocialAction(viewer:string,input:Record<string,unknown>){
   await ensureDatabase();
@@ -172,7 +185,9 @@ export async function adminSocialAction(viewer:string,input:Record<string,unknow
     if(memberIds.length>40||memberIds.some(v=>!/^[A-Za-z0-9_-]{1,160}$/.test(v)))throw new SocialError('紹介会員をご確認ください。');
     if(memberIds.length){const found=await env.DB.prepare(`SELECT COUNT(*) AS n FROM members m WHERE ${active('m')} AND m.id IN (${memberIds.map(()=>'?').join(',')})`).bind(...memberIds).first<{n:number}>();if(found?.n!==memberIds.length)throw new SocialError('公開可能な会員を選択してください。');}
 
-    await env.DB.prepare("INSERT INTO social_features (id,title,subtitle,image_id,post_ids,enabled,sort_order,category,body,member_ids,published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,subtitle=excluded.subtitle,image_id=excluded.image_id,post_ids=excluded.post_ids,enabled=excluded.enabled,sort_order=excluded.sort_order,category=excluded.category,body=excluded.body,member_ids=excluded.member_ids,published_at=CASE WHEN social_features.published_at='' THEN excluded.published_at ELSE social_features.published_at END").bind(id,title,subtitle,imageId,JSON.stringify(postIds),enabled?1:0,Math.max(-10000,Math.min(10000,Math.trunc(sort))),category,body,JSON.stringify(memberIds),enabled?new Date().toISOString():'').run();
+    let imageStatements:D1PreparedStatement[];try{imageStatements=await prepareFeatureImages(viewer,id,body,input.bodyImages);}catch(e){if(e instanceof FeatureImageError)throw new SocialError(e.message);throw e;}
+    const featureWrite=env.DB.prepare("INSERT INTO social_features (id,title,subtitle,image_id,post_ids,enabled,sort_order,category,body,member_ids,published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,subtitle=excluded.subtitle,image_id=excluded.image_id,post_ids=excluded.post_ids,enabled=excluded.enabled,sort_order=excluded.sort_order,category=excluded.category,body=excluded.body,member_ids=excluded.member_ids,published_at=CASE WHEN social_features.published_at='' THEN excluded.published_at ELSE social_features.published_at END").bind(id,title,subtitle,imageId,JSON.stringify(postIds),enabled?1:0,Math.max(-10000,Math.min(10000,Math.trunc(sort))),category,body,JSON.stringify(memberIds),enabled?new Date().toISOString():'');
+    await env.DB.batch([featureWrite,...imageStatements]);
   }else if(input.action==='resolve'){
     const id=idOf(input.id),hide=bool(input.hide);const report=await env.DB.prepare("SELECT post_id AS postId,comment_id AS commentId FROM social_reports WHERE id=? AND status='new'").bind(id).first<{postId:string;commentId:string}>();if(!report)throw new SocialError('報告が見つかりません。',404);
     const statements=[env.DB.prepare("UPDATE social_reports SET status=? WHERE id=?").bind(hide?'hidden':'resolved',id)];

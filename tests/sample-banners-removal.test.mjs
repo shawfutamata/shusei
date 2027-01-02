@@ -9,5 +9,5 @@ for (const name of ['cleaning', 'moving', 'catering']) {
 }
 assert.match(source, /return ordered\.map\(\(ad\) => \(\{ alt:/);
 assert.match(source, /\{slide && <section className="hero-carousel"/);
-assert.match(source, /home-ad-campaign/);
+assert.doesNotMatch(source, /home-ad-campaign/);assert.match(source,/nav-ads/);
 console.log('PASS: samples and promo guidance omitted from carousel; actual advertisements preserved; original assets retained');

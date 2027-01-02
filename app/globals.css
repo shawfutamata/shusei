@@ -3354,7 +3354,7 @@ body:has(.member-social-profile) .bottom-nav{z-index:90}
 .dm-list-heading svg{width:22px;height:22px}
 .dm-search{display:flex;align-items:center;gap:8px;background:#f2f4f7;border-radius:12px;padding:8px 10px;color:#708096;height:42px}
 .dm-search .nav-icon{width:18px;height:18px}.dm-search input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:13px;color:#15213a}
-.dm-filter{display:flex;gap:8px}.dm-filter button{border:1px solid #e3e9ef;background:#fff;color:#60748b;border-radius:25px;padding:6px 14px;font-size:12px;font-weight:800}.dm-filter button[aria-pressed=true]{background:#e7eff9;color:#0756a8;border-color:#e7eff9}
+.dm-filter{display:flex;gap:8px;margin-top:12px;margin-bottom:8px}.dm-filter button{border:1px solid #e3e9ef;background:#fff;color:#60748b;border-radius:25px;padding:6px 14px;font-size:12px;font-weight:800}.dm-filter button[aria-pressed=true]{background:#e7eff9;color:#0756a8;border-color:#e7eff9}
 .messages-page .message-list{gap:0}.messages-page .message-swipe{border-radius:0;border-bottom:1px solid #f0f3f6}
 .messages-page .message-swipe-body{display:flex;align-items:center;gap:9px;padding:7px 0;min-height:65px}
 .messages-page .message-face{position:static;transform:none;display:block;padding:0;border:0;background:transparent;flex-shrink:0}

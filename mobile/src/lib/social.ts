@@ -1,3 +1,4 @@
+import type { FeatureBodyImage } from './feature-article';
 import { apiFetch } from './api';
 
 export type SocialPost = {
@@ -7,7 +8,7 @@ export type SocialPost = {
   following: boolean; reactions: {emoji: string; count: number; reacted: boolean}[]; canEdit: boolean; shareUrl: string;
 };
 export type SocialComment = { id: string; authorId: string; authorName: string; body: string; createdAt: string; canDelete: boolean };
-export type SocialFeature = {id:string;title:string;subtitle:string;imageUrl:string;category:string;body:string;publishedAt:string;saved:boolean};
+export type SocialFeature = {id:string;title:string;subtitle:string;imageUrl:string;category:string;body:string;publishedAt:string;saved:boolean;bodyImages?:FeatureBodyImage[]};
 export type FeaturedMember={id:string;name:string;company:string;summary:string;avatarUrl:string};
 export type SocialScope = 'all' | 'following' | 'popular' | 'mine' | 'author';
 type SaveInput = Pick<SocialPost, 'title' | 'body' | 'visibility' | 'status'> & { id?: string; imageUrl?: string };

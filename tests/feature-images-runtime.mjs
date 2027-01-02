@@ -1,0 +1,65 @@
+import { Miniflare } from 'miniflare';
+import { Response } from 'undici';
+import { readdirSync,readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+const root=resolve('.');
+const mf=new Miniflare({modulesRoot:root+'/dist/server',modules:readdirSync(root+'/dist/server',{recursive:true}).filter(p=>/\.m?js$/.test(p)).sort((a,b)=>a==='index.js'?-1:b==='index.js'?1:0).map(p=>({type:'ESModule',path:root+'/dist/server/'+p})),compatibilityDate:'2026-05-22',compatibilityFlags:['nodejs_compat'],assets:{directory:root+'/dist/client',runWorkerFirst:true},d1Databases:{DB:'feature-images-isolated'},r2Buckets:['AVATARS'],bindings:{AUTH_CODE_PEPPER:'fixture-pepper',ADMIN_EMAILS:'owner@example.test'},outboundService:async()=>new Response('blocked',{status:403})});
+let checks=0;const ok=(c,m)=>{assert.ok(c,m);checks++};
+try{
+ const worker=await mf.getWorker(),db=await mf.getD1Database('DB'),base=(await mf.ready).origin,now=new Date().toISOString();const tok=who=>'fixture-'+who+'-0123456789012345678901234567890123456789';
+ const get=(path,who)=>worker.fetch(base+path,{redirect:'manual',headers:who?{authorization:'Bearer '+tok(who)}:{}});
+ const json=(path,who,body)=>worker.fetch(base+path,{method:'POST',headers:{authorization:'Bearer '+tok(who),'content-type':'application/json'},body:JSON.stringify(body)});
+ const data=async(r,status=200)=>{const b=await r.json();assert.equal(r.status,status,JSON.stringify(b));return b};
+ await get('/api/profile/design','bad');
+ for(const who of ['owner','reader','other','inactive']){await db.prepare('INSERT INTO members(id,email,display_name,company,membership_status,created_at,terms_agreed_at) VALUES(?,?,?,?,?,?,?)').bind(who,who+'@example.test','Fixture '+who,'Example Co',who==='inactive'?'canceled':'active',now,now).run();await db.prepare('INSERT INTO mobile_sessions(token_hash,member_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)').bind(createHash('sha256').update(tok(who)+':fixture-pepper').digest('hex'),who,now,new Date(Date.now()+86400000).toISOString(),now).run();}
+
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/mcAAAAASUVORK5CYII=','base64');
+ const boundary='fixtureImageUpload',upload=who=>worker.fetch(base+'/api/social/image',{method:'POST',headers:{authorization:'Bearer '+tok(who),'content-type':'multipart/form-data; boundary='+boundary},body:Buffer.concat([Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="file"; filename="fixture.png"\r\nContent-Type: image/png\r\n\r\n'),png,Buffer.from('\r\n--'+boundary+'--\r\n')])});
+ const own=await data(await upload('owner'),201),other=await data(await upload('other'),201),img=own.url.split('/').at(-1);
+ const bucket=await mf.getR2Bucket('AVATARS');
+ const requestId='fixture-case';
+ await db.prepare("INSERT INTO requests(id,author_id,category,title,description,budget_label,area,deadline,status,created_at,image_version,image_count) VALUES(?,'other','project','架空の案件','テスト','','',?,'open',?,1,1)").bind(requestId,new Date(Date.now()+86400000*7).toISOString().slice(0,10),now).run();
+ await bucket.put('request-images/'+requestId,png,{httpMetadata:{contentType:'image/png'}});
+ const input={action:'feature',title:'架空特集',subtitle:'テスト',body:'■ 見出し\n本文 https://example.test/\n次の段落',category:'架空',enabled:false,postIds:[],memberIds:['other']};
+ const uploadImage={kind:'upload',afterLine:1,uploadId:img,caption:'登録画像',sourceUrl:'https://example.test/source'};
+ const caseImage={kind:'request',afterLine:2,requestId,requestIndex:0,caption:'案件写真',sourceUrl:''};
+ ok((await json('/api/social/admin','reader',{...input,bodyImages:[uploadImage]})).status===404,'nonadmin denied');
+ ok((await json('/api/social/admin','owner',{...input,bodyImages:[{...uploadImage,uploadId:other.url.split('/').at(-1)}]})).status===400,'other account upload denied');
+ ok((await json('/api/social/admin','owner',{...input,bodyImages:[{...uploadImage,sourceUrl:'javascript:alert(1)'}]})).status===400,'unsafe source denied');
+ ok((await json('/api/social/admin','owner',{...input,bodyImages:[{...uploadImage,afterLine:900}]})).status===400,'invalid line denied');
+ ok((await json('/api/social/admin','owner',{...input,bodyImages:[{...caseImage,requestIndex:9}]})).status===400,'invalid original photo denied');
+ await data(await json('/api/social/admin','owner',{...input,bodyImages:[uploadImage,caseImage]}));
+ const draft=(await data(await get('/api/social/admin','owner'))).features.find(x=>x.title===input.title);
+ ok(draft.body===input.body&&draft.bodyImages.length===2&&!draft.enabled,'draft and plain body persist');
+ const [one,two]=draft.bodyImages;
+ ok(one.afterLine===1&&one.caption==='登録画像'&&one.sourceUrl==='https://example.test/source','image placement and description');
+ ok((await get(one.imageUrl)).status===401,'anonymous image denied');
+ ok((await get(one.imageUrl,'reader')).status===404,'member cannot see draft');
+ ok((await get(one.imageUrl,'owner')).status===200,'admin may preview draft');
+ ok((await get(two.imageUrl,'owner')).status===200,'admin may preview source case');
+ await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:true})); // previous client does not supply bodyImages
+ let detail=await data(await get('/api/social/features?id='+draft.id,'reader'));
+ ok(detail.feature.bodyImages.length===2&&detail.feature.body===input.body,'legacy admin save preserves new image fields');
+ const res=await get(one.imageUrl,'reader');ok(res.status===200&&res.headers.get('cache-control')==='private, no-store'&&Buffer.from(await res.arrayBuffer()).equals(png),'member sees actual uploaded image bytes');
+ ok((await get(two.imageUrl,'reader')).status===200,'member sees original case image');
+ ok((await get(two.imageUrl,'inactive')).status===403,'inactive denied');
+ ok((await get('/api/social/features?id='+draft.id)).status===401,'feature member only');
+ await data(await json('/api/blocks','other',{memberId:'reader'}));detail=await data(await get('/api/social/features?id='+draft.id,'reader'));ok(detail.feature.bodyImages.length===1,'block removes case reference');
+ ok((await get(two.imageUrl,'reader')).status===404,'block image denied');
+ await db.prepare("DELETE FROM member_blocks WHERE blocker_id='other' AND blocked_id='reader'").run();
+ await db.prepare("UPDATE requests SET status='closed' WHERE id=?").bind(requestId).run();
+ ok((await get(two.imageUrl,'reader')).status===404,'closed source denied');
+ await db.prepare("UPDATE requests SET status='open' WHERE id=?").bind(requestId).run();
+ await db.prepare("DELETE FROM requests WHERE id=?").bind(requestId).run();
+ ok((await get(two.imageUrl,'reader')).status===404,'deleted source denied');
+ detail=await data(await get('/api/social/features?id='+draft.id,'reader'));
+ ok(detail.feature.bodyImages.length===1,'deleted reference not listed');
+ await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:false}));
+ ok((await get(one.imageUrl,'reader')).status===404,'unpublished denied');
+ await data(await json('/api/social/admin','owner',{...input,id:draft.id,enabled:true,bodyImages:[]}));
+ ok((await get(one.imageUrl,'reader')).status===404,'removed image denied');
+ const result=(await bucket.list({prefix:'request-images/'})).objects;ok(result.length===1,'original photo never duplicated');
+ console.log('PASS feature images',checks);
+}finally{await mf.dispose()}

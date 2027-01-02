@@ -51,6 +51,9 @@ const meetingPreviewHeaders=securityHeaders.map(header=>header.key==='X-Frame-Op
     : header);
 
 const nextConfig: NextConfig = {
+  // vinext/Nextの既定クローラ一覧を維持し、既定に無いMetaのFacebotも追加する。
+  // これらのUAにはストリーミングでなく初期HTMLのheadにOGPを出す。
+  htmlLimitedBots: /[\w-]+-Google|Google-[\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Facebot|meta-externalagent|meta-externalfetcher|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight/i,
   async headers() {
     return [
       // vinext applies the first matching value for each header. Specific routes come first.

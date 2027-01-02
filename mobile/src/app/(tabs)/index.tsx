@@ -9,11 +9,9 @@ import { FeatureCarousel } from '@/components/social-features';
 import { RequestCard } from '@/components/request-card';
 import { AppColors } from '@/constants/app';
 import { adApi, memberApi, type AdSlot } from '@/lib/api';
-import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
-import { mobileAdIntakeAllowed } from '@/lib/mobile-ad-intake';
 import { isSafeHttpUrl, splitAdDescriptionLinks } from '@/lib/http-url-text';
-import { campaignUntilLabel, orderBannerAds, recommendBoard } from '@/lib/board-view';
+import { orderBannerAds, recommendBoard } from '@/lib/board-view';
 import * as SecureStore from 'expo-secure-store';
 
 const panels = [
@@ -30,7 +28,6 @@ export default function HomeScreen() {
   useFocusEffect(useCallback(() => { void refreshIfStale(); }, [refreshIfStale]));
   const [panel, setPanel] = useState<Panel>('home');
   const [visibleCount, setVisibleCount] = useState(8);
-  const { openAdSheet } = useAdSheet();
   const [detail, setDetail] = useState<AdSlot | null>(null);
   const [members, setMembers] = useState<{ id: string; displayName: string; company: string; industries: string[]; matchedIndustry: string; avatarUrl?: string }[] | null>(null);
   const [membersError, setMembersError] = useState(false);
@@ -45,8 +42,6 @@ export default function HomeScreen() {
   );
   const viewed = board.viewedIds.map((id) => board.requests.find((item) => item.id === id)).filter((item) => item != null);
   const offers = board.threads.filter((thread) => thread.kind !== 'dm' && !thread.offer.mine && thread.unread > 0);
-  const campaign = mobileAdIntakeAllowed(board.stats);
-  const until = campaignUntilLabel(board.stats?.campaignUntil || '2027-02-28');
 
   useEffect(() => {
     if (panel !== 'members') return;
@@ -81,15 +76,6 @@ export default function HomeScreen() {
           </Pressable>
         )}
         <BannerCarousel ads={banners} onAd={(ad) => { adApi.track({ clicks: [ad.id] }).catch(() => undefined); setDetail(ad); }} />
-        {campaign && (
-          <Pressable style={styles.freeCta} onPress={() => openAdSheet()}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.freeTitle}>イベントやサービスを広告で紹介</Text>
-              <Text style={styles.freeNote}>{until}まで掲載を受け付けています</Text>
-            </View>
-            <Text style={styles.freeGo}>›</Text>
-          </Pressable>
-        )}
         <FeatureCarousel />
         <View style={styles.shelf}>
           <View style={styles.sectionHead}>
@@ -303,10 +289,6 @@ const styles = StyleSheet.create({
   dots: { height: 27, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7 },
   dot: { width: 7, height: 7, borderRadius: 7, backgroundColor: '#C8D2E1' },
   dotOn: { width: 23, backgroundColor: AppColors.accent },
-  freeCta: { minHeight: 72, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 15, backgroundColor: AppColors.accent },
-  freeTitle: { color: '#fff', fontSize: 16, fontWeight: '900' },
-  freeNote: { marginTop: 4, color: 'rgba(255,255,255,0.88)', fontSize: 11, fontWeight: '800' },
-  freeGo: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.22)', color: '#fff', fontSize: 18, fontWeight: '900', textAlign: 'center', lineHeight: 30 },
   shelf: { gap: 8 },
   sectionHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 },
   sectionTitle: { color: '#1C2B45', fontSize: 21, fontWeight: '900' },

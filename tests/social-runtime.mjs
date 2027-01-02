@@ -5,6 +5,7 @@ import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { images } from './social-image-info-fixtures.mjs';
 const root=resolve('.');
 const mf=new Miniflare({modulesRoot:root+'/dist/server',modules:readdirSync(root+'/dist/server',{recursive:true}).filter(p=>/\.m?js$/.test(p)).sort((a,b)=>a==='index.js'?-1:b==='index.js'?1:0).map(p=>({type:'ESModule',path:root+'/dist/server/'+p})),compatibilityDate:'2026-05-22',compatibilityFlags:['nodejs_compat'],assets:{directory:root+'/dist/client',runWorkerFirst:true},d1Databases:{DB:'social-isolated'},r2Buckets:['AVATARS'],bindings:{AUTH_CODE_PEPPER:'fixture-pepper',ADMIN_EMAILS:'admin@example.test'},outboundService:async()=>new Response('external network blocked',{status:403})});
 let checks=0;
@@ -47,6 +48,23 @@ try{
  const article=await get('/articles/'+p2.id);ok(article.status===200,'public article');const articleHtml=await article.text();ok(articleHtml.includes('public article')&&!articleHtml.includes('owner@example.test')&&!articleHtml.includes('Private'),'public body without member-private data');
  ok((await get(url)).status===200,'public image');
  ok(/property="og:title"/.test(articleHtml)&&articleHtml.includes('public article')&&articleHtml.includes(url),'public article preview metadata includes intentional public content');
+ const og=(html,key)=>[...html.matchAll(/<meta[^>]+>/g)].filter(m=>m[0].includes('property="'+key+'"')).map(m=>m[0].match(/content="([^"]*)"/)?.[1]);
+ ok(og(articleHtml,'og:image:width')[0]==='1'&&og(articleHtml,'og:image:height')[0]==='1'&&og(articleHtml,'og:image:type')[0]==='image/png','public PNG actual dimensions and MIME');
+ ok(og(articleHtml,'og:image:secure_url')[0]==='https://tasuki.club'+url,'HTTPS image URL');
+ ok(og(memberHtml,'og:image').every(src=>!src.includes(url))&&og(memberHtml,'og:image:secure_url').length===0,'member article no article-specific image metadata');
+ const head=articleHtml.split('</head>')[0];ok(head.includes('property="og:image:secure_url"'),'secure URL emitted in HTML head');
+ for (const ua of ['facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)','Facebot','meta-externalagent/1.1','meta-externalfetcher/1.1']) {
+ const fb=await worker.fetch(base+'/articles/'+p2.id,{headers:{'user-agent':ua},redirect:'manual'});ok(fb.status===200,'crawler gets public article');
+ const crawlerHtml=await fb.text(), crawlerHead=crawlerHtml.split('</head>')[0];
+ console.log('crawler OG tags in head',ua.split(' ')[0],['og:image','og:image:width','og:image:height','og:image:type','og:image:secure_url'].map(key=>[key,og(crawlerHead,key)]));
+ ok(og(crawlerHead,'og:image')[0]==='https://tasuki.club'+url&&og(crawlerHead,'og:image:width')[0]==='1'&&og(crawlerHead,'og:image:height')[0]==='1'&&og(crawlerHead,'og:image:type')[0]==='image/png'&&og(crawlerHead,'og:image:secure_url')[0]==='https://tasuki.club'+url,'Facebook crawler receives full OG in head');
+ console.log('base/secure offsets',crawlerHead.indexOf('property="og:image"'),crawlerHead.indexOf('property="og:image:secure_url"'));
+ const locked=await worker.fetch(base+'/articles/'+p.id,{headers:{'user-agent':ua},redirect:'manual'});ok(locked.status===404&&!((await locked.text()).includes(url)),'crawler cannot get member article even when the same image is otherwise public');
+ }
+
+
+
+
  ok((await act('reader',{action:'react',id:p.id,emoji:'not an emoji',reacted:true})).status===400,'invalid reaction rejected');
  await data(await act('reader',{action:'react',id:p.id,emoji:'😊',reacted:true}));
  await data(await act('reader',{action:'react',id:p.id,emoji:'😊',reacted:true}));
@@ -86,5 +104,31 @@ try{
  ok((await get(url)).status===404,'public image revoked');
  await data(await act('owner',{action:'delete',id:p.id}));
  ok((await get('/api/social/posts?id='+p.id,'owner')).status===404,'delete hides post');
+ // 実ファイルをR2に置き、匿名の公開記事で全画像形式の寸法を照合する。
+ const bucket=await mf.getR2Bucket('AVATARS');
+ for (const [index,fixture] of images.entries()) {
+  const imageId='77777777-7777-4777-8777-'+String(index).padStart(12,'0');
+  await bucket.put('social-images/'+imageId,fixture.bytes,{httpMetadata:{contentType:fixture.mime}});
+  await db.prepare('INSERT INTO social_images VALUES (?,?,?,?)').bind(imageId,'owner',fixture.mime,now).run();
+  const imagePost=(await data(await act('owner',{action:'save',title:'Fixture '+fixture.name,body:'Fixture',visibility:'public',status:'published',imageUrl:'/api/social/image/'+imageId}))).post;
+  const html=(await get('/articles/'+imagePost.id));ok(html.status===200,'public fixture '+fixture.name);const page=await html.text();
+  ok(og(page,'og:image:width')[0]==='40'&&og(page,'og:image:height')[0]==='30'&&og(page,'og:image:type')[0]===fixture.mime,'real image '+fixture.name);
+  ok(og(page,'og:image:secure_url')[0]==='https://tasuki.club/api/social/image/'+imageId,'secure image '+fixture.name);
+  await data(await act('owner',{action:'delete',id:imagePost.id}));
+  const deleted=await get('/articles/'+imagePost.id);ok(deleted.status===404&&!((await deleted.text()).includes(imageId))&&(await get('/api/social/image/'+imageId)).status===404,'deleted image and article private');
+ }
+ // 欠損・破損・不一致の画像には実寸や誤った形式を補わない。
+ const cases=[{suffix:'111',bytes:Buffer.from([255,216,255,0xe0,255,255]),mime:'image/jpeg',expect:'image/jpeg'},{suffix:'112',bytes:images[0].bytes,mime:'image/jpeg'},{suffix:'113',mime:'image/png'}];
+ for(const c of cases){
+  const imageId='77777777-7777-4777-8777-000000000'+c.suffix;
+  if(c.bytes)await bucket.put('social-images/'+imageId,c.bytes,{httpMetadata:{contentType:c.mime}});
+  await db.prepare('INSERT INTO social_images VALUES (?,?,?,?)').bind(imageId,'owner',c.mime,now).run();
+  const pp=(await data(await act('owner',{action:'save',title:'Malformed fixture',body:'Fixture',visibility:'public',status:'published',imageUrl:'/api/social/image/'+imageId}))).post;
+  const response=await get('/articles/'+pp.id);ok(response.status===200,'unavailable image does not break article');
+  const body=await response.text();ok(og(body,'og:image:width').length===0&&og(body,'og:image:height').length===0,'no invented image dimensions');
+  ok(c.expect?og(body,'og:image:type')[0]===c.expect:og(body,'og:image:type').length===0,'only verified MIME');
+  ok(c.expect?og(body,'og:image:secure_url').length===1:og(body,'og:image:secure_url').length===0,'no inaccessible or mismatched image OG');
+  await data(await act('owner',{action:'delete',id:pp.id}));
+ }
  console.log('PASS social integration:',checks,'checks');
 }finally{await mf.dispose();}

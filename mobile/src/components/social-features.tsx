@@ -5,10 +5,10 @@ import { RemoteImage } from '@/components/remote-image';
 import { AppColors as C } from '@/constants/app';
 import { socialApi, type SocialFeature } from '@/lib/social';
 
-export function FeatureCard({ feature, width }: {feature:SocialFeature;width:number}) {
-  return <Pressable style={[s.card,{width,height:width*151/310}]} accessibilityRole="button" accessibilityLabel={feature.title+' 特集を見る'} onPress={()=>router.push({pathname:'/social-features',params:{id:feature.id}})}>
-    {!!feature.imageUrl&&<RemoteImage path={feature.imageUrl} style={StyleSheet.absoluteFill} cachePolicy="none" alt="" />}
-    <View style={[s.caption,!!feature.imageUrl&&{backgroundColor:'rgba(19,35,63,.77)'}]}><Text style={s.title} numberOfLines={2}>{feature.title}</Text><Text style={s.subtitle} numberOfLines={2}>{feature.subtitle}</Text></View>
+export function FeatureCard({ feature, width, list=false }: {feature:SocialFeature;width:number;list?:boolean}) {
+  return <Pressable style={[s.card,{width,height:list?undefined:width*151/310},list&&{backgroundColor:'#fff',borderWidth:1,borderColor:C.line}]} accessibilityRole="button" accessibilityLabel={feature.title+' 特集を見る'} onPress={()=>router.push({pathname:'/social-features',params:{id:feature.id}})}>
+    {feature.imageUrl?<RemoteImage path={feature.imageUrl} style={list?{width:'100%',aspectRatio:2}:StyleSheet.absoluteFill} cachePolicy="none" alt="" />:list?<View style={{width:'100%',aspectRatio:2,backgroundColor:'#dcebf9',alignItems:'center',justifyContent:'center'}}><Text style={{color:C.blue,fontWeight:'900',fontSize:21}}>TASUKI 特集</Text></View>:null}
+    <View style={[s.caption,!list&&!!feature.imageUrl&&{backgroundColor:'rgba(19,35,63,.77)'}]}><Text style={[s.title,list&&{color:C.ink}]} numberOfLines={2}>{feature.title}</Text><Text style={[s.subtitle,list&&{color:C.muted}]} numberOfLines={2}>{feature.subtitle}</Text></View>
   </Pressable>;
 }
 
