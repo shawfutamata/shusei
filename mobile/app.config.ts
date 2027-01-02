@@ -12,7 +12,7 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   name: displayName,
   slug: appSlug,
   owner: expoOwner,
-  version: '1.0.3',
+  version: '1.0.4',
   orientation: 'portrait',
   // サーバーのアプリ戻り先（memberhub://auth）と揃える。変えるとGoogle/LINEログインが戻ってこなくなる。
   scheme: 'memberhub',
@@ -32,7 +32,7 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     },
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
-      NSPhotoLibraryUsageDescription: 'プロフィール写真や案件の写真を選ぶために写真を使用します。',
+      NSPhotoLibraryUsageDescription: 'プロフィールや案件、活動ブログの写真を選ぶために写真を使用します。',
     },
   },
   android: {
@@ -47,7 +47,7 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-secure-store',
     'expo-notifications',
-    ['expo-image-picker', { photosPermission: 'プロフィール写真や案件の写真を選ぶために写真を使用します。' }],
+    ['expo-image-picker', { photosPermission: 'プロフィールや案件、活動ブログの写真を選ぶために写真を使用します。', microphonePermission: false, cameraPermission: false }],
     'expo-video',
     ['expo-splash-screen', { backgroundColor: '#FFFFFF', image: './assets/tasuki/app-icon.png', imageWidth: 220 }],
   ],

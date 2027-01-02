@@ -55,6 +55,7 @@ import type { AdDay } from '@/db/data';
 import AdBanner from './AdBanner';
 import NeedPhotoViewer from './NeedPhotoViewer';
 import useBannerSwipe from './useBannerSwipe';
+import SocialFeed, { FeedNavIcon, MemberBlogPanel, SocialFeaturesShelf, SocialSpeedDial, type SocialView } from './SocialFeed';
 
 const categoryGuide = workIntentKeys.map((key) => ({ key, ...workIntentOptions[key] }));
 const workBadge = (value: unknown) => workIntentOptions[workIntentFor(value)];
@@ -294,7 +295,7 @@ function weekdayOf(date: string) {
 }
 
 /** 下のメニューの「マイページ」の中で行き来する画面。 */
-type MyTab = HomeBoardTab | 'search' | 'messages' | 'mypage' | 'settings' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback' | 'blocks' | 'delete';
+type MyTab = HomeBoardTab | 'feed' | 'search' | 'messages' | 'mypage' | 'settings' | 'profile' | 'posts' | 'offers' | 'plan' | 'invite' | 'receipts' | 'feedback' | 'blocks' | 'delete';
 
 /** マイページの「自分の投稿」に出す1件。掲示板の一覧とは別に読む。 */
 type MyRequest = {
@@ -354,6 +355,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   // 入稿できるマイページから始める。
   const [activeTab, setActiveTab] = useState<MyTab>(
     initialTab ?? (adReturn === 'done' ? 'mypage' : 'home'));
+  const [socialView, setSocialView] = useState<SocialView>({kind:'all'});
+  const [memberProfileTab, setMemberProfileTab] = useState<'overview'|'blog'>('overview');
   const [myRequests, setMyRequests] = useState<MyRequest[]>([]);
   /** 編集中の投稿。null なら新規投稿。投稿のモーダルを両方で使い回す。 */
   const [meetingDraft,setMeetingDraft]=useState('');
@@ -1388,7 +1391,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   /** 広告あてにオファーする。入力も線引きも案件と同じで、宛先が違うだけ。 */
   /** ほかの会員のプロフィールを開く。掲示板の外へは出さない。 */
   async function openMember(memberId: string) {
-    setMemberProfile(null); setMemberLoading(true); setModal('member');
+    setMemberProfileTab('overview'); setMemberProfile(null); setMemberLoading(true); setModal('member');
     try {
       const response = await fetch(`/api/members/${encodeURIComponent(memberId)}`);
       if (!response.ok) { closeOverlay(); return showToast('この会員のプロフィールを開けませんでした。'); }
@@ -2149,6 +2152,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
   const mypageTiles = [
     { key: 'offers', icon: <OfferIcon className="mypage-glyph" />, label: 'オファー', badge: introCounts.received, note: introCounts.sent ? `出したオファーあり` : '', go: () => goTab('offers') },
     { key: 'posts', icon: <PostsIcon className="mypage-glyph" />, label: '自分の投稿', badge: 0, note: '', go: () => goTab('posts') },
+    { key: 'blogs', icon: <PostsIcon className="mypage-glyph" />, label: '活動ブログ', badge: 0, note: '下書き・投稿管理', go: () => openSocial({kind:'mine'}) },
   ];
 
   // 出しすぎない歯止め。枠を押さえるときは日ごとに3件までしか通さないので
@@ -2359,7 +2363,13 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
    */
   const topTab = isHomeBoardTab(activeTab) ? activeTab : null;
   const navHere = modal === 'ads' ? 'ads' : topTab ? 'home'
-    : activeTab === 'search' || activeTab === 'messages' ? activeTab : 'mypage';
+    : activeTab === 'search' || activeTab === 'messages' || activeTab === 'feed' ? activeTab : 'mypage';
+  function openSocial(view: SocialView) { setSocialView(view); goTab('feed'); }
+  function socialAction(action:'post'|'blog'|'search'|'findblog'|'member'|'drafts') {
+    if(action==='post') { openRequest(); return; }
+    if(action==='search'||action==='member') { setSearchMode(action==='search'?'requests':'members'); showSearch(); return; }
+    openSocial({kind:action==='blog'?'editor':action==='findblog'?'search':'mine'});
+  }
 
   // 画面に貼りつくもの（下のメニュー・モーダル・トースト）は app-shell の**外**に置く。
   // app-shell は角を丸めるために overflow を持っていて、**iOS Safari では
@@ -2376,7 +2386,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             慣れている人だけ。名前を添えて、押せるものだと分かる形にしてある
             （下のメニューを5つとも「絵＋名前」に揃えたのと同じ理由）。 */}
         <div className="header-tools">
-          <button className={`header-search${activeTab === 'home' ? ' is-borderless' : ''}${navHere === 'search' ? ' active' : ''}`} onClick={() => showSearch()}>
+          <button className={`header-search${activeTab === 'home' ? ' is-borderless' : ''}${navHere === 'search' ? ' active' : ''}`} onClick={() => {setSearchMode('requests');showSearch()}}>
             <SearchIcon /><small>案件を探す</small>
           </button>
           <button className="header-profile" onClick={() => showProfileSettings()} aria-label="プロフィール設定">
@@ -2415,6 +2425,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         {adsFree && <button className="ad-entry-open home-ad-campaign" type="button" onClick={openAdSettings}>
           <span><b>広告掲載は完全無料（0円）</b><small>{campaignUntilLabel()}まで。カード登録・お支払い不要</small></span><i aria-hidden="true">›</i>
         </button>}
+
+        <SocialFeaturesShelf onOpen={id=>openSocial(id?{kind:'feature',id}:{kind:'features'})}/>
 
         <section className="home-listing">
           <div className="home-section-heading"><div><h2>{recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'}</h2><p>{recommended.length ? `${Math.min(recommended.length, 10)}件` : 'まだありません'}</p></div><button onClick={recommendFallback ? () => showSearch() : showRecommend}>もっと見る</button></div>
@@ -2605,7 +2617,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             <button type="button" className="recommend-settings" onClick={() => showSearch()}>案件を探す</button>
           </div>}
         </div>
-      </section> : activeTab === 'messages' ? <section className="profile-page messages-page" aria-labelledby="messages-title">
+      </section> : activeTab === 'feed' ? <SocialFeed view={socialView} onView={setSocialView} memberId={stats.memberId} onAuthor={openMember} onManageRequests={showMyPosts}/> : activeTab === 'messages' ? <section className="profile-page messages-page" aria-labelledby="messages-title">
         <header className="profile-page-heading"><p>MESSAGES</p><h1 id="messages-title">個別メッセージ</h1></header>
         {/* 案件へのオファーと広告へのオファーは置き場所が別々だが、会員から
             見ればどちらも「あの人との話」なので、1つの箱にまとめて新しい順に
@@ -2899,7 +2911,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </div>
 
         {!myRequests.length
-          ? <p className="my-requests-empty">まだ投稿がありません。下の「＋」から、探している人を書いてみてください。</p>
+          ? <p className="my-requests-empty">まだ投稿がありません。右下の「＋」から、探している人を書いてみてください。</p>
           : !shownPosts.length
           ? <p className="my-requests-empty">この条件に当てはまる投稿はありません。</p>
           : <ul className="my-request-list">{shownPosts.map((item) => {
@@ -3018,7 +3030,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
             いちばん押してほしいところなので、色（橙）だけは残してある。 */}
         <button className={`nav-home${navHere === 'home' ? ' active' : ''}`} onClick={showHome}><span><HomeIcon /></span><small>ホーム</small></button>
         <button className={`nav-ads${navHere === 'ads' ? ' active' : ''}`} onClick={openAdSettings}><span><BannerIcon /></span><small>{adsFree ? "広告掲載（無料）" : "広告を掲載"}</small></button>
-        <button className="nav-post" onClick={openRequest}><span><PostIcon /></span><small>案件を投稿</small></button>
+        <button className={`nav-feed${navHere === 'feed' ? ' active' : ''}`} onClick={()=>openSocial({kind:'all'})}><span><FeedNavIcon /></span><small>フィード</small></button>
         <button className={`nav-messages${navHere === 'messages' ? ' active' : ''}`} onClick={showMessages}
           aria-label={unreadMessages ? `メッセージ 未読${unreadMessages}件` : 'メッセージ'}>
           <span><MessageIcon />{unreadMessages > 0 && <i className="nav-badge">{unreadMessages > 99 ? '99+' : unreadMessages}</i>}</span>
@@ -3026,6 +3038,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
         </button>
         <button className={`nav-mypage${navHere === 'mypage' ? ' active' : ''}`} onClick={showMyPage}><span><PersonIcon /></span><small>マイページ</small></button>
       </nav>
+      {!modal && <SocialSpeedDial onAction={socialAction}/>}
 
       {(modal === 'welcomePost' || modal === 'welcomeConsult') && <Modal
         title={modal === 'welcomePost' ? 'まずは投稿してみよう！' : '仕事の相談をしよう！'}
@@ -3526,7 +3539,8 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
           </button>
           {memberProfile.id !== stats.memberId && <MemberSafetyActions memberId={memberProfile.id} memberName={memberProfile.displayName} onBlocked={() => { setModal(null); setMemberProfile(null); showToast('ブロックしました。この方の案件とメッセージは表示されません。'); void refreshBoard(); }} />}
           {!!memberProfile.facebookUrl && <FacebookLink url={memberProfile.facebookUrl} name={memberProfile.displayName} />}
-          <section className="member-requests">
+          <div className="post-kinds" role="group" aria-label="企業プロフィールの表示"><button type="button" className={memberProfileTab==='overview'?'selected':''} aria-pressed={memberProfileTab==='overview'} onClick={()=>setMemberProfileTab('overview')}>案件</button><button type="button" className={memberProfileTab==='blog'?'selected':''} aria-pressed={memberProfileTab==='blog'} onClick={()=>setMemberProfileTab('blog')}>活動ブログ</button></div>
+          {memberProfileTab==='blog'?<MemberBlogPanel key={memberProfile.id} authorId={memberProfile.id} memberId={stats.memberId} onOpen={id=>{setMemberProfile(null);openSocial({kind:'detail',id})}}/>:<section className="member-requests">
             <h3>いま出している案件<span>{memberProfile.requests.length}件</span></h3>
             {!memberProfile.requests.length
               ? <p className="member-empty">いまは出していません。</p>
@@ -3541,7 +3555,7 @@ export default function BoardClient({ initialRequests, initialStats, initialAds,
                     </button>
                   </li>;
                 })}</ul>}
-          </section>
+          </section>}
         </div>}
       </Modal>}
 
@@ -4140,13 +4154,6 @@ function shortDate(value: string) {
  * 今まで押していた人は同じものだと分かるし、はじめての人には
  * 下の「案件を投稿」という名前で伝わる。
  */
-function PostIcon() {
-  return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <rect x="3" y="3" width="18" height="18" rx="5.4" />
-    <path d="M12 8.1v7.8M8.1 12h7.8" />
-  </svg>;
-}
-
 /** 個別メッセージ。**吹き出しひとつ**。オファーの受け箱（封筒）と見分ける。 */
 function MessageIcon() {
   return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

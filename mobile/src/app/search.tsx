@@ -20,9 +20,9 @@ function rankKeywordMatches<T extends Parameters<typeof scoreRequestKeyword>[0]>
 }
 
 export default function SearchScreen() {
-  const params = useLocalSearchParams<{ industry?: string }>();
+  const params = useLocalSearchParams<{ industry?: string; mode?: string }>();
   const board = useBoard();
-  const [mode, setMode] = useState<'requests' | 'members'>('requests');
+  const [mode, setMode] = useState<'requests' | 'members'>(params.mode === 'members' ? 'members' : 'requests');
   const [intent, setIntent] = useState<'all' | WorkIntent>('all');
   const [status, setStatus] = useState<'open' | 'closed' | 'all'>('open');
   const [area, setArea] = useState('all');

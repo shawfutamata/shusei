@@ -1,4 +1,6 @@
-import { Tabs } from 'expo-router';
+import { Tabs, useSegments } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { SocialActionMenu } from '@/components/social-action-menu';
 import { ActivityIndicator, type ColorValue, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, ClipPath, Defs, Path, Rect } from 'react-native-svg';
@@ -28,15 +30,6 @@ function BannerIcon({ color }: { color: string }) {
     <Svg width={tabBarIconSize} height={tabBarIconSize} viewBox="0 0 24 24" fill="none">
       <Rect x={2.6} y={4.4} width={18.8} height={11.4} rx={2.2} stroke={color} strokeWidth={1.7} />
       <Path d="M6.4 8.6h7.4M6.4 11.8h4.6M12 15.8v3.8M8.6 19.6h6.8" stroke={color} strokeWidth={1.7} strokeLinecap="round" />
-    </Svg>
-  );
-}
-
-function PostIcon() {
-  return (
-    <Svg width={tabBarIconSize} height={tabBarIconSize} viewBox="0 0 24 24" fill="none">
-      <Rect x={3} y={3} width={18} height={18} rx={5.4} stroke={AppColors.accent} strokeWidth={1.7} />
-      <Path d="M12 8.1v7.8M8.1 12h7.8" stroke={AppColors.accent} strokeWidth={1.7} strokeLinecap="round" />
     </Svg>
   );
 }
@@ -89,12 +82,14 @@ export default function TabsLayout() {
   const { open: adsOpen, openAdSheet, closeAdSheet } = useAdSheet();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
+  const segments = useSegments();
   // ログアウト時の画面遷移はルート側で行う。ここで Redirect するとタブ内の遷移とぶつかる。
   if (loading || !user || membership?.canUseApp === false) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }}><ActivityIndicator color={AppColors.blue} /></View>;
   const adsLabel = mobileAdIntakeAllowed(stats) ? '広告を掲載' : '広告の管理';
   const quiet = '#8C98AA';
   const leave = () => { if (adsOpen) closeAdSheet(); };
   return (
+    <View style={{flex:1}}>
     <Tabs screenOptions={{
       headerShown: false,
       tabBarActiveTintColor: AppColors.blue,
@@ -119,11 +114,12 @@ export default function TabsLayout() {
         tabBarIcon: () => <BannerIcon color={adsOpen ? AppColors.blue : quiet} />,
         tabBarLabel: () => <TabLabel color={adsOpen ? AppColors.blue : quiet} ads>{adsLabel}</TabLabel>,
       }} />
-      <Tabs.Screen name="create" listeners={{ tabPress: leave }} options={{
-        title: '案件を投稿',
-        tabBarIcon: () => <PostIcon />,
-        tabBarLabel: () => <TabLabel color={AppColors.accent}>案件を投稿</TabLabel>,
+      <Tabs.Screen name="feed" listeners={{ tabPress: leave }} options={{
+        title: 'フィード',
+        tabBarIcon: ({ color }) => <Ionicons name="newspaper-outline" size={tabBarIconSize} color={adsOpen ? quiet : String(color)} />,
+        tabBarLabel: ({ color }) => <TabLabel color={adsOpen ? quiet : color}>フィード</TabLabel>,
       }} />
+      <Tabs.Screen name="create" options={{ href: null }} />
       <Tabs.Screen name="messages" listeners={{ tabPress: leave }} options={{
         title: 'メッセージ',
         tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined,
@@ -137,5 +133,7 @@ export default function TabsLayout() {
         tabBarLabel: ({ color }) => <TabLabel color={adsOpen ? quiet : color}>マイページ</TabLabel>,
       }} />
     </Tabs>
+    {!adsOpen && !segments.includes('create') && <SocialActionMenu bottom={appTabBarHeight(insets.bottom, fontScale)+12} />}
+    </View>
   );
 }

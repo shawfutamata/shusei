@@ -5,6 +5,7 @@ import { BottomSheet } from '@/components/bottom-sheet';
 import { AdBannerView, HomeRequestCard } from '@/components/cards';
 import { Avatar, EmptyState, PrimaryButton, Screen } from '@/components/chrome';
 import { RemoteImage } from '@/components/remote-image';
+import { FeatureCarousel } from '@/components/social-features';
 import { RequestCard } from '@/components/request-card';
 import { AppColors } from '@/constants/app';
 import { adApi, memberApi, type AdSlot } from '@/lib/api';
@@ -55,7 +56,7 @@ export default function HomeScreen() {
   }, [memberTry, panel]);
 
   return (
-    <Screen header searchBorderless refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />} onScroll={({ nativeEvent }) => {
+    <Screen floatingAction header searchBorderless refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />} onScroll={({ nativeEvent }) => {
       if (panel !== 'home') return;
       if (nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height < nativeEvent.contentSize.height - 240) return;
       setVisibleCount((current) => Math.min(board.requests.length, current + 8));
@@ -89,6 +90,7 @@ export default function HomeScreen() {
             <Text style={styles.freeGo}>›</Text>
           </Pressable>
         )}
+        <FeatureCarousel />
         <View style={styles.shelf}>
           <View style={styles.sectionHead}>
             <View><Text style={styles.sectionTitle}>{recommendation.recommendFallback ? '募集中の案件' : 'あなたにおすすめの案件'}</Text><Text style={styles.kicker}>{recommendation.recommended.length ? `${Math.min(recommendation.recommended.length, 10)}件` : 'まだありません'}</Text></View>

@@ -8,6 +8,7 @@ import { serviceUrl } from '@/constants/brand';
 import { adHistoryApi, draftApi, requestApi, type AdSlot, type MemberDraft, type MyRequest } from '@/lib/api';
 import { useAdSheet } from '@/lib/ad-sheet';
 import { useBoard } from '@/lib/board-store';
+import { SocialList } from '@/components/social-feed';
 import { adTone, endedAdEditNote, placementName, workIntentLabel } from '@/lib/board-view';
 import { isRecruiting, listingDeadlineLabel } from '@/lib/listing-deadline';
 
@@ -57,6 +58,9 @@ export default function PostsScreen() {
   return (
     <Screen>
       <BackBar title="自分の投稿" />
+      <Text style={styles.title}>活動ブログ・下書き</Text>
+      <Pressable onPress={() => router.push('/social-edit')}><Text style={{color:AppColors.blue,fontWeight:'800'}}>＋ ブログを書く</Text></Pressable>
+      <SocialList scope="mine" />
       <Text style={styles.lead}>掲示板への投稿と、広告とを切り替えて見られます。</Text>
       {drafts.length > 0 && <View style={styles.drafts}>
         <Text style={styles.kind}>下書き {drafts.length}件</Text>

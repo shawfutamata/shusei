@@ -54,7 +54,7 @@ const steps: Step[] = [
   {
     eyebrow: 'STEP 4', title: '自分の案件を投稿する',
     body: '抱えている案件や困りごとを投稿すると、関連する業種の仲間に届きます。',
-    targets: ['.bottom-nav .nav-post'], click: 'ここをタップ',
+    targets: ['.nav-post'], click: '＋をタップして案件を投稿',
   },
   {
     eyebrow: 'STEP 5', title: '広告で見てもらう数を増やす',

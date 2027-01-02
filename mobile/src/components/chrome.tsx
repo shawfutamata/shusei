@@ -55,13 +55,13 @@ export function AppHeader({ searchActive = false, searchBorderless = false }: { 
   );
 }
 
-export function Screen({ children, refreshControl, header = false, searchActive = false, searchBorderless = false, onScroll }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; searchActive?: boolean; searchBorderless?: boolean; onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => void }>) {
+export function Screen({ children, refreshControl, header = false, searchActive = false, searchBorderless = false, onScroll, floatingAction = false }: PropsWithChildren<{ refreshControl?: React.ReactElement<RefreshControlProps>; header?: boolean; searchActive?: boolean; searchBorderless?: boolean; floatingAction?: boolean; onScroll?: (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => void }>) {
   const scrollRef = useRef<ScrollView>(null);
   return (
     <ScreenScrollContext.Provider value={scrollRef}>
       <AppSafeArea style={styles.safe} edges={Platform.OS === 'android' ? ['top', 'left', 'right'] : undefined}>
         {header && <AppHeader searchActive={searchActive} searchBorderless={searchBorderless} />}
-        <ScrollView ref={scrollRef} style={styles.scrollHost} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll} refreshControl={refreshControl} onScroll={onScroll} scrollEventThrottle={16}>{children}</ScrollView>
+        <ScrollView ref={scrollRef} style={styles.scrollHost} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.scroll, floatingAction && {paddingBottom:106}]} refreshControl={refreshControl} onScroll={onScroll} scrollEventThrottle={16}>{children}</ScrollView>
       </AppSafeArea>
     </ScreenScrollContext.Provider>
   );

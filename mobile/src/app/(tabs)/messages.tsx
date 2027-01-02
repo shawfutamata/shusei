@@ -108,7 +108,7 @@ export default function MessagesScreen() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <Screen header refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />}>
+      <Screen floatingAction header refreshControl={<RefreshControl refreshing={board.refreshing} onRefresh={() => void board.refresh()} />}>
         <PageHeading eyebrow="MESSAGES" title="個別メッセージ" />
         <Text style={styles.lead}>右にスワイプすると固定、左にスワイプすると一覧から削除のボタンが開きます。「操作」からも選べます。</Text>
         {!!message && <Text style={styles.status} accessibilityLiveRegion="polite">{message}</Text>}

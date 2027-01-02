@@ -32,6 +32,9 @@ function AppStack() {
       <Stack.Protected guard={canUseApp}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="settings" />
+        <Stack.Screen name="social-detail" />
+        <Stack.Screen name="social-edit" />
+        <Stack.Screen name="social-features" />
       </Stack.Protected>
     </Stack>
   );

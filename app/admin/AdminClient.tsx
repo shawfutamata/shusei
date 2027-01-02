@@ -297,6 +297,7 @@ export default function AdminClient({ adminName, adminEmail, serviceName, initia
             <span className="admin-nav-short">メール</span>
           </a>}
         </Fragment>)}
+        {group.key==='tasuki' && <a href="/admin/social"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h7"/></svg><span className="admin-nav-long">コミュニティ管理</span><span className="admin-nav-short">記事</span></a>}
         </div>)}
       </nav>
       <div className="admin-side-foot"><span>管</span><div><b>{adminName}</b><small>{adminEmail}</small></div></div>

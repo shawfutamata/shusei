@@ -41,7 +41,7 @@ export default function ProfileScreen() {
   }
 
   return (
-    <Screen header>
+    <Screen floatingAction header>
       <View style={styles.heading}>
         <View><Text style={styles.eyebrow}>MY PAGE</Text><Text style={styles.title}>マイページ</Text></View>
         <Pressable style={({ pressed }) => [styles.settingsButton, pressed && styles.settingsPressed]} onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="設定">
@@ -79,6 +79,7 @@ export default function ProfileScreen() {
           <Text style={styles.tileNote}>{tile.key === 'offers' && board.threads.some((thread) => thread.offer.mine) ? '出したオファーあり' : ' '}</Text>
         </Pressable>
       ))}</View>
+      {!!stats?.memberId && <Pressable style={styles.dashboard} onPress={() => router.push({pathname:'/member/[id]',params:{id:stats.memberId,tab:'blogs'}})}><Text style={styles.dashboardText}>プロフィール・活動ブログを見る</Text><Text style={styles.dashboardGo}>›</Text></Pressable>}
       <View style={styles.favHead}><Text style={styles.sectionTitle}>お気に入りした案件</Text><Text style={styles.kicker}>{favorites.length ? `${favorites.length}件` : 'まだありません'}</Text></View>
       {favorites.length ? <View style={{ gap: 10 }}>{favorites.map((item) => <HomeRequestCard key={item.id} item={item} favorite onOpen={() => { void board.rememberView(item.id); router.push({ pathname: '/request/[id]', params: { id: item.id } }); }} onFavorite={() => board.toggleFavorite(item.id)} />)}</View> : <Text style={styles.lead}>カードのハートを押すと、ここにまとまります。</Text>}
       {perksOpen && stats && <RankPerksModal stats={stats} onClose={() => setPerksOpen(false)} />}

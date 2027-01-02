@@ -86,7 +86,7 @@ try {
     await page.getByRole('button',{name:'掲載レポートを見る'}).click();await page.locator('.ad-analytics').waitFor();await check('ad-report','.modal-scroll');
     await page.getByRole('button',{name:'掲載期間を延長する',exact:true}).first().click();await page.locator('.ad-extend').waitFor();await check('ad-extend','.modal-scroll');
     await page.locator('.modal-back').click();await page.locator('.nav-home').click();await page.locator('.hero-image-slide').click();await check('ad-detail','.modal-scroll');await page.locator('.modal-back').click();
-    await page.locator('.nav-post').click();await page.locator('.modal-scroll').waitFor();await check('post','.modal-scroll');await page.locator('.modal-back').click();
+    await page.locator('.nav-post').click();await page.getByRole('button',{name:'案件を投稿する',exact:true}).click();await page.locator('.modal-scroll').waitFor();await check('post','.modal-scroll');await page.locator('.modal-back').click();
     await page.locator('.nav-messages').click();await check('messages','.app-shell');
     await page.locator('.nav-mypage').click();await check('mypage','.app-shell');await page.locator('.mypage-settings').click();await check('settings','.app-shell');
     await page.locator('.header-search').click();await check('search','.app-shell');

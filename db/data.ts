@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { adImageObjectKey, deleteMediaRefs, mediaRefsInstalled, newMediaVersion, refWrite, removeMediaObjects, requestMediaObjectKeys, requestPhotoKeys, requestVideoObjectKey } from './admin-media-storage';
+import { socialStatements } from './social-schema';
 import { lineStatements } from './line-schema';
 import { ensureMailSchema } from './mail-schema';
 import { sendLineNotice } from './line-notifications';
@@ -756,6 +757,7 @@ export async function ensureDatabase() {
   if (initialized) return;
   await env.DB.batch(statements.map((sql) => env.DB.prepare(sql)));
   await env.DB.batch(lineStatements.map((sql) => env.DB.prepare(sql)));
+  await env.DB.batch(socialStatements.map((sql) => env.DB.prepare(sql)));
   const memberColumns = await env.DB.prepare('PRAGMA table_info(members)').all<{ name: string }>();
   const existingColumns = new Set(memberColumns.results.map((column) => column.name));
   const missingColumns = [
@@ -1452,6 +1454,7 @@ export async function deleteMobileAccount(user: SessionUser) {
   const requestIds = await env.DB.prepare('SELECT id, image_count AS imageCount, image_version AS imageVersion, video_version AS videoVersion FROM requests WHERE author_id = ?')
     .bind(user.userId).all<{ id: string; imageCount: number; imageVersion: number; videoVersion: number }>();
   const requestKeys = (await Promise.all(requestIds.results.map(requestMediaObjectKeys))).flat();
+  const socialImages = await env.DB.prepare("SELECT id FROM social_images WHERE owner_id = ?").bind(user.userId).all<{id: string}>();
   const deletes = [
     'DELETE FROM push_subscriptions WHERE member_id = ?1',
     'DELETE FROM mobile_push_tokens WHERE member_id = ?1',
@@ -1511,7 +1514,7 @@ export async function deleteMobileAccount(user: SessionUser) {
   if (!results.at(-1)?.meta.changes) throw new Error(blockedMessage);
 
   // 2枚目以降の写真と動画も対象。DBの削除が成立するまではR2に触らない。
-  const objectKeys = [member.avatarKey, ...requestKeys].filter(Boolean);
+  const objectKeys = [member.avatarKey, ...requestKeys, ...socialImages.results.map(image => `social-images/${image.id}`)].filter(Boolean);
   const imageResults = await Promise.allSettled(objectKeys.map((key) => env.AVATARS.delete(key)));
   if (imageResults.some((result) => result.status === 'rejected')) {
     // R2とD1は同じトランザクションにできない。完全消去と偽って成功を返さない。

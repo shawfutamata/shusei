@@ -87,5 +87,6 @@ export default function TermsPage() {
     updatedAt="2026年9月28日"
   >
     {articles.map(([heading, body]) => <LegalSection key={heading} heading={heading} body={body} />)}
+    <LegalSection heading="活動ブログのご案内（2027年1月2日）" body="活動ブログとコメントも投稿内容に含まれます。活動ブログの公開範囲の初期設定は会員限定で、投稿者本人が一般公開を選んで公開した記事に限り、会員以外への表示・外部SNSでの共有ができます。公開範囲や第三者への表示についてはプライバシーポリシーをご確認ください。" />
   </LegalPage>;
 }
